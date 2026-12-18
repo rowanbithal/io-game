@@ -413,7 +413,7 @@ export class World {
     this.generateIslands();
     this.generateClusters(margin);
     this.buildNavGrid();
-    // The central marketplace's fountain, stands and shops are solid — stamp
+    // The central marketplace's well and stands are solid — stamp
     // them into the nav grid so foxes' A* and bots' steering route around them.
     MARKET_SOLIDS.forEach((m, i) => this.addNavObstacle(`market${i}`, m.x, m.y, m.r));
 

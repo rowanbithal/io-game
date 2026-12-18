@@ -4,22 +4,19 @@ import {
   MARKET_Y,
   MARKET_RADIUS,
   MARKET_STANDS,
-  MARKET_SHOPS,
   MARKET_STAND_RING,
   MARKET_ENTRANCE_GAPS,
   marketGapAngle,
   MarketStand,
-  MarketShop,
   Facing,
   FOUNTAIN_RADIUS,
-  mulberry32,
 } from '@io-game/shared';
 import type { Camera } from '../Camera';
 
 // ── The central marketplace, drawn ───────────────────────────────────────────
 // Everything here is cosmetic and client-only: the dirt paths, the well,
-// the merchant stands, two shops, a few crates and barrels, lanterns, the
-// fence marking the edge, and a handful of NPCs. Positions come
+// the merchant stands with their merchants, a few crates and barrels,
+// lanterns, and the fence marking the edge. Positions come
 // from shared/market.ts (the server uses the same ones for collision and
 // selling); NPC motion is a pure function of the clock, so it costs no
 // network traffic at all.
@@ -103,10 +100,6 @@ function buildGround(): HTMLCanvasElement {
     const a = marketGapAngle(g);
     segs.push([Math.cos(a) * (ring - 4), Math.sin(a) * (ring - 4), Math.cos(a) * R, Math.sin(a) * R, 3.4]);
   }
-  for (const sh of MARKET_SHOPS) {
-    const a = Math.atan2(sh.y - MARKET_Y, sh.x - MARKET_X);
-    segs.push([Math.cos(a) * (ring - 4), Math.sin(a) * (ring - 4), Math.cos(a) * (MARKET_RADIUS / B - 12), Math.sin(a) * (MARKET_RADIUS / B - 12), 2.4]);
-  }
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -133,15 +126,7 @@ function buildGround(): HTMLCanvasElement {
 
 // ── NPCs ─────────────────────────────────────────────────────────────────────
 
-interface Walker {
-  id: string;
-  name: string;
-  look: { hair: number; skin: number; hat: number };
-  /** Position + facing at time t (seconds). */
-  at(t: number): { x: number; y: number; angle: number };
-}
-
-function npcState(id: string, name: string, x: number, y: number, angle: number, look: Walker['look'], held: string | null = null): PlayerState {
+function npcState(id: string, name: string, x: number, y: number, angle: number, look: MarketStand['look'], held: string | null = null): PlayerState {
   return {
     id,
     name,
@@ -168,80 +153,6 @@ function npcState(id: string, name: string, x: number, y: number, angle: number,
   };
 }
 
-/** 0..1 eased back and forth with a rest at each end: spends `rest` of the period stopped at each end. */
-function shuttle(t: number, period: number, rest: number): number {
-  const u = ((t / period) % 1 + 1) % 1;
-  const moving = 0.5 - rest;
-  if (u < rest) return 0;
-  if (u < rest + moving) return smooth((u - rest) / moving);
-  if (u < rest * 2 + moving) return 1;
-  return 1 - smooth((u - rest * 2 - moving) / moving);
-}
-function smooth(u: number): number {
-  return u * u * (3 - 2 * u);
-}
-
-function buildWalkers(): Walker[] {
-  const browseR = MARKET_STAND_RING - 55;
-  const step = (Math.PI * 2) / MARKET_STANDS.length;
-  // A shopper going stall to stall round the ring path, a villager walking
-  // in and out along one of the ways in, and one strolling round the well.
-  const entrance = marketGapAngle(MARKET_ENTRANCE_GAPS[1] ?? 0);
-  return [
-    {
-      id: 'npc:browse0',
-      name: 'Shopper',
-      look: { hair: 4, skin: 1, hat: 4 },
-      at(t) {
-        const dwell = 6;
-        const walk = 4;
-        const leg = Math.floor(t / (dwell + walk));
-        const u = t - leg * (dwell + walk);
-        const base = -Math.PI / 2 + leg * step;
-        const k = u < dwell ? 0 : smooth((u - dwell) / walk);
-        const a = base + step * k;
-        return {
-          x: MARKET_X + Math.cos(a) * browseR,
-          y: MARKET_Y + Math.sin(a) * browseR,
-          angle: u < dwell ? a : a + Math.PI / 2,
-        };
-      },
-    },
-    {
-      id: 'npc:visitor0',
-      name: 'Villager',
-      look: { hair: 1, skin: 3, hat: 1 },
-      at(t) {
-        const k = shuttle(t, 30, 0.15);
-        const prev = shuttle(t - 0.05, 30, 0.15);
-        const r = 60 + (MARKET_RADIUS + 20 - 60) * k;
-        const still = Math.abs(k - prev) < 1e-4;
-        return {
-          x: MARKET_X + Math.cos(entrance) * r,
-          y: MARKET_Y + Math.sin(entrance) * r,
-          angle: still ? (k > 0.5 ? entrance + Math.PI : entrance) : k > prev ? entrance : entrance + Math.PI,
-        };
-      },
-    },
-    {
-      id: 'npc:stroll0',
-      name: 'Villager',
-      look: { hair: 6, skin: 0, hat: 0 },
-      at(t) {
-        const r = 52;
-        const P = 12;
-        const a = 0.5 - (30 / r) * (t - (P / (Math.PI * 2)) * Math.sin((Math.PI * 2 * t) / P));
-        const moving = 1 - Math.cos((Math.PI * 2 * t) / P);
-        return {
-          x: MARKET_X + Math.cos(a) * r,
-          y: MARKET_Y + Math.sin(a) * r,
-          angle: moving > 0.15 ? a - Math.PI / 2 : a + Math.PI,
-        };
-      },
-    },
-  ];
-}
-
 // ── Scene ────────────────────────────────────────────────────────────────────
 
 interface Decor {
@@ -265,7 +176,6 @@ const SPRITE_RES = 2;
 
 export class MarketScene {
   private plaza: HTMLCanvasElement | null = null;
-  private readonly walkers = buildWalkers();
   private readonly decor: Decor[] = [];
   /** Lantern posts — lit at night (see lanterns()). */
   readonly lanternPosts: { x: number; y: number }[] = [];
@@ -302,7 +212,7 @@ export class MarketScene {
     }
   }
 
-  // Each stand/shop/awning is a few hundred blocks — rasterised once into its
+  // Each stand/awning is a few hundred blocks — rasterised once into its
   // own canvas (SPRITE_RES pixels per world unit) and blitted after that.
   private readonly sprites = new Map<string, HTMLCanvasElement>();
 
@@ -347,13 +257,11 @@ export class MarketScene {
     ctx.restore();
   }
 
-  /** Fountain, stands, shops and clutter — drawn with the structures, before NPCs and players. */
+  /** Well, stands and clutter — drawn with the structures, before NPCs and players. */
   drawProps(ctx: Ctx, camera: Camera, viewW: number, viewH: number, now: number, icon: IconDrawer | null): void {
     if (!this.visible(camera, viewW, viewH)) return;
-    const t = now / 1000;
     for (const f of this.fencePosts) this.drawFencePost(ctx, camera, f.x, f.y);
     this.drawWell(ctx, camera);
-    for (const s of MARKET_SHOPS) this.drawShop(ctx, camera, s, t);
     for (const s of MARKET_STANDS) this.drawStandBase(ctx, camera, s, icon);
     for (const d of this.decor) this.drawDecor(ctx, camera, d);
     for (const l of this.lanternPosts) this.drawLanternPost(ctx, camera, l.x, l.y);
@@ -365,13 +273,11 @@ export class MarketScene {
     const t = now / 1000;
     for (const s of MARKET_STANDS) this.drawAwning(ctx, camera, s);
     for (const l of this.lanternPosts) this.drawLanternHead(ctx, camera, l.x, l.y, night, t);
-    for (const s of MARKET_SHOPS) this.drawShopSign(ctx, camera, s);
   }
 
   /**
    * Every NPC on screen right now, as PlayerStates the renderer draws like
-   * any player — keepers behind their counters, and the strollers, shoppers
-   * and passers-by.
+   * any player: the merchants behind their counters.
    */
   npcs(now: number, camera: Camera, viewW: number, viewH: number): PlayerState[] {
     if (!this.visible(camera, viewW, viewH)) return [];
@@ -384,10 +290,6 @@ export class MarketScene {
       const glance = Math.sin(t * 0.7 + i * 1.9) > 0.6 ? 0.5 * Math.sin(t * 0.5 + i) : 0;
       out.push(npcState(`npc:keeper:${s.id}`, s.name, s.x + p.x, s.y + p.y, face + glance, s.look));
     });
-    for (const w of this.walkers) {
-      const { x, y, angle } = w.at(t);
-      out.push(npcState(w.id, w.name, x, y, angle, w.look));
-    }
     return out;
   }
 
@@ -509,90 +411,6 @@ export class MarketScene {
       const stripe = Math.floor((gx + 10) / 2) % 2;
       if ((gx + 10) % 2 === 0) blk(ctx, gx, -4, 1, 1, shade(s.awning[stripe], -0.3));
     }
-    ctx.restore();
-  }
-
-  private drawShop(ctx: Ctx, camera: Camera, s: MarketShop, t: number): void {
-    const { sx, sy } = camera.toScreen(s.x, s.y);
-    this.blitCached(ctx, `shop:${s.id}`, sx, sy, (c) => MarketScene.paintShop(c, s));
-    // Chimney smoke on the bakery and smithy drifts in world space (up the
-    // screen), not with the roof's rotation.
-    if (s.id !== 'bakery' && s.id !== 'smithy') return;
-    const c = rotateLocal(s.facing, 6.5 * B, -6.5 * B);
-    ctx.save();
-    ctx.translate(Math.round(sx + c.x), Math.round(sy + c.y));
-    for (let i = 0; i < 4; i++) {
-      const k = (t * 0.35 + i / 4) % 1;
-      ctx.fillStyle = `rgba(220,220,220,${(0.45 * (1 - k)).toFixed(3)})`;
-      const r = 3 + k * 7;
-      ctx.fillRect(Math.round(k * 10 + Math.sin(t + i) * 3 - r), Math.round(-k * 45 - r), r * 2, r * 2);
-    }
-    ctx.restore();
-  }
-
-  private static paintShop(ctx: Ctx, s: MarketShop): void {
-    ctx.save();
-    ctx.rotate(facingRotation(s.facing));
-    // Shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.fillRect(-10 * B + 6, -9 * B + 8, 20 * B, 18 * B);
-    // Front wall (the side facing the plaza): vertical planks, door, windows.
-    for (let gx = -10; gx < 10; gx++) {
-      const v = hash2(gx, 3, 21) * 0.1;
-      const c = gx % 3 === 0 ? '#7a4f2a' : '#946137';
-      for (let gy = 4; gy < 9; gy++) blk(ctx, gx, gy, 1, 1, shade(c, v - (gy - 4) * 0.03));
-    }
-    blk(ctx, -2, 5, 4, 4, '#4a2c16'); // door
-    blk(ctx, -2, 5, 4, 1, '#5e3a1e');
-    blk(ctx, 1, 7, 1, 1, '#d4ac4a'); // knob
-    for (const wx of [-8, 5]) {
-      blk(ctx, wx, 5, 3, 3, '#3d2614');
-      blk(ctx, wx + 0.5, 5.5, 2, 2, '#f6d77a'); // warm light behind the glass
-      blk(ctx, wx + 1.25, 5.5, 0.5, 2, '#3d2614');
-    }
-    blk(ctx, -10, 8.4, 20, 0.6, '#3d2614'); // sill
-    // Roof: two slopes meeting at a ridge, tiled.
-    for (let gy = -9; gy < 4; gy++) {
-      const upper = gy < -3;
-      for (let gx = -11; gx < 11; gx++) {
-        const row = (gy + 9) % 2 === 1;
-        const tile = (gx + (Math.floor((gy + 9) / 2) % 2)) % 2 === 0;
-        let k = upper ? 0.12 : -0.12;
-        if (row) k -= 0.12;
-        if (tile && !row) k += 0.05;
-        k += hash2(gx, gy, 31) * 0.06;
-        blk(ctx, gx, gy, 1, 1, shade(s.roof, k));
-      }
-    }
-    blk(ctx, -11, -4, 22, 1, shade(s.roof, 0.35)); // ridge
-    blk(ctx, -11, 3, 22, 1, shade(s.roof, -0.45)); // eave
-    // Chimney on the bakery and smithy.
-    if (s.id === 'bakery' || s.id === 'smithy') {
-      blk(ctx, 5, -8, 3, 3, '#8a4b3a');
-      blk(ctx, 5, -8, 3, 1, '#a65d48');
-      blk(ctx, 5.5, -7.5, 2, 1.5, '#2b1a14');
-    }
-    ctx.restore();
-  }
-
-  private drawShopSign(ctx: Ctx, camera: Camera, s: MarketShop): void {
-    const p = rotateLocal(s.facing, 0, 9 * B + 6);
-    const { sx, sy } = camera.toScreen(s.x + p.x, s.y + p.y);
-    ctx.save();
-    ctx.font = 'bold 9px "Courier New", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const w = Math.ceil(ctx.measureText(s.name).width) + 10;
-    const x = Math.round(sx - w / 2);
-    const y = Math.round(sy - 7);
-    ctx.fillStyle = '#3d2614';
-    ctx.fillRect(x - 1, y - 1, w + 2, 15);
-    ctx.fillStyle = '#c99559';
-    ctx.fillRect(x, y, w, 13);
-    ctx.fillStyle = '#ddb07a';
-    ctx.fillRect(x, y, w, 2);
-    ctx.fillStyle = '#3d2614';
-    ctx.fillText(s.name, Math.round(sx), y + 7);
     ctx.restore();
   }
 

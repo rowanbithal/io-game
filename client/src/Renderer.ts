@@ -4647,7 +4647,7 @@ export class Renderer {
   readonly atmosphere = new Atmosphere();
   /** Flocks flying overhead by day — see fx/Birds. */
   private readonly birds = new Birds();
-  // The central marketplace — plaza, stands, shops and NPCs (see market/MarketScene).
+  // The central marketplace — paths, stands and merchants (see market/MarketScene).
   private readonly market = new MarketScene();
   /**
    * Resources and structures popping into place: id → performance.now() the
@@ -5832,7 +5832,7 @@ export class Renderer {
     this.drawTundraClutter(w, h);
     this.drawLakes(w, h);
     // The marketplace never changes, so it's baked into the ground tiles:
-    // its paths, plus the stands, shops and awnings drawn frozen at `now` 0.
+    // its paths, plus the stands and awnings drawn frozen at `now` 0.
     this.market.drawGround(ctx, this.camera, w, h);
     this.market.drawProps(ctx, this.camera, w, h, 0, null);
     this.market.drawOverhead(ctx, this.camera, w, h, 0, 0);

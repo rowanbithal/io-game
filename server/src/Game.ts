@@ -1791,7 +1791,7 @@ export class Game {
       x = clamp(x + nx * push, radius, MAP_SIZE - radius);
       y = clamp(y + ny * push, radius, MAP_SIZE - radius);
     }
-    // The marketplace's fountain, stands and shops (see shared/market.ts) are
+    // The marketplace's well and stands (see shared/market.ts) are
     // just as solid — only worth checking anywhere near the plaza.
     if (isInMarket(x, y, radius + 60)) {
       for (const m of MARKET_SOLIDS) {

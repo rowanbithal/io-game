@@ -1617,9 +1617,15 @@ export class HUD {
       itemId = this.hitTestChestItem(x, y);
       if (itemId) count = this.chest.items[itemId] ?? 0;
     }
+    // Over the merchant's basket the tooltip sits beside the panel rather
+    // than above the pointer, where it would cover the merchant's name.
+    let besidePanel: Rect | null = null;
     if (!itemId && this.openStandId) {
       itemId = this.hitTestBasket(x, y);
-      if (itemId) count = this.staged.get(itemId) ?? 0;
+      if (itemId) {
+        count = this.staged.get(itemId) ?? 0;
+        besidePanel = this.marketLayout(W, H)?.panel ?? null;
+      }
     }
     if (!itemId) {
       const targets: (Rect & { recipe: Recipe | null; itemId?: string })[] = this.bookOpen
@@ -1669,6 +1675,11 @@ export class HUD {
     // Beside the pointer, flipped to stay on screen.
     let tx = x + 16;
     let ty = y - h - 8;
+    if (besidePanel) {
+      tx = besidePanel.x + besidePanel.w + 10;
+      ty = besidePanel.y;
+      if (tx + w > W - 8) tx = besidePanel.x - w - 10;
+    }
     if (tx + w > W - 8) tx = x - w - 16;
     if (ty < 8) ty = y + 20;
     if (ty + h > H - 8) ty = H - 8 - h;

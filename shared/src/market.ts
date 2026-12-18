@@ -26,14 +26,10 @@ export const MARKET_RADIUS = 320;
 export const MARKET_CLEARING_MARGIN = 60;
 /** Ring the stands sit on. */
 export const MARKET_STAND_RING = 180;
-/** Ring the two shop buildings sit on, between the stands. */
-export const MARKET_SHOP_RING = 258;
 /** How close (to a stand's centre) a player must be to trade with its merchant. */
 export const STAND_USE_RADIUS = 110;
 /** Solid radius of a stand, for players and pathing. */
 export const STAND_COLLISION_RADIUS = 36;
-/** Solid radius of a shop building. */
-export const SHOP_COLLISION_RADIUS = 46;
 /** The central well's solid radius. */
 export const FOUNTAIN_RADIUS = 24;
 
@@ -57,16 +53,6 @@ export interface MarketStand {
   shouts: string[];
   /** Item id → score paid per unit. */
   buys: Record<string, number>;
-}
-
-export interface MarketShop {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  /** Which way its front door faces — toward the plaza's centre. */
-  facing: Facing;
-  roof: string;
 }
 
 // ── Prices ───────────────────────────────────────────────────────────────────
@@ -227,30 +213,13 @@ export function marketGapAngle(i: number): number {
   return -Math.PI / 2 + ((i + 0.5) / STAND_DEFS.length) * Math.PI * 2;
 }
 
-const SHOP_DEFS: (Omit<MarketShop, 'x' | 'y' | 'facing'> & { gap: number })[] = [
-  { id: 'bakery', name: 'Bakery', roof: '#c0392b', gap: 0 },
-  { id: 'tavern', name: 'Tavern', roof: '#2c3e50', gap: 3 },
-];
+/** Every gap between stands is a way in. */
+export const MARKET_ENTRANCE_GAPS: number[] = STAND_DEFS.map((_, i) => i);
 
-/** Gaps between stands that lead out of the market (the others have a shop in them). */
-export const MARKET_ENTRANCE_GAPS: number[] = STAND_DEFS.map((_, i) => i).filter((i) => !SHOP_DEFS.some((d) => d.gap === i));
-
-/** Decorative wooden shop buildings, in two of the gaps between stands. */
-export const MARKET_SHOPS: MarketShop[] = SHOP_DEFS.map(({ gap, ...def }) => {
-  const angle = marketGapAngle(gap);
-  return {
-    ...def,
-    x: Math.round(MARKET_X + Math.cos(angle) * MARKET_SHOP_RING),
-    y: Math.round(MARKET_Y + Math.sin(angle) * MARKET_SHOP_RING),
-    facing: facingToCentre(angle),
-  };
-});
-
-/** Every solid circle in the market (fountain, stands, shops) — shared by server collision and pathing. */
+/** Every solid circle in the market (well and stands) — shared by server collision and pathing. */
 export const MARKET_SOLIDS: { x: number; y: number; r: number }[] = [
   { x: MARKET_X, y: MARKET_Y, r: FOUNTAIN_RADIUS },
   ...MARKET_STANDS.map((s) => ({ x: s.x, y: s.y, r: STAND_COLLISION_RADIUS })),
-  ...MARKET_SHOPS.map((s) => ({ x: s.x, y: s.y, r: SHOP_COLLISION_RADIUS })),
 ];
 
 /** True inside the market's safe zone. `margin` grows (or, negative, shrinks) the circle. */
