@@ -193,6 +193,14 @@ import {
   BACKPACK_ID,
   HOTBAR_BASE_SLOTS,
   HOTBAR_BACKPACK_SLOTS,
+  DropRequest,
+  DroppedItemState,
+  DROPPED_ITEM_LIFETIME,
+  DROPPED_ITEM_PICKUP_RADIUS,
+  DROP_MIN_DISTANCE,
+  DROP_MAX_DISTANCE,
+  DROP_PICKUP_DELAY,
+  MAX_DROPPED_ITEMS,
   FarmPlotState,
   CropType,
   WOODEN_HOE_ID,
@@ -496,6 +504,10 @@ export class Game {
   private readonly cameraResourceCache = new Map<string, ResourceState[]>();
   private readonly structures: ServerStructure[] = [];
   private readonly farmPlots = new Map<string, ServerFarmPlot>();
+  // Stacks lying on the ground after being dragged out of a hotbar (see
+  // handleDrop/updateDroppedItems), oldest first.
+  private readonly droppedItems: DroppedItem[] = [];
+  private nextDroppedItemId = 0;
   private readonly spiders = new Map<string, ServerSpider>();
   private readonly foxes = new Map<string, ServerFox>();
   private readonly beetles = new Map<string, ServerBeetle>();
@@ -1270,6 +1282,90 @@ export class Game {
     }
   }
 
+  /**
+   * Drops `count` of an item from the hotbar onto the ground, where the
+   * player let go of the drag — clamped to between DROP_MIN_DISTANCE and
+   * DROP_MAX_DISTANCE from them (see DropRequest). Dropping the last of
+   * something worn takes it off first, same as it running out would.
+   */
+  handleDrop(id: string, { itemId, count, x, y }: DropRequest): void {
+    if (this.spectators.has(id)) return;
+    const player = this.players.get(id);
+    const inv = this.inventories.get(id);
+    if (!player || !inv) return;
+    const have = inv.get(itemId) ?? 0;
+    const n = Math.min(have, Math.floor(count));
+    if (!(n > 0)) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+    let dx = x - player.x;
+    let dy = y - player.y;
+    let dist = Math.hypot(dx, dy);
+    if (dist < 0.001) {
+      dx = Math.cos(player.angle);
+      dy = Math.sin(player.angle);
+      dist = 1;
+    }
+    const reach = clamp(dist, DROP_MIN_DISTANCE, DROP_MAX_DISTANCE);
+    const dropX = clamp(player.x + (dx / dist) * reach, 0, MAP_SIZE);
+    const dropY = clamp(player.y + (dy / dist) * reach, 0, MAP_SIZE);
+
+    if (have - n > 0) {
+      inv.set(itemId, have - n);
+    } else {
+      inv.delete(itemId);
+      if (player.armor === itemId) player.armor = null;
+      if (player.backpack === itemId) player.backpack = null;
+      if (player.torch === itemId) {
+        player.torch = null;
+        player.torchRemaining = 0;
+      }
+    }
+
+    this.droppedItems.push({
+      id: `drop${this.nextDroppedItemId++}`,
+      type: itemId,
+      count: n,
+      x: dropX,
+      y: dropY,
+      age: 0,
+      droppedBy: player.id,
+    });
+    if (this.droppedItems.length > MAX_DROPPED_ITEMS) this.droppedItems.shift();
+    this.sendInventory(player);
+  }
+
+  /**
+   * Ages every dropped stack, despawning it after DROPPED_ITEM_LIFETIME, and
+   * hands it to the first player standing on it whose hotbar has room (see
+   * gainItem — a stack of something they already carry always fits). Whoever
+   * dropped it has to wait DROP_PICKUP_DELAY first.
+   */
+  private updateDroppedItems(dt: number): void {
+    for (let i = this.droppedItems.length - 1; i >= 0; i--) {
+      const item = this.droppedItems[i];
+      item.age += dt;
+      if (item.age >= DROPPED_ITEM_LIFETIME) {
+        this.droppedItems.splice(i, 1);
+        continue;
+      }
+      for (const player of this.players.values()) {
+        if (player.health <= 0) continue;
+        if (player.id === item.droppedBy && item.age < DROP_PICKUP_DELAY) continue;
+        if (Math.hypot(player.x - item.x, player.y - item.y) > DROPPED_ITEM_PICKUP_RADIUS) continue;
+        const inv = this.inventories.get(player.id);
+        if (!inv || this.gainItem(player, inv, item.type, item.count) === 0) continue;
+        this.droppedItems.splice(i, 1);
+        const payload: HarvestPayload = { drops: [{ type: item.type, count: item.count }], inventory: Object.fromEntries(inv) };
+        this.io.sockets.sockets.get(player.id)?.emit('harvest', payload);
+        for (const [spectatorId, targetId] of this.spectators) {
+          if (targetId === player.id) this.io.sockets.sockets.get(spectatorId)?.emit('inventory', { inventory: payload.inventory });
+        }
+        break;
+      }
+    }
+  }
+
   /** Closes a chest panel (the client's Esc / walking away). */
   handleChestClose(id: string): void {
     this.openChests.delete(id);
@@ -1409,6 +1505,7 @@ export class Game {
     this.world.update(dt, (x, y, type) => this.isRespawnBlocked(x, y, type));
     this.updateStructures(dt);
     this.updateFarmPlots(dt);
+    this.updateDroppedItems(dt);
 
     // Bots decide first, writing the same PlayerInput a client would have
     // sent this tick — then fall through the ordinary player loop below.
@@ -4062,6 +4159,7 @@ export class Game {
         farmPlots: Array.from(this.farmPlots.values())
           .filter(p => Math.hypot(p.x - anchor.x, p.y - anchor.y) <= viewDistance)
           .map(p => p.toState()),
+        droppedItems: this.droppedItemStates(anchor.x, anchor.y, viewDistance),
         spectating: anchor.id !== player.id,
         cameraMode: isCameraViewer,
         cameraResources,
@@ -4110,11 +4208,30 @@ export class Game {
       farmPlots: Array.from(this.farmPlots.values())
         .filter(p => Math.hypot(p.x - x, p.y - y) <= VIEW_DISTANCE)
         .map(p => p.toState()),
+      droppedItems: this.droppedItemStates(x, y, VIEW_DISTANCE),
       rainOverride: this.rainOverride?.raining,
       focus: this.previewBot.id,
       lakes: this.world.lakes,
       islands: this.world.islands,
     };
+  }
+
+  /** Dropped stacks within `range` of (x, y), as sent to clients. */
+  private droppedItemStates(x: number, y: number, range: number): DroppedItemState[] {
+    const out: DroppedItemState[] = [];
+    for (const d of this.droppedItems) {
+      if (Math.hypot(d.x - x, d.y - y) > range) continue;
+      out.push({
+        id: d.id,
+        type: d.type,
+        count: d.count,
+        x: Math.round(d.x),
+        y: Math.round(d.y),
+        life: Math.round((DROPPED_ITEM_LIFETIME - d.age) * 10) / 10,
+        age: Math.round(d.age * 10) / 10,
+      });
+    }
+    return out;
   }
 
   /**
@@ -4128,6 +4245,19 @@ export class Game {
     const preview = this.buildPreviewState(isDay);
     if (preview) this.io.to(LOBBY_ROOM).emit('preview', preview);
   }
+}
+
+/** A stack lying on the ground — see Game.handleDrop/updateDroppedItems. */
+interface DroppedItem {
+  id: string;
+  type: string;
+  count: number;
+  x: number;
+  y: number;
+  /** Seconds since it was dropped. */
+  age: number;
+  /** Player id of whoever dropped it — they can't pick it back up for DROP_PICKUP_DELAY. */
+  droppedBy: string;
 }
 
 function clamp(value: number, min: number, max: number): number {

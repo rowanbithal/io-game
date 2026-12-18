@@ -149,6 +149,11 @@ export class Network {
     this.socket.emit('chestClose');
   }
 
+  /** Drops `count` of an item onto the ground at world (x, y) — see DropRequest. */
+  drop(itemId: string, count: number, x: number, y: number): void {
+    this.socket.emit('drop', { itemId, count, x, y });
+  }
+
   // ── Listeners ──────────────────────────────────────────────────────────────
 
   onJoined(cb: Listener<JoinedPayload>): void { this.onJoinedCb = cb; }

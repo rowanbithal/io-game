@@ -166,6 +166,22 @@ export interface FishingState {
   bite: boolean;
 }
 
+// ── Dropped items ─────────────────────────────────────────────────────────────
+// A stack a player dragged out of their hotbar onto the ground. Anyone who
+// walks over it picks it up if their hotbar has room (see Game.ts's
+// updateDroppedItems), and it despawns after DROPPED_ITEM_LIFETIME seconds.
+export interface DroppedItemState {
+  id: string;
+  type: string;
+  count: number;
+  x: number;
+  y: number;
+  /** Seconds until it despawns — the client blinks it over the last few. */
+  life: number;
+  /** Seconds since it was dropped — the client plays its landing bounce off this. */
+  age: number;
+}
+
 // ── Player ────────────────────────────────────────────────────────────────────
 export interface PlayerState {
   id: string;
@@ -295,6 +311,20 @@ export interface EquipRequest {
   itemId: string;
 }
 
+/**
+ * Sent client → server to drop items from the hotbar onto the ground, by
+ * dragging a slot out of the hotbar. (x, y) is where the cursor let go, in
+ * world units — the server clamps it to within DROP_MAX_DISTANCE of the
+ * player (and at least DROP_MIN_DISTANCE away, so it isn't scooped straight
+ * back up).
+ */
+export interface DropRequest {
+  itemId: string;
+  count: number;
+  x: number;
+  y: number;
+}
+
 /** Sent client → server when a player sends a chat message */
 export interface ChatRequest {
   text: string;
@@ -323,6 +353,7 @@ export interface GameState {
   foxes: FoxState[]; // Only nearby foxes are included
   beetles: BeetleState[]; // Only nearby beetles are included
   farmPlots: FarmPlotState[]; // Only nearby farm plots are included
+  droppedItems: DroppedItemState[]; // Only nearby dropped items are included
   /**
    * True when this socket is watching another player via "/spectate <name>"
    * instead of playing their own. When set, `isMe` in `players` marks the

@@ -154,6 +154,17 @@ interface HotbarSlotAction {
   itemId: string;
 }
 
+/** What letting go of a hotbar drag should do: a plain click's action, or a drop onto the ground. */
+type HotbarDragResult = HotbarSlotAction | { action: 'drop'; itemId: string };
+
+// How far (screen px) the pointer has to travel from where a hotbar press
+// started before it counts as a drag rather than a click — so a click on food
+// still eats it, and a click on a tool doesn't flash a carried icon.
+const DRAG_START_PX = 6;
+// Padding around the hotbar that still counts as "over the hotbar" when a
+// drag is let go — releasing in the gaps between slots shouldn't drop.
+const HOTBAR_DROP_MARGIN = 14;
+
 interface Notification {
   text: string;
   color: string;
@@ -385,6 +396,11 @@ export class HUD {
   private selectedIndex = 0;
   // Index currently being drag-reordered, or null when not dragging.
   private draggingIndex: number | null = null;
+  // Where the current hotbar press started, and whether it has moved far
+  // enough to be a drag (see DRAG_START_PX) rather than a click.
+  private dragStartX = 0;
+  private dragStartY = 0;
+  private dragMoved = false;
 
   // Crafting panel state, refreshed from the local player each frame.
   private craftingId: string | null = null;
@@ -568,19 +584,22 @@ export class HUD {
   }
 
   /**
-   * Starts dragging a hotbar slot to reorder it (also selects it) — unless
-   * it holds food or something worn (armor/torch), same exception as
-   * selectSlot: acted on immediately instead, no drag started, current
-   * selection untouched.
+   * Starts a press on a hotbar slot at screen (x, y). Moving past
+   * DRAG_START_PX turns it into a drag: the item rides along under the
+   * cursor, reorders the bar as it passes over other slots, and drops onto
+   * the ground if let go away from the hotbar (see endHotbarDrag). A tool
+   * slot is selected straight away; food and worn equipment (armor/torch)
+   * aren't — letting go without dragging eats/equips them instead, same as
+   * selectSlot.
    */
-  beginHotbarDrag(index: number): HotbarSlotAction | null {
-    if (index < 0 || index >= this.hotbarOrder.length) return null;
+  beginHotbarDrag(index: number, x: number, y: number): void {
+    if (index < 0 || index >= this.hotbarOrder.length) return;
     const item = this.hotbarOrder[index];
-    if (FOOD_ITEMS.has(item)) return { action: 'eat', itemId: item };
-    if (EQUIP_ITEM_IDS.has(item)) return { action: 'equip', itemId: item };
     this.draggingIndex = index;
-    this.selectedIndex = index;
-    return null;
+    this.dragStartX = x;
+    this.dragStartY = y;
+    this.dragMoved = false;
+    if (!FOOD_ITEMS.has(item) && !EQUIP_ITEM_IDS.has(item)) this.selectedIndex = index;
   }
 
   /**
@@ -597,18 +616,107 @@ export class HUD {
       this.draggingIndex = null;
       return;
     }
+    if (!this.dragMoved && Math.hypot(x - this.dragStartX, y - this.dragStartY) >= DRAG_START_PX) this.dragMoved = true;
     const target = this.hitTestHotbar(x, y);
     if (target === null || target === this.draggingIndex) return;
 
+    // Keep whichever item was selected selected, wherever the swap moves it.
     const order = this.hotbarOrder;
+    const selected = order[this.selectedIndex];
     [order[this.draggingIndex], order[target]] = [order[target], order[this.draggingIndex]];
     this.draggingIndex = target;
-    this.selectedIndex = target;
+    const kept = order.indexOf(selected);
+    if (kept >= 0) this.selectedIndex = kept;
   }
 
-  /** Ends a hotbar drag (on mouseup, wherever the cursor ends up). */
-  endHotbarDrag(): void {
+  /**
+   * Ends a hotbar drag (on mouseup, wherever the cursor ends up) and says
+   * what to do about it: a press that never moved is a click (eat/equip for
+   * food and worn gear, nothing more for a tool — already selected), and a
+   * drag let go away from the hotbar is a drop. Anything else was just a
+   * reorder, already applied live by updateHotbarDrag.
+   */
+  endHotbarDrag(x: number, y: number): HotbarDragResult | null {
+    const index = this.draggingIndex;
     this.draggingIndex = null;
+    if (index === null) return null;
+    const item = this.hotbarOrder[index];
+    if (!item) return null;
+    if (!this.dragMoved) {
+      if (FOOD_ITEMS.has(item)) return { action: 'eat', itemId: item };
+      if (EQUIP_ITEM_IDS.has(item)) return { action: 'equip', itemId: item };
+      return null;
+    }
+    if (this.isNearHotbar(x, y)) return null;
+    return { action: 'drop', itemId: item };
+  }
+
+  /** True when (x, y) is on the hotbar or the small margin around it (see HOTBAR_DROP_MARGIN). */
+  private isNearHotbar(x: number, y: number): boolean {
+    const rects = this.hotbarSlotRects();
+    if (rects.length === 0) return false;
+    const first = rects[0];
+    const last = rects[rects.length - 1];
+    const m = HOTBAR_DROP_MARGIN;
+    return x >= first.x - m && x <= last.x + last.w + m && y >= first.y - m && y <= first.y + first.h + m;
+  }
+
+  /**
+   * The item riding along under the cursor during a hotbar drag, drawn
+   * last so it sits over every panel. Away from the hotbar it reads as a
+   * drop: a little "Drop" label under it (or "Drop 1" with Shift held —
+   * see main.ts's setupHotbar).
+   */
+  private drawCarriedItem(): void {
+    if (this.draggingIndex === null || !this.dragMoved || this.pointerX < 0) return;
+    const item = this.hotbarOrder[this.draggingIndex];
+    if (!item) return;
+    const { ctx } = this;
+    const x = this.pointerX;
+    const y = this.pointerY;
+    const dropping = !this.isNearHotbar(x, y);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(x + 3, y + 18, 16, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.95;
+    this.drawItemIcon(item, x, y - 2, 40);
+    ctx.globalAlpha = 1;
+
+    const count = this.inventory[item] ?? 0;
+    ctx.font = 'bold 12px "Courier New"';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    ctx.strokeText(`${count}`, x + 16, y + 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`${count}`, x + 16, y + 14);
+
+    if (dropping) {
+      const label = this.dropOneHeld && count > 1 ? 'Drop 1' : 'Drop';
+      ctx.font = 'bold 11px "Courier New"';
+      ctx.strokeText(label, x, y + 32);
+      ctx.fillStyle = '#f1c40f';
+      ctx.fillText(label, x, y + 32);
+    }
+    ctx.restore();
+  }
+
+  /** Whether a drop right now would drop just one (Shift held) — only changes the carried item's label. */
+  private dropOneHeld = false;
+  setDropOne(held: boolean): void {
+    this.dropOneHeld = held;
+  }
+
+  /**
+   * Draws an item's hotbar icon onto another canvas — the renderer uses it
+   * for stacks lying on the ground, so they look exactly like their slot.
+   */
+  drawItemIconOn(target: CanvasRenderingContext2D, item: string, cx: number, cy: number, size: number): void {
+    this.drawItemIcon(item, cx, cy, size, undefined, target);
   }
 
   /**
@@ -698,6 +806,7 @@ export class HUD {
     this.drawTradePanel(W, H);
     // Very last, so it sits over everything — including an open book.
     this.drawTooltip(W, H);
+    this.drawCarriedItem();
 
     // Prune expired notifications
     const now = Date.now();
@@ -1336,7 +1445,11 @@ export class HUD {
         ctx.stroke();
       }
 
+      // Lifted out while it's being carried under the cursor (see drawCarriedItem).
+      const lifted = isDragging && this.dragMoved;
+      if (lifted) ctx.globalAlpha = 0.3;
       this.drawItemIcon(item, x + slotSize / 2, y + slotSize / 2 - 6, 38 * (1 + 0.22 * this.popOf(item)));
+      ctx.globalAlpha = 1;
 
       // Count, bumping up and settling back whenever it changes (see
       // countBumpOf) — a glance at the number tells you something happened.
@@ -2819,8 +2932,7 @@ export class HUD {
    * same pixel campfire the player sees on the ground; anything else falls
    * back to an emoji glyph.
    */
-  private drawItemIcon(item: string, cx: number, cy: number, size: number, fallback?: string): void {
-    const { ctx } = this;
+  private drawItemIcon(item: string, cx: number, cy: number, size: number, fallback?: string, ctx: CanvasRenderingContext2D = this.ctx): void {
 
     // Items with real in-world art draw that sprite. Snap to a whole-pixel
     // block size, and offset odd sizes by half a pixel so every block edge
