@@ -961,11 +961,11 @@ function treeCrownCells(seed: number): Cell[] {
   type Clump = { x: number; y: number; r: number };
   const main: Clump = { x: 0, y: 0, r: maxR * 0.8 };
   const bulges: Clump[] = [];
-  const ring = 5 + Math.floor(rng() * 2);
+  const ring = 6 + Math.floor(rng() * 2);
   const spin = rng() * Math.PI * 2;
   for (let i = 0; i < ring; i++) {
     const a = spin + (i / ring) * Math.PI * 2 + (rng() - 0.5) * 0.6;
-    const r = maxR * (0.38 + rng() * 0.1);
+    const r = maxR * (0.36 + rng() * 0.1);
     const dist = maxR - r;
     bulges.push({ x: Math.cos(a) * dist, y: Math.sin(a) * dist, r });
   }
@@ -988,11 +988,11 @@ function treeCrownCells(seed: number): Cell[] {
       // Radial ramp (bright middle, dark rim), leaned toward the light...
       const d = Math.hypot(dx, dy) / maxR;
       const facing = (-dx - dy) * 0.707 / maxR;
-      let v = (0.55 - d) * 0.85 + facing * 0.32;
+      let v = (0.55 - d) * 0.72 + facing * 0.32;
       // ...plus each clump's own lit upper-left side and shaded underside.
-      if (clump) v += (-(dx - clump.x) - (dy - clump.y)) * 0.707 / clump.r * 0.22;
+      if (clump) v += (-(dx - clump.x) - (dy - clump.y)) * 0.707 / clump.r * 0.34;
       let shade: Shade = v > 0.12 ? 'light' : v < -0.2 ? 'dark' : 'base';
-      if (shade === 'base' && v > -0.05 && rng() < 0.05) shade = 'light';
+      if (shade === 'base' && v > -0.08 && rng() < 0.08) shade = 'light';
       cells.push({ gx: dx, gy: dy, shade });
     }
   }
