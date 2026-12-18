@@ -1,3 +1,5 @@
+import { FISH_SPECIES, FishRarity } from './fish';
+
 /**
  * The trading post: a fixed set of one-way exchanges (see Game.handleTrade)
  * that turn farmable food — berries and wheat — into the hard materials
@@ -35,6 +37,17 @@ export const MAX_TRADE_QUANTITY = 9999;
  */
 const WHEAT_PER_BERRY = 4;
 
+/**
+ * Fish trade as one pooled good rather than per species: an offer whose
+ * `give.type` is ANY_FISH accepts any mix of caught fish (see
+ * tradeGiveCount), spending the commonest first (see fishToSpend) so a
+ * prized legendary is the last thing to go. A fish is worth 4 berries —
+ * a catch takes a few seconds of waiting plus the walk to water, where a
+ * berry is one swing at a bush.
+ */
+export const ANY_FISH = 'fish';
+const BERRIES_PER_FISH = 4;
+
 export const TRADE_OFFERS: TradeOffer[] = [
   { id: 'berry_wood', give: { type: 'berry', amount: 1 }, get: { type: 'wood', amount: 2 } },
   { id: 'berry_stone', give: { type: 'berry', amount: 1 }, get: { type: 'stone', amount: 1 } },
@@ -44,7 +57,43 @@ export const TRADE_OFFERS: TradeOffer[] = [
   { id: 'wheat_stone', give: { type: 'wheat', amount: 1 * WHEAT_PER_BERRY }, get: { type: 'stone', amount: 1 } },
   { id: 'wheat_gold', give: { type: 'wheat', amount: 20 * WHEAT_PER_BERRY }, get: { type: 'gold', amount: 1 } },
   { id: 'wheat_diamond', give: { type: 'wheat', amount: 300 * WHEAT_PER_BERRY }, get: { type: 'diamond', amount: 1 } },
+  { id: 'fish_wood', give: { type: ANY_FISH, amount: 1 }, get: { type: 'wood', amount: 2 * BERRIES_PER_FISH } },
+  { id: 'fish_stone', give: { type: ANY_FISH, amount: 1 }, get: { type: 'stone', amount: BERRIES_PER_FISH } },
+  { id: 'fish_gold', give: { type: ANY_FISH, amount: 20 / BERRIES_PER_FISH }, get: { type: 'gold', amount: 1 } },
+  { id: 'fish_diamond', give: { type: ANY_FISH, amount: 300 / BERRIES_PER_FISH }, get: { type: 'diamond', amount: 1 } },
 ];
+
+const RARITY_ORDER: Record<FishRarity, number> = { common: 0, uncommon: 1, rare: 2, legendary: 3 };
+/** Every fish species, commonest first — the order a fish trade spends them in. */
+const FISH_SPEND_ORDER = [...FISH_SPECIES].sort(
+  (a, b) => RARITY_ORDER[a.rarity] - RARITY_ORDER[b.rarity] || b.weight - a.weight,
+);
+
+/** How much of an offer's `give` type the inventory holds — every species summed for ANY_FISH. */
+export function tradeGiveCount(type: string, inventory: Record<string, number>): number {
+  if (type !== ANY_FISH) return inventory[type] ?? 0;
+  return FISH_SPECIES.reduce((sum, f) => sum + (inventory[f.id] ?? 0), 0);
+}
+
+/**
+ * Which items actually leave the inventory to pay `amount` of `type`:
+ * just the one item for an ordinary offer, or for ANY_FISH a per-species
+ * breakdown, commonest species first. Assumes the inventory can afford it.
+ */
+export function tradeSpend(type: string, amount: number, inventory: Record<string, number>): Record<string, number> {
+  if (type !== ANY_FISH) return { [type]: amount };
+  const spend: Record<string, number> = {};
+  let left = amount;
+  for (const f of FISH_SPEND_ORDER) {
+    if (left <= 0) break;
+    const take = Math.min(left, inventory[f.id] ?? 0);
+    if (take > 0) {
+      spend[f.id] = take;
+      left -= take;
+    }
+  }
+  return spend;
+}
 
 export const TRADE_OFFERS_BY_ID: Record<string, TradeOffer> = Object.fromEntries(
   TRADE_OFFERS.map((o) => [o.id, o]),
@@ -52,5 +101,5 @@ export const TRADE_OFFERS_BY_ID: Record<string, TradeOffer> = Object.fromEntries
 
 /** True if `inventory` holds enough of the offer's `give` item for `quantity` batches of it (default 1). */
 export function canAffordTrade(offer: TradeOffer, inventory: Record<string, number>, quantity = 1): boolean {
-  return (inventory[offer.give.type] ?? 0) >= offer.give.amount * quantity;
+  return tradeGiveCount(offer.give.type, inventory) >= offer.give.amount * quantity;
 }

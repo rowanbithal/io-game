@@ -114,6 +114,7 @@ const HIT_COLORS: Record<Target, string[]> = {
   gold: ['#e8c547', '#b8952a', '#8d8f94'],
   diamond: ['#7fe3f0', '#c8f6fb', '#6f7176'],
   ice: ['#bfe6f7', '#eefaff', '#8cc3e0'],
+  cactus: ['#5f9a4a', '#8fbf6b', '#3c6b2e'],
   berry: ['#c0392b', '#2f6b2d', '#4c8f3e'],
   purple_berry: ['#8e44ad', '#2f6b2d', '#4c8f3e'],
   mushroom: ['#d9c7a7', '#b5523f', '#efe4cf'],

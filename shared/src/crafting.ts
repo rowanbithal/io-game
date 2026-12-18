@@ -127,6 +127,10 @@ export const FUR_ID = 'fur';
 export const WATER_FLASK_ID = 'water_flask';
 export const MUSHROOM_STEW_ID = 'mushroom_stew';
 export const BANDAGE_ID = 'bandage';
+// Packed tundra ice wrapped in cloth: used from the hotbar like a flask, it
+// cools you down for a while — no desert heat slowing you or drying you out
+// (see CONSUMABLE_COOLING_SECONDS). The tundra's answer to the desert.
+export const ICE_PACK_ID = 'ice_pack';
 
 // A placeable respawn point (see Game.checkDeath) — sewn from fur and
 // stuffed with wheat straw. Survives its owner's death like a chest does.
@@ -433,6 +437,13 @@ export const RECIPES: Recipe[] = [
     cost: { [ICE_ID]: 2 },
     craftTime: 3,
     requiresCampfire: true,
+  },
+  {
+    id: ICE_PACK_ID,
+    name: 'Ice Pack',
+    icon: '🧊',
+    cost: { [ICE_ID]: 4, string: 1 },
+    craftTime: 3,
   },
   {
     id: MUSHROOM_STEW_ID,

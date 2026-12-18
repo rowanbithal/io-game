@@ -28,6 +28,7 @@ import {
   TORCH_ID,
   FISHING_ROD_ID,
   FISH_SPECIES_BY_ID,
+  FISH_SPECIES,
   FOOD_ITEMS,
   RAW_MEAT_ID,
   COOKED_MEAT_ID,
@@ -41,6 +42,8 @@ import {
   TRADE_OFFERS,
   TradeOffer,
   canAffordTrade,
+  tradeGiveCount,
+  ANY_FISH,
   MAX_TRADE_QUANTITY,
   LakeState,
   IslandState,
@@ -68,6 +71,7 @@ import {
   RAINING_THRESHOLD,
   RAIN_MAX_TEMPERATURE,
   ICE_ID,
+  ICE_PACK_ID,
   FUR_ID,
   FUR_COAT_ID,
   WATER_FLASK_ID,
@@ -127,6 +131,10 @@ import {
   drawFireflyShape,
   FIREFLY_PORTRAIT_HALF_BLOCKS,
   drawIceIcon,
+  drawCactusIcon,
+  CACTUS_ICON_HALF_BLOCKS,
+  drawIcePackIcon,
+  ICE_PACK_ICON_HALF_BLOCKS,
   ICE_ICON_HALF_BLOCKS,
   drawFurIcon,
   FUR_ICON_HALF_BLOCKS,
@@ -475,6 +483,8 @@ export class HUD {
   // (see qtyInput/adjustTradeQty), applied uniformly to whichever row is
   // clicked rather than tracked per-row.
   private tradeQty = 1;
+  /** Which spread of the trading post is open: 0 = crops (berries/wheat), 1 = fish. */
+  private tradeSpread: 0 | 1 = 0;
   // Last known cursor position, fed in each frame by the game loop — the HUD
   // draws hover states for its wooden buttons, which a click-only interface
   // can't tell it about.
@@ -1032,6 +1042,24 @@ export class HUD {
       ctx.restore();
 
       x += bW + gap;
+    }
+
+    // An ice pack's cooling (see CONSUMABLE_COOLING_SECONDS) — a small tag
+    // over the thirst bar, counting down, so it's clear the desert heat is
+    // being held off and for how long.
+    if (me.cooling && me.cooling > 0) {
+      const label = `🧊 Cooled ${me.cooling}s`;
+      ctx.font = 'bold 12px "Courier New"';
+      const tw = ctx.measureText(label).width + 16;
+      const tx = x - gap - bW / 2 - tw / 2;
+      const ty = y - 24;
+      ctx.fillStyle = 'rgba(20,60,90,0.75)';
+      this.pill(tx, ty, tw, 18, 6);
+      ctx.fill();
+      ctx.fillStyle = '#d8f3ff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, tx + tw / 2, ty + 10);
     }
   }
 
@@ -2647,6 +2675,7 @@ export class HUD {
     qtyBox: Rect;
     qtyPlus: Rect;
     presets: (Rect & { qty: number })[];
+    tabs: (Rect & { spread: 0 | 1; label: string })[];
     left: Rect;
     right: Rect;
     headH: number;
@@ -2656,16 +2685,28 @@ export class HUD {
     const f = this.bookFrame(W, H, 860, 580, 40);
     const headH = 56;
 
+    // Two spreads, picked by the tabs up in the header: crops (berries on
+    // the left, wheat on the right) and fish (any fish on the left, your
+    // catch tallied on the right — see drawTradePanel).
+    const offers = TRADE_OFFERS.filter((o) => (o.give.type === ANY_FISH) === (this.tradeSpread === 1));
     // One page per item you can give, in TRADE_OFFERS order; if there are
     // ever more than two, they share the pages in turn.
-    const giveTypes = [...new Set(TRADE_OFFERS.map((o) => o.give.type))];
+    const giveTypes = [...new Set(offers.map((o) => o.give.type))];
     const pageFor = (give: string): Rect => (giveTypes.indexOf(give) % 2 === 0 ? f.left : f.right);
     const pages = giveTypes.slice(0, 2).map((give) => ({ page: pageFor(give), give }));
 
-    const perPage = [f.left, f.right].map((p) => TRADE_OFFERS.filter((o) => pageFor(o.give.type) === p).length);
+    const perPage = [f.left, f.right].map((p) => offers.filter((o) => pageFor(o.give.type) === p).length);
     const rowH = Math.max(42, Math.min(74, Math.floor((f.left.h - headH - 6) / Math.max(1, ...perPage))));
     const counts = new Map<Rect, number>();
-    const entries = TRADE_OFFERS.map((offer) => {
+    const tabs = (['CROPS', 'FISH'] as const).map((label, i) => ({
+      label,
+      spread: i as 0 | 1,
+      x: f.panel.x + 26 + i * 78,
+      y: f.panel.y + 17,
+      w: 72,
+      h: 24,
+    }));
+    const entries = offers.map((offer) => {
       const page = pageFor(offer.give.type);
       const row = counts.get(page) ?? 0;
       counts.set(page, row + 1);
@@ -2688,7 +2729,7 @@ export class HUD {
     cx += btn + 16;
     const presets = presetVals.map((qty, i) => ({ qty, x: cx + i * (presetW + 4), y: f.navY, w: presetW, h: btn }));
 
-    return { panel: f.panel, close: f.close, qtyMinus, qtyBox, qtyPlus, presets, left: f.left, right: f.right, headH, pages, entries };
+    return { panel: f.panel, close: f.close, qtyMinus, qtyBox, qtyPlus, presets, tabs, left: f.left, right: f.right, headH, pages, entries };
   }
 
   private drawTradePanel(W: number, H: number): void {
@@ -2699,7 +2740,7 @@ export class HUD {
     this.qtyInput.style.display = this.tradeOpen ? 'block' : 'none';
     if (!this.tradeOpen) return;
     const { ctx } = this;
-    const { panel, close, qtyMinus, qtyBox, qtyPlus, presets, left, right, headH, pages, entries } = this.tradeLayout(W, H);
+    const { panel, close, qtyMinus, qtyBox, qtyPlus, presets, tabs, left, right, headH, pages, entries } = this.tradeLayout(W, H);
 
     this.qtyInput.style.left = `${Math.round(qtyBox.x)}px`;
     this.qtyInput.style.top = `${Math.round(qtyBox.y)}px`;
@@ -2718,14 +2759,20 @@ export class HUD {
     ctx.fillText('TRADING POST', panel.x + panel.w / 2, panel.y + 28);
     ctx.font = 'italic 11px "Courier New"';
     ctx.fillStyle = LEATHER.stitchDark;
-    ctx.fillText('Sell what you grow for what you’d otherwise have to mine', panel.x + panel.w / 2, panel.y + 47);
+    ctx.fillText(
+      this.tradeSpread === 1 ? 'Sell what you catch for what you’d otherwise have to mine' : 'Sell what you grow for what you’d otherwise have to mine',
+      panel.x + panel.w / 2,
+      panel.y + 47,
+    );
+    for (const tab of tabs) this.drawLeatherButton(tab, tab.label, { active: this.tradeSpread === tab.spread, font: 'bold 11px "Courier New"' });
 
     this.drawBookSpread(left, right, 21);
+    if (this.tradeSpread === 1) this.drawFishTally(right, headH);
 
     // Page headings: what this page buys from you and how much you have,
     // then the ledger's column labels.
     for (const { page, give } of pages) {
-      const have = this.inventory[give] ?? 0;
+      const have = tradeGiveCount(give, this.inventory);
       this.drawItemIcon(give, page.x + 26, page.y + 17, 22);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -2767,6 +2814,57 @@ export class HUD {
     this.drawBookHint(panel, qtyMinus.y, qtyMinus.x - 34, 'Click a green-marked offer to trade. QTY multiplies every offer. V or Esc closes.');
   }
 
+  /**
+   * The fish spread's right page: every species you're carrying and how
+   * many, in the order a fish trade spends them (commonest first), so it's
+   * clear the rare catches go last.
+   */
+  private drawFishTally(page: Rect, headH: number): void {
+    const { ctx } = this;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 14px "Courier New"';
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillText('YOUR CATCH', page.x + 16, page.y + 17);
+    ctx.globalAlpha = 0.5;
+    ctx.fillRect(page.x + 8, page.y + 32, page.w - 16, 1);
+    ctx.globalAlpha = 1;
+    ctx.font = 'italic 10px "Courier New"';
+    ctx.fillStyle = LEATHER.inkDim;
+    ctx.fillText('Any fish counts. Commonest go first,', page.x + 16, page.y + headH - 12);
+    ctx.fillText('so your rare catches are kept longest.', page.x + 16, page.y + headH + 2);
+
+    const order = { common: 0, uncommon: 1, rare: 2, legendary: 3 } as const;
+    const caught = FISH_SPECIES.filter((f) => (this.inventory[f.id] ?? 0) > 0).sort(
+      (a, b) => order[a.rarity] - order[b.rarity] || b.weight - a.weight,
+    );
+    const rowH = 30;
+    let y = page.y + headH + 22;
+    if (caught.length === 0) {
+      ctx.font = '12px "Courier New"';
+      ctx.fillStyle = LEATHER.inkDim;
+      ctx.fillText('No fish yet. Cast a rod at any lake,', page.x + 16, y + 10);
+      ctx.fillText('the sea, or through the tundra ice.', page.x + 16, y + 26);
+      return;
+    }
+    for (const f of caught) {
+      if (y + rowH > page.y + page.h - 6) break;
+      this.drawItemIcon(f.id, page.x + 30, y + rowH / 2, 22);
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 12px "Courier New"';
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fillText(f.name, page.x + 50, y + rowH / 2 - 5);
+      ctx.font = '10px "Courier New"';
+      ctx.fillStyle = LEATHER.inkDim;
+      ctx.fillText(f.rarity, page.x + 50, y + rowH / 2 + 8);
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 13px "Courier New"';
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fillText(`×${formatCount(this.inventory[f.id] ?? 0)}`, page.x + page.w - 16, y + rowH / 2);
+      y += rowH;
+    }
+  }
+
   /** Column positions shared by a trade row and its page's column labels. */
   private tradeRowColumns(x: number, w: number): { giveX: number; arrowX: number; getX: number } {
     return { giveX: x + 16, arrowX: x + Math.round(w * 0.36), getX: x + Math.round(w * 0.44) };
@@ -2779,7 +2877,7 @@ export class HUD {
     const qty = this.tradeQty;
     const giveN = offer.give.amount * qty;
     const getN = offer.get.amount * qty;
-    const have = this.inventory[offer.give.type] ?? 0;
+    const have = tradeGiveCount(offer.give.type, this.inventory);
     const affordable = canAffordTrade(offer, this.inventory, qty);
     const hovered = this.pointerInside(x, y, w, h);
     const { giveX, arrowX, getX } = this.tradeRowColumns(x, w);
@@ -2891,7 +2989,12 @@ export class HUD {
     }
     if (!this.tradeOpen) return false;
 
-    const { panel, close, qtyMinus, qtyPlus, presets } = this.tradeLayout(this.canvas.width, this.canvas.height);
+    const { panel, close, qtyMinus, qtyPlus, presets, tabs } = this.tradeLayout(this.canvas.width, this.canvas.height);
+    const tab = tabs.find((t) => rectHas(t, x, y));
+    if (tab) {
+      this.tradeSpread = tab.spread;
+      return true;
+    }
     const preset = presets.find((p) => rectHas(p, x, y));
     if (preset) {
       this.tradeQty = preset.qty;
@@ -3349,7 +3452,8 @@ export class HUD {
       return;
     }
 
-    const fishSpecies = FISH_SPECIES_BY_ID[item];
+    // The trading post's pooled "any fish" good draws as the commonest fish.
+    const fishSpecies = FISH_SPECIES_BY_ID[item] ?? (item === ANY_FISH ? FISH_SPECIES[0] : undefined);
     if (fishSpecies) {
       drawSprite(FISH_ICON_HALF_BLOCKS, (block) => drawFishIcon(ctx, fishSpecies.color, block));
       return;
@@ -3401,6 +3505,8 @@ export class HUD {
 /** Cell-drawn icons for the tundra's materials and the survival consumables (see Renderer.ts). */
 const TUNDRA_ITEM_ICONS: Record<string, { halfBlocks: number; draw: (ctx: CanvasRenderingContext2D, block: number) => void }> = {
   [ICE_ID]: { halfBlocks: ICE_ICON_HALF_BLOCKS, draw: drawIceIcon },
+  cactus: { halfBlocks: CACTUS_ICON_HALF_BLOCKS, draw: drawCactusIcon },
+  [ICE_PACK_ID]: { halfBlocks: ICE_PACK_ICON_HALF_BLOCKS, draw: drawIcePackIcon },
   [FUR_ID]: { halfBlocks: FUR_ICON_HALF_BLOCKS, draw: drawFurIcon },
   [FUR_COAT_ID]: { halfBlocks: FUR_COAT_ICON_HALF_BLOCKS, draw: drawFurCoatIcon },
   [WATER_FLASK_ID]: { halfBlocks: FLASK_ICON_HALF_BLOCKS, draw: drawWaterFlaskIcon },

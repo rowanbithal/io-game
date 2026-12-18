@@ -262,7 +262,7 @@ export function hashCell(gx: number, gy: number, salt: number): number {
  * same grid cell don't derive the identical seed (and therefore the identical
  * shape variation).
  */
-export const RESOURCE_SEED_SALT = { tree: 1, rock: 2, wheat: 3, gold: 4, diamond: 5, ice: 6 } as const;
+export const RESOURCE_SEED_SALT = { tree: 1, rock: 2, wheat: 3, gold: 4, diamond: 5, ice: 6, cactus: 7 } as const;
 
 /** Which SPAN-sized cell (x, y) falls in, for a resource with the given footprint span. */
 export function resourceCell(x: number, y: number, span: number): { gx: number; gy: number } {
