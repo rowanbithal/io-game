@@ -921,13 +921,12 @@ function pickFogStep(density: number, gx: number, gy: number): number {
 // need to touch their neighbors.
 
 /**
- * A leafy, top-down canopy built from overlapping leaf clumps — a central
- * clump ringed by smaller ones — so the outline comes out scalloped and the
- * crown reads as bunches of foliage instead of a flat bullseye. Each clump is
- * lit from the upper-left (the same light boulderCells uses), so every bunch
- * gets its own bright upper edge and a shaded lower edge where it tucks under
- * its neighbor. Still only three shades on the same block grid, so it stays
- * pixel-crisp and costs nothing extra to draw (the cells are cached).
+ * A top-down canopy: a round crown with a few broad leaf clumps bulging out
+ * of its edge, so the outline is gently scalloped rather than a plain
+ * circle. Shading is mostly the classic light-center, dark-rim ramp, nudged
+ * toward the upper-left light (the same light boulderCells uses) so the
+ * crown has a sunny side and a shaded side. Three shades on the block grid,
+ * cached per seed, so it costs nothing extra to draw.
  */
 function treeCrownCells(seed: number): Cell[] {
   const rng = mulberry32(seed);
@@ -935,17 +934,16 @@ function treeCrownCells(seed: number): Cell[] {
   const center = (n - 1) / 2;
   const maxR = center * (0.85 + rng() * 0.3); // large canopy — may just reach/graze the cell edge
 
-  // Clumps: (x, y, radius, height). The central clump sits highest; the ring
-  // around it is lower, so where they overlap the middle one wins.
-  type Clump = { x: number; y: number; r: number; h: number };
-  const clumps: Clump[] = [{ x: -0.08 * maxR, y: -0.08 * maxR, r: maxR * 0.55, h: 1 }];
-  const ring = 5 + Math.floor(rng() * 3);
+  // A main disc plus a handful of broad bulges around its edge.
+  type Clump = { x: number; y: number; r: number };
+  const clumps: Clump[] = [{ x: 0, y: 0, r: maxR * 0.86 }];
+  const ring = 4 + Math.floor(rng() * 2);
   const spin = rng() * Math.PI * 2;
   for (let i = 0; i < ring; i++) {
-    const a = spin + (i / ring) * Math.PI * 2 + (rng() - 0.5) * 0.5;
-    const r = maxR * (0.36 + rng() * 0.12);
-    const dist = maxR - r * (0.95 + rng() * 0.15);
-    clumps.push({ x: Math.cos(a) * dist, y: Math.sin(a) * dist, r, h: 0.4 + rng() * 0.3 });
+    const a = spin + (i / ring) * Math.PI * 2 + (rng() - 0.5) * 0.6;
+    const r = maxR * (0.42 + rng() * 0.1);
+    const dist = maxR - r;
+    clumps.push({ x: Math.cos(a) * dist, y: Math.sin(a) * dist, r });
   }
 
   const cells: Cell[] = [];
@@ -953,31 +951,17 @@ function treeCrownCells(seed: number): Cell[] {
     for (let px = 0; px < n; px++) {
       const dx = px - center;
       const dy = py - center;
-      // The clump this block belongs to: the highest one covering it.
-      let top: Clump | null = null;
-      let topScore = -Infinity;
+      const jitter = (rng() - 0.5) * 0.12;
+      let inside = false;
       for (const c of clumps) {
-        const d = Math.hypot(dx - c.x, dy - c.y) / c.r;
-        const jitter = (rng() - 0.5) * 0.18;
-        if (d > 1 + jitter) continue;
-        const score = c.h - d * 0.35;
-        if (score > topScore) { topScore = score; top = c; }
+        if (Math.hypot(dx - c.x, dy - c.y) / c.r <= 1 + jitter) { inside = true; break; }
       }
-      if (!top) continue;
-      const lx = (dx - top.x) / top.r;
-      const ly = (dy - top.y) / top.r;
-      // Light from the upper-left, mostly per clump, a little across the
-      // whole crown so its lower-right side sits in its own shade.
-      const local = (-lx - ly) * 0.707;
-      const whole = (-dx - dy) * 0.707 / maxR;
-      const facing = local * 0.7 + whole * 0.45;
-      const rim = Math.hypot(lx, ly);
-      let shade: Shade = 'base';
-      if (facing > 0.32 && rim < 0.92) shade = 'light';
-      else if (facing < -0.38 || (rim > 0.82 && facing < 0.05)) shade = 'dark';
-      // A few stray sunlit leaves inside the mid-tone, so the base color
-      // isn't one flat slab.
-      if (shade === 'base' && facing > 0 && rng() < 0.07) shade = 'light';
+      if (!inside) continue;
+      // Radial ramp (bright middle, dark rim), shifted toward the light.
+      const d = Math.hypot(dx, dy) / maxR;
+      const facing = (-dx - dy) * 0.707 / maxR;
+      const v = (0.55 - d) + facing * 0.35;
+      const shade: Shade = v > 0.12 ? 'light' : v < -0.22 ? 'dark' : 'base';
       cells.push({ gx: dx, gy: dy, shade });
     }
   }

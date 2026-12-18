@@ -70,21 +70,20 @@ const P = {
 // One character per pixel: L/B/D light/base/dark leaves, O the shaded rim,
 // R a berry, H a sunlit berry, '.' empty.
 const BUSH_GRID = [
-  '..LL.B.',
-  '.LLLBBD',
-  'LLHBBRD',
-  'LRBBHBD',
-  'BBBRBDD',
-  '.BDDBRO',
+  '..LLL..',
+  '.LLLLB.',
+  'LLRLBBB',
+  'LBBBBRB',
+  'BBRBBBD',
+  '.DDBDD.',
   '..OOO..',
 ];
 
 // ── Per-sprite part lists (mirrors the old drawBerry/drawMushroom) ─
 const sprites = {
-  // The bushes are hand-placed pixel grids rather than a shaded circle: a
-  // lumpy, leafy outline lit from the upper-left (the same light the tree
-  // crowns and boulders use), with single-pixel berries tucked into it —
-  // a few catching the light. Each row is one pixel; see GRID_KEY.
+  // The bushes are hand-placed pixel grids: a round bush lit from above,
+  // like the original shaded circle but pixel-crisp, with a few
+  // single-pixel berries. Each row is one pixel; see BUSH_GRID.
   berry: [
     { type: 'rect', x: -2.5, y: 2.5, w: 5, h: 1, color: 'rgba(0,0,0,0.14)' },
     { type: 'grid', x: -3.5, y: -3.5, rows: BUSH_GRID,
