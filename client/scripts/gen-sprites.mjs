@@ -63,33 +63,37 @@ const P = {
   // purple berries instead of red.
   forestBushLight: '#3a8f5c', forestBush: '#256b45', forestBushDark: '#194a30',
   purpleBerry: '#7d3c98', purpleBerryHighlight: '#a569bd',
+  // Deepest leaf shade, for the bush's shadowed lower-right rim.
+  berryBushOutline: '#145a30', forestBushOutline: '#10331f',
 };
+
+// One character per pixel: L/B/D light/base/dark leaves, O the shaded rim,
+// R a berry, H a sunlit berry, '.' empty.
+const BUSH_GRID = [
+  '..LL.B.',
+  '.LLLBBD',
+  'LLHBBRD',
+  'LRBBHBD',
+  'BBBRBDD',
+  '.BDDBRO',
+  '..OOO..',
+];
 
 // ── Per-sprite part lists (mirrors the old drawBerry/drawMushroom) ─
 const sprites = {
+  // The bushes are hand-placed pixel grids rather than a shaded circle: a
+  // lumpy, leafy outline lit from the upper-left (the same light the tree
+  // crowns and boulders use), with single-pixel berries tucked into it —
+  // a few catching the light. Each row is one pixel; see GRID_KEY.
   berry: [
-    { type: 'rect', x: -1.8, y: 1.8, w: 3.6, h: 0.8, color: 'rgba(0,0,0,0.12)' },
-    { type: 'cells', cells: blockCircle(3), ox: 0, oy: 0,
-      palette: { light: P.berryBushLight, base: P.berryBush, dark: P.berryBushDark } },
-    ...[[-1.1, -1.1], [0.9, -1.1], [0, 0.4], [-1.3, 0.4], [1.2, 0.4]].flatMap(([bx, by]) => {
-      const dot = 0.7;
-      return [
-        { type: 'rect', x: bx - dot / 2, y: by - dot / 2, w: dot, h: dot, color: P.berry },
-        { type: 'rect', x: bx - dot / 2, y: by - dot / 2, w: dot / 2, h: dot / 2, color: P.berryHighlight },
-      ];
-    }),
+    { type: 'rect', x: -2.5, y: 2.5, w: 5, h: 1, color: 'rgba(0,0,0,0.14)' },
+    { type: 'grid', x: -3.5, y: -3.5, rows: BUSH_GRID,
+      key: { L: P.berryBushLight, B: P.berryBush, D: P.berryBushDark, O: P.berryBushOutline, R: P.berry, H: P.berryHighlight } },
   ],
   purple_berry: [
-    { type: 'rect', x: -1.8, y: 1.8, w: 3.6, h: 0.8, color: 'rgba(0,0,0,0.12)' },
-    { type: 'cells', cells: blockCircle(3), ox: 0, oy: 0,
-      palette: { light: P.forestBushLight, base: P.forestBush, dark: P.forestBushDark } },
-    ...[[-1.1, -1.1], [0.9, -1.1], [0, 0.4], [-1.3, 0.4], [1.2, 0.4]].flatMap(([bx, by]) => {
-      const dot = 0.7;
-      return [
-        { type: 'rect', x: bx - dot / 2, y: by - dot / 2, w: dot, h: dot, color: P.purpleBerry },
-        { type: 'rect', x: bx - dot / 2, y: by - dot / 2, w: dot / 2, h: dot / 2, color: P.purpleBerryHighlight },
-      ];
-    }),
+    { type: 'rect', x: -2.5, y: 2.5, w: 5, h: 1, color: 'rgba(0,0,0,0.14)' },
+    { type: 'grid', x: -3.5, y: -3.5, rows: BUSH_GRID,
+      key: { L: P.forestBushLight, B: P.forestBush, D: P.forestBushDark, O: P.forestBushOutline, R: P.purpleBerry, H: P.purpleBerryHighlight } },
   ],
   mushroom: [
     { type: 'rect', x: -1.6, y: 1.8, w: 3.2, h: 0.7, color: 'rgba(0,0,0,0.1)' },
@@ -113,6 +117,12 @@ for (const [name, parts] of Object.entries(sprites)) {
   for (const part of parts) {
     if (part.type === 'rect') {
       rects.push({ x: part.x, y: part.y, w: part.w, h: part.h, color: part.color });
+    } else if (part.type === 'grid') {
+      part.rows.forEach((row, py) => {
+        [...row].forEach((ch, px) => {
+          if (ch !== '.') rects.push({ x: part.x + px, y: part.y + py, w: 1, h: 1, color: part.key[ch] });
+        });
+      });
     } else {
       for (const { gx, gy, shade } of part.cells) {
         rects.push({ x: part.ox + gx - 0.5, y: part.oy + gy - 0.5, w: 1, h: 1, color: part.palette[shade] });

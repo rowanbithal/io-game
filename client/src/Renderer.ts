@@ -91,7 +91,7 @@ const P = {
   grassShadowDark: '#264d21',
 
   // Trees
-  treeCanopyLight: '#3a9a3a',
+  treeCanopyLight: '#4aa23a', // a touch of yellow, so the sunlit side reads warm
   treeCanopy: '#2a7a2a',
   treeCanopyDark: '#1f5c1f',
   treeBranch: '#6b4a26',
@@ -920,21 +920,64 @@ function pickFogStep(density: number, gx: number, gy: number): number {
 // trees). Rocks get a more angular, directionally-shaded mask and don't
 // need to touch their neighbors.
 
-/** A round, jagged-edged canopy viewed from above, shaded light→dark from center out. */
+/**
+ * A leafy, top-down canopy built from overlapping leaf clumps — a central
+ * clump ringed by smaller ones — so the outline comes out scalloped and the
+ * crown reads as bunches of foliage instead of a flat bullseye. Each clump is
+ * lit from the upper-left (the same light boulderCells uses), so every bunch
+ * gets its own bright upper edge and a shaded lower edge where it tucks under
+ * its neighbor. Still only three shades on the same block grid, so it stays
+ * pixel-crisp and costs nothing extra to draw (the cells are cached).
+ */
 function treeCrownCells(seed: number): Cell[] {
   const rng = mulberry32(seed);
   const n = TREE_PIXELS;
   const center = (n - 1) / 2;
   const maxR = center * (0.85 + rng() * 0.3); // large canopy — may just reach/graze the cell edge
+
+  // Clumps: (x, y, radius, height). The central clump sits highest; the ring
+  // around it is lower, so where they overlap the middle one wins.
+  type Clump = { x: number; y: number; r: number; h: number };
+  const clumps: Clump[] = [{ x: -0.08 * maxR, y: -0.08 * maxR, r: maxR * 0.55, h: 1 }];
+  const ring = 5 + Math.floor(rng() * 3);
+  const spin = rng() * Math.PI * 2;
+  for (let i = 0; i < ring; i++) {
+    const a = spin + (i / ring) * Math.PI * 2 + (rng() - 0.5) * 0.5;
+    const r = maxR * (0.36 + rng() * 0.12);
+    const dist = maxR - r * (0.95 + rng() * 0.15);
+    clumps.push({ x: Math.cos(a) * dist, y: Math.sin(a) * dist, r, h: 0.4 + rng() * 0.3 });
+  }
+
   const cells: Cell[] = [];
   for (let py = 0; py < n; py++) {
     for (let px = 0; px < n; px++) {
       const dx = px - center;
       const dy = py - center;
-      const d = Math.hypot(dx, dy);
-      const jitter = (rng() - 0.5) * 1.3; // irregular, "varying rectangular" outline
-      if (d > maxR + jitter) continue;
-      const shade: Shade = d < maxR * 0.4 ? 'light' : d > maxR * 0.78 ? 'dark' : 'base';
+      // The clump this block belongs to: the highest one covering it.
+      let top: Clump | null = null;
+      let topScore = -Infinity;
+      for (const c of clumps) {
+        const d = Math.hypot(dx - c.x, dy - c.y) / c.r;
+        const jitter = (rng() - 0.5) * 0.18;
+        if (d > 1 + jitter) continue;
+        const score = c.h - d * 0.35;
+        if (score > topScore) { topScore = score; top = c; }
+      }
+      if (!top) continue;
+      const lx = (dx - top.x) / top.r;
+      const ly = (dy - top.y) / top.r;
+      // Light from the upper-left, mostly per clump, a little across the
+      // whole crown so its lower-right side sits in its own shade.
+      const local = (-lx - ly) * 0.707;
+      const whole = (-dx - dy) * 0.707 / maxR;
+      const facing = local * 0.7 + whole * 0.45;
+      const rim = Math.hypot(lx, ly);
+      let shade: Shade = 'base';
+      if (facing > 0.32 && rim < 0.92) shade = 'light';
+      else if (facing < -0.38 || (rim > 0.82 && facing < 0.05)) shade = 'dark';
+      // A few stray sunlit leaves inside the mid-tone, so the base color
+      // isn't one flat slab.
+      if (shade === 'base' && facing > 0 && rng() < 0.07) shade = 'light';
       cells.push({ gx: dx, gy: dy, shade });
     }
   }
@@ -1115,6 +1158,7 @@ function wheatCells(seed: number): Cell[] {
 /** Deep water at the center, shading to shallow near the coastline. */
 function lakeWaterCells(seed: number, radiusBlocks: number, harmonics: LakeHarmonic[]): Cell[] {
   const rng = mulberry32(seed);
+  const depthRng = mulberry32(seed + 7); // separate stream, so the outline's jitter is unchanged
   const fineJitter = Math.max(1, radiusBlocks * 0.05); // fine roughness on top of the lobe shape
   const reach = Math.ceil(radiusBlocks * 1.6); // covers the largest possible lobe bulge
   const cells: Cell[] = [];
@@ -1124,7 +1168,13 @@ function lakeWaterCells(seed: number, radiusBlocks: number, harmonics: LakeHarmo
       const r = lobeRadius(Math.atan2(gy, gx), radiusBlocks, harmonics);
       const jitter = (rng() - 0.5) * fineJitter;
       if (d > r + jitter) continue;
-      const shade: Shade = d < radiusBlocks * 0.5 ? 'dark' : d > radiusBlocks * 0.85 ? 'light' : 'base';
+      // Depth follows the coastline itself (distance as a fraction of this
+      // direction's own radius), so coves and inlets stay shallow all the
+      // way in rather than a centered dark disc cutting across them. Band
+      // edges are dithered a block or two so the drop-offs look like sloping
+      // lakebed instead of contour lines.
+      const f = d / Math.max(1, r) + (depthRng() - 0.5) * 0.12;
+      const shade: Shade = f < 0.58 ? 'dark' : f > 0.84 ? 'light' : 'base';
       cells.push({ gx, gy, shade });
     }
   }
@@ -2017,11 +2067,17 @@ interface DamagedCrown { leaves: Cell[]; bare: Cell[] }
 function damagedCrownCells(seed: number, crown: Cell[], stage: number): DamagedCrown {
   const leaves: Cell[] = [];
   const bare: Cell[] = [];
+  // Rings by distance from the trunk (the crown's shading is by light
+  // direction, not by ring, so it can't stand in for this).
+  let maxD = 0;
+  for (const c of crown) maxD = Math.max(maxD, Math.hypot(c.gx, c.gy));
   crown.forEach((c, i) => {
     const roll = hashCell(i, seed & 0xffff, 911) / 4294967295;
-    const loss = c.shade === 'dark' ? TREE_DAMAGE_EDGE_LOSS[stage] : c.shade === 'base' ? TREE_DAMAGE_INNER_LOSS[stage] : 0;
+    const d = Math.hypot(c.gx, c.gy) / (maxD || 1);
+    const ring = d > 0.74 ? 'outer' : d > 0.4 ? 'middle' : 'core';
+    const loss = ring === 'outer' ? TREE_DAMAGE_EDGE_LOSS[stage] : ring === 'middle' ? TREE_DAMAGE_INNER_LOSS[stage] : 0;
     if (roll >= loss) leaves.push(c);
-    else if (c.shade === 'base') bare.push({ gx: c.gx, gy: c.gy, shade: 'base' });
+    else if (ring === 'middle') bare.push({ gx: c.gx, gy: c.gy, shade: 'base' });
   });
   return { leaves, bare };
 }
@@ -2034,6 +2090,29 @@ function getDamagedCrown(seed: number, crown: Cell[], stage: number): DamagedCro
   let stages = damagedCrownCache.get(crown);
   if (!stages) { stages = []; damagedCrownCache.set(crown, stages); }
   return (stages[stage] ??= damagedCrownCells(seed, crown, stage));
+}
+
+/** Warm, sunny yellow-green for the leaf glints (see drawLeafGlints). */
+const LEAF_GLINT_RGB = '236,242,150';
+/** How fast a glinting leaf flickers, in radians per second. */
+const LEAF_GLINT_SPEED = 1.7;
+const LEAF_GLINTS_PER_TREE = 7;
+
+/**
+ * Which of a crown's sunlit cells can glint — a handful spread across its
+ * lit side, picked once per crown (or damaged crown) array.
+ */
+const leafGlintCache = new WeakMap<Cell[], Cell[]>();
+function getLeafGlints(leaves: Cell[]): Cell[] {
+  let glints = leafGlintCache.get(leaves);
+  if (!glints) {
+    const lit = leaves.filter((c) => c.shade === 'light');
+    const step = Math.max(1, Math.floor(lit.length / LEAF_GLINTS_PER_TREE));
+    glints = [];
+    for (let i = Math.floor(step / 2); i < lit.length && glints.length < LEAF_GLINTS_PER_TREE; i += step) glints.push(lit[i]);
+    leafGlintCache.set(leaves, glints);
+  }
+  return glints;
 }
 
 /** Bare branch showing through a damaged crown — plains and dark forest bark (see drawBranch). */
@@ -6684,6 +6763,7 @@ export class Renderer {
       const crown = getDamagedCrown(seed, cells, stage);
       if (crown.bare.length) drawBlockShape(ctx, crown.bare, forest ? FOREST_TREE_BARE_PALETTE : TREE_BARE_PALETTE, block);
       drawBlockShape(ctx, crown.leaves, palette, block);
+      if (!this.simplifyOverview && isHigh()) this.drawLeafGlints(crown.leaves, seed, block, forest);
     } else if (type === 'wheat') {
       drawSwayedShape(ctx, cells, palette, block, this.windSway(r.x, r.y, WHEAT_SWAY));
     } else {
@@ -6697,6 +6777,37 @@ export class Renderer {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * High graphics only: a few sunlit leaves on a tree's bright side that
+   * catch the light and fade as the wind turns them — single warm blocks on
+   * the crown's own grid, so the canopy twinkles without losing its pixel
+   * look. Gone at night and in the rain; quieter under the dark forest's
+   * own shade.
+   */
+  private drawLeafGlints(leaves: Cell[], seed: number, block: number, forest: boolean): void {
+    const light = this.daylight * (1 - this.atmosphere.rain) * (forest ? 0.5 : 1);
+    if (light < 0.05) return;
+    const glints = getLeafGlints(leaves);
+    if (glints.length === 0) return;
+    const t = performance.now() / 1000;
+    const { ctx } = this;
+    const bright = new Path2D();
+    const soft = new Path2D();
+    let any = false;
+    for (let i = 0; i < glints.length; i++) {
+      const v = Math.sin(t * LEAF_GLINT_SPEED + (seed % 997) * 0.37 + i * 2.3);
+      if (v < 0.45) continue;
+      const { gx, gy } = glints[i];
+      (v > 0.8 ? bright : soft).rect(gx * block - block / 2, gy * block - block / 2, block, block);
+      any = true;
+    }
+    if (!any) return;
+    ctx.fillStyle = `rgba(${LEAF_GLINT_RGB},${(0.6 * light).toFixed(3)})`;
+    ctx.fill(bright);
+    ctx.fillStyle = `rgba(${LEAF_GLINT_RGB},${(0.3 * light).toFixed(3)})`;
+    ctx.fill(soft);
   }
 
   /** (ox, oy) is the harvest recoil — see drawGridResource. */

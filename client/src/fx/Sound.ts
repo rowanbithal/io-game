@@ -309,7 +309,8 @@ class SoundEngine {
     const now = ctx.currentTime;
     const ease = 0.4; // seconds to glide to each new level
 
-    this.rainGain.gain.setTargetAtTime(a.rain * 0.22, now, ease);
+    // Kept soft so a long shower stays a background hiss rather than a roar.
+    this.rainGain.gain.setTargetAtTime(a.rain * 0.1, now, ease);
 
     // Waves swell and fall on a slow cycle, louder the closer the sea.
     this.waveLfoPhase += dt * 0.35;
@@ -318,7 +319,7 @@ class SoundEngine {
     this.waveGain.gain.setTargetAtTime(seaNear * swell * 0.3, now, ease);
 
     // Wind: always a faint bed, stronger in the open desert and the rain.
-    const wind = 0.02 + (a.inDesert ? 0.06 : 0) + a.rain * 0.04;
+    const wind = 0.02 + (a.inDesert ? 0.06 : 0) + a.rain * 0.025;
     this.windGain.gain.setTargetAtTime(wind, now, 1.5);
 
     if (this.muted) return;
