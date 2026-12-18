@@ -1380,7 +1380,7 @@ function treeLeafLitterClusters(seed: number, n: number): LeafLitterCluster[] {
 // Minimum gap (in WHEAT_BLOCK cells) kept between strand columns — without
 // this, random placement occasionally drops two blades close enough to
 // merge into one thick clump instead of reading as separate stalks.
-const WHEAT_STRAND_SPACING = 1.3;
+const WHEAT_STRAND_SPACING = 1.8;
 const WHEAT_PLACEMENT_ATTEMPTS = 8;
 
 function wheatCells(seed: number): Cell[] {
@@ -1392,7 +1392,7 @@ function wheatCells(seed: number): Cell[] {
   // Whole clump nudged off its grid square, so a field's rows don't line up.
   const shiftX = Math.round((rng() - 0.5) * 3);
   const shiftY = Math.round((rng() - 0.5) * 3);
-  const count = 8 + Math.floor(rng() * 7); // 8-14 strands per clump
+  const count = 5 + Math.floor(rng() * 5); // 5-9 strands per clump — enough to fill a field, with ground showing between
   const cells: Cell[] = [];
   const placed: { gx: number; gy: number }[] = [];
 
