@@ -985,6 +985,23 @@ function forestFogDepth(bandY: number, worldY: number): number {
   return smoothstep(clamp01((start - worldY) / (start - GOLD_TOP_BAND)));
 }
 
+/** How far into the forest (from a desert or tundra border) the vignette takes to reach full strength. */
+const FOG_SIDE_RAMP = 600;
+
+/**
+ * 0..1 fade for the vignette near the forest's east (desert) and west
+ * (tundra) borders, the side-on twin of forestFogDepth's feather off the
+ * plains: it starts FOG_EDGE_FEATHER out into the corner biome and builds
+ * over FOG_SIDE_RAMP into the trees, so walking from the forest into the
+ * desert or the snow at night lifts the darkness gradually.
+ */
+function forestFogSideFade(worldX: number, worldY: number): number {
+  const intoForestFromDesert = desertBandAt(worldY) - worldX;
+  const intoForestFromTundra = worldX - tundraBandAt(worldY);
+  const ramp = (d: number): number => smoothstep(clamp01((d + FOG_EDGE_FEATHER) / (FOG_EDGE_FEATHER + FOG_SIDE_RAMP)));
+  return ramp(intoForestFromDesert) * ramp(intoForestFromTundra);
+}
+
 /**
  * Which opacity step a block lands on, dithered between the two it falls
  * between. Deliberately doesn't sharpen the fraction the way the ground ramp
@@ -1098,8 +1115,170 @@ function boulderCells(seed: number, n: number): Cell[] {
   return cells;
 }
 
+/**
+ * A rock: its body (three-tone, like every boulder) plus a detail layer
+ * drawn over it in ROCK_DETAIL_PALETTE — 'dark' crevices between faces,
+ * 'light' glinting flecks, 'base' a patch of lichen.
+ */
+interface RockShape { body: Cell[]; detail: Cell[] }
+
+/**
+ * A plains/forest rock, `n` blocks across. Where boulderCells is a jittered
+ * disc lit by one gradient, this one is built to look hewn and individual:
+ *
+ *  - The outline is a polygon of 6-9 corners at uneven angles and radii,
+ *    stretched and turned at random, sometimes with a smaller second lobe
+ *    fused onto it — so the silhouettes are lumpy, flat-sided and all
+ *    different instead of a row of near-identical blobs.
+ *  - The face is split into a few facets (nearest of 3-6 points), each
+ *    tilted outward its own way and lit from the upper-left as a flat
+ *    plane, so the rock reads as chunky planes of stone.
+ *  - The lower-right rim sits in shadow and the upper-left rim catches the
+ *    light, which picks the shape out from the ground.
+ *  - Detail on top: crevices along the facet seams, a few flecks, and on
+ *    some rocks a lichen patch on the sunny side.
+ */
+function rockShapeCells(seed: number, n: number): RockShape {
+  const rng = mulberry32(seed);
+  const center = (n - 1) / 2;
+  const small = n < 11; // a small stone: simpler shape, no seams — at that size they'd only read as noise
+  const maxR = center * (small ? 0.95 + rng() * 0.08 : 0.8 + rng() * 0.15);
+  const stretch = (small ? 0.92 : 0.88) + rng() * 0.1; // squash a little along a random axis
+  const turn = rng() * Math.PI;
+  const cosT = Math.cos(turn);
+  const sinT = Math.sin(turn);
+
+  // Polygon corners (angle, radius), sorted by angle.
+  const cornerCount = 8 + Math.floor(rng() * 4);
+  const corners: { a: number; r: number }[] = [];
+  for (let i = 0; i < cornerCount; i++) {
+    const a = ((i + (rng() - 0.5) * 0.7) / cornerCount) * Math.PI * 2;
+    corners.push({ a: (a + Math.PI * 2) % (Math.PI * 2), r: 0.86 + rng() * 0.16 });
+  }
+  corners.sort((p, q) => p.a - q.a);
+  /** Polygon radius (fraction of maxR) at angle `a` — straight edges between corners. */
+  const polyR = (a: number): number => {
+    let ang = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    for (let i = 0; i < cornerCount; i++) {
+      const p = corners[i];
+      const q = corners[(i + 1) % cornerCount];
+      const qa = i + 1 < cornerCount ? q.a : q.a + Math.PI * 2;
+      let x = ang;
+      if (x < p.a) x += Math.PI * 2;
+      if (x >= p.a && x <= qa) {
+        // Intersect the ray with the straight edge p→q (polar line), so edges are flat, not arcs.
+        const px = Math.cos(p.a) * p.r, py = Math.sin(p.a) * p.r;
+        const qx = Math.cos(qa) * q.r, qy = Math.sin(qa) * q.r;
+        const dx = Math.cos(x), dy = Math.sin(x);
+        const ex = qx - px, ey = qy - py;
+        const denom = dx * ey - dy * ex;
+        if (Math.abs(denom) < 1e-6) return p.r;
+        return (px * ey - py * ex) / denom;
+      }
+    }
+    return corners[0].r;
+  };
+
+  // Optional second lobe, smaller and lower, fused onto one side.
+  const lobe = !small && rng() < 0.45
+    ? { a: rng() * Math.PI * 2, d: maxR * (0.55 + rng() * 0.2), r: maxR * (0.45 + rng() * 0.15) }
+    : null;
+  const lobeX = lobe ? Math.cos(lobe.a) * lobe.d : 0;
+  const lobeY = lobe ? Math.sin(lobe.a) * lobe.d : 0;
+
+  // Facets: seed points across the face, each with its own outward tilt.
+  const facetCount = small ? 2 : n >= 18 ? 5 + Math.floor(rng() * 4) : 3 + Math.floor(rng() * 4);
+  const facets: { x: number; y: number; nx: number; ny: number }[] = [{ x: 0, y: 0, nx: (rng() - 0.5) * 0.4, ny: (rng() - 0.5) * 0.4 }];
+  for (let i = 1; i < facetCount; i++) {
+    const a = rng() * Math.PI * 2;
+    const d = maxR * (0.35 + rng() * 0.45);
+    const x = Math.cos(a) * d;
+    const y = Math.sin(a) * d;
+    const tilt = 0.5 + rng() * 0.45;
+    facets.push({ x, y, nx: Math.cos(a) * tilt + (rng() - 0.5) * 0.5, ny: Math.sin(a) * tilt + (rng() - 0.5) * 0.5 });
+  }
+  if (lobe) facets.push({ x: lobeX, y: lobeY, nx: Math.cos(lobe.a) * 0.9, ny: Math.sin(lobe.a) * 0.9 });
+
+  const insideAt = (dx: number, dy: number): boolean => {
+    const u = dx * cosT + dy * sinT;
+    const v = (-dx * sinT + dy * cosT) / stretch;
+    const d = Math.hypot(u, v);
+    // Mostly round, with just enough of the polygon's flat sides to look
+    // like stone rather than a pebble-smooth disc.
+    // Small stones are plain discs: at a handful of blocks across any flat
+    // side just reads as a square corner.
+    const edge = small ? 1 : 0.75 + 0.25 * polyR(Math.atan2(v, u));
+    if (d <= maxR * edge + (small ? -0.1 : 0.15)) return true;
+    return !!lobe && Math.hypot(dx - lobeX, dy - lobeY) <= lobe.r;
+  };
+
+  const key = (gx: number, gy: number): number => (gy + 64) * 128 + gx + 64;
+  const inside = new Set<number>();
+  const lo = -Math.ceil(center + 1);
+  const hi = Math.ceil(center + 1);
+  for (let gy = lo; gy <= hi; gy++) {
+    for (let gx = lo; gx <= hi; gx++) if (insideAt(gx, gy)) inside.add(key(gx, gy));
+  }
+  // Trim lone spurs (a cell with at most one neighbour) so corners stay crisp.
+  for (const k of [...inside]) {
+    const gx = (k % 128) - 64;
+    const gy = Math.floor(k / 128) - 64;
+    const nb = +inside.has(key(gx + 1, gy)) + +inside.has(key(gx - 1, gy)) + +inside.has(key(gx, gy + 1)) + +inside.has(key(gx, gy - 1));
+    if (nb <= 1) inside.delete(k);
+  }
+  // Knock the corners off small stones so they read as round, not square.
+  // Decided in one pass before deleting, so it can't eat inward.
+  if (small && n % 2 === 1) { // an even-sized disc trimmed this way turns into a diamond
+    const corners = [...inside].filter((k) => {
+      const gx = (k % 128) - 64;
+      const gy = Math.floor(k / 128) - 64;
+      return +inside.has(key(gx + 1, gy)) + +inside.has(key(gx - 1, gy)) + +inside.has(key(gx, gy + 1)) + +inside.has(key(gx, gy - 1)) <= 2;
+    });
+    if (corners.length < inside.size / 3) for (const k of corners) inside.delete(k);
+  }
+
+  const body: Cell[] = [];
+  const detail: Cell[] = [];
+  const lichen = !small && rng() < 0.4 ? { x: -maxR * (0.2 + rng() * 0.3), y: -maxR * (0.2 + rng() * 0.3), r: maxR * (0.22 + rng() * 0.15) } : null;
+  for (let gy = lo; gy <= hi; gy++) {
+    for (let gx = lo; gx <= hi; gx++) {
+      if (!inside.has(key(gx, gy))) continue;
+      // Nearest and second-nearest facet — the gap between them finds the seams.
+      let best = 0;
+      let second = 0;
+      let bestD = Infinity;
+      let secondD = Infinity;
+      for (let i = 0; i < facets.length; i++) {
+        const d = Math.hypot(gx - facets[i].x, gy - facets[i].y);
+        if (d < bestD) { secondD = bestD; second = best; bestD = d; best = i; } else if (d < secondD) { secondD = d; second = i; }
+      }
+      const facetShade = (i: number): Shade => {
+        const facing = (-facets[i].nx - facets[i].ny) * 0.707; // light from the upper-left
+        return facing > 0.2 ? 'light' : facing < -0.42 ? 'dark' : 'base';
+      };
+      let shade = facetShade(best);
+      // A seam between two differently-lit faces: where a crevice can run.
+      // Between two differently-lit faces it's a full crevice; between two
+      // alike it's a thinner line, so the facets still read apart.
+      const seam = secondD - bestD < (facetShade(second) !== shade ? 0.55 : 0.32);
+      // Rims: an edge facing down-right falls into shadow, one facing up-left catches the light.
+      const openDR = !inside.has(key(gx + 1, gy)) || !inside.has(key(gx, gy + 1));
+      const openUL = !inside.has(key(gx - 1, gy)) || !inside.has(key(gx, gy - 1));
+      if (openDR) shade = 'dark';
+      else if (openUL && shade !== 'dark') shade = 'light';
+      body.push({ gx, gy, shade });
+
+      if (openDR || openUL) continue; // keep the outline itself clean
+      if (!small && seam && shade !== 'dark' && rng() < 0.85) detail.push({ gx, gy, shade: 'dark' });
+      else if (lichen && Math.hypot(gx - lichen.x, gy - lichen.y) < lichen.r * (0.7 + rng() * 0.6)) detail.push({ gx, gy, shade: 'base' });
+      else if (shade !== 'dark' && rng() < 0.035) detail.push({ gx, gy, shade: rng() < 0.6 ? 'light' : 'dark' });
+    }
+  }
+  return { body, detail };
+}
+
 function rockPatchCells(seed: number): Cell[] {
-  return boulderCells(seed, ROCK_PIXELS);
+  return rockShapeCells(seed, ROCK_PIXELS).body;
 }
 
 function goldPatchCells(seed: number): Cell[] {
@@ -1213,14 +1392,19 @@ function treeLeafLitterClusters(seed: number, n: number): LeafLitterCluster[] {
 // Minimum gap (in WHEAT_BLOCK cells) kept between strand columns — without
 // this, random placement occasionally drops two blades close enough to
 // merge into one thick clump instead of reading as separate stalks.
-const WHEAT_STRAND_SPACING = 1.3;
+const WHEAT_STRAND_SPACING = 1.8;
 const WHEAT_PLACEMENT_ATTEMPTS = 8;
 
 function wheatCells(seed: number): Cell[] {
   const rng = mulberry32(seed);
   const halfBlocks = WHEAT_SPAN / WHEAT_BLOCK / 2;
-  const inset = halfBlocks - 1.5; // keep strand heads off the very edge of the clump
-  const count = 9 + Math.floor(rng() * 5); // 9-13 strands per clump
+  // Strands may stand a little past the clump's own square, so neighbouring
+  // clumps interleave instead of each filling a neat tile of its own.
+  const reach = halfBlocks + 1.5;
+  // Whole clump nudged off its grid square, so a field's rows don't line up.
+  const shiftX = Math.round((rng() - 0.5) * 3);
+  const shiftY = Math.round((rng() - 0.5) * 3);
+  const count = 5 + Math.floor(rng() * 5); // 5-9 strands per clump — enough to fill a field, with ground showing between
   const cells: Cell[] = [];
   const placed: { gx: number; gy: number }[] = [];
 
@@ -1230,22 +1414,29 @@ function wheatCells(seed: number): Cell[] {
     // A few retries to find a spot clear of existing strands; if none pan
     // out, just take the last roll rather than thinning the clump out.
     for (let attempt = 0; attempt < WHEAT_PLACEMENT_ATTEMPTS; attempt++) {
-      gx = (rng() * 2 - 1) * inset;
-      gy = (rng() * 2 - 1) * inset;
+      gx = Math.round((rng() * 2 - 1) * reach) + shiftX;
+      gy = Math.round((rng() * 2 - 1) * reach) + shiftY;
       const clear = placed.every((p) => Math.hypot(gx - p.gx, gy - p.gy) >= WHEAT_STRAND_SPACING);
       if (clear) break;
     }
     placed.push({ gx, gy });
 
-    const length = 6 + Math.floor(rng() * 6); // 6-11 cells tall, well beyond the old fixed 2
+    const length = 5 + Math.floor(rng() * 8); // 5-12 cells tall
+    // Some stalks lean or have been knocked sideways — the stem drifts a
+    // column every few cells instead of every one standing bolt upright.
+    const drift = rng() < 0.45 ? (rng() < 0.5 ? -1 : 1) : 0;
+    const driftEvery = 2 + Math.floor(rng() * 3);
     const headShade: Shade = rng() < 0.35 ? 'light' : 'base';
     cells.push({ gx, gy, shade: headShade }); // grain head
+    if (rng() < 0.4) cells.push({ gx, gy: gy - 1, shade: 'light' }); // a fuller, bearded head
+    let x = gx;
     for (let j = 1; j < length; j++) {
+      if (drift && j % driftEvery === 0) x += drift;
       // Stays 'base' near the head, then darkens toward the base of the
       // blade, so the extra length reads as a stem trailing off rather than
       // a uniform bar.
       const shade: Shade = j < length * 0.4 ? 'base' : 'dark';
-      cells.push({ gx, gy: gy + j, shade });
+      cells.push({ gx: x, gy: gy + j, shade });
     }
   }
   return cells;
@@ -1494,7 +1685,6 @@ function palmCells(rng: () => number): { trunk: Cell[]; fronds: Cell[] } {
 // Shapes only depend on the deterministic per-cell seed, so cache them
 // instead of re-walking the pixel grid every frame for every resource.
 const crownCache = new Map<number, Cell[]>();
-const rockCache = new Map<number, Cell[]>();
 const goldCache = new Map<number, Cell[]>();
 const diamondCache = new Map<number, Cell[]>();
 const iceCache = new Map<number, Cell[]>();
@@ -1509,9 +1699,29 @@ function getTreeCrown(seed: number): Cell[] {
 }
 
 function getRockPatch(seed: number): Cell[] {
-  let cells = rockCache.get(seed);
-  if (!cells) { cells = rockPatchCells(seed); rockCache.set(seed, cells); }
-  return cells;
+  return getRockShape(seed, ROCK_PIXELS).body;
+}
+
+// Keyed by seed and size — a quarry's big and small rocks are drawn with
+// more or fewer blocks rather than bigger or smaller ones, so they keep the
+// same grain as everything else (and a big one gets more detail).
+const rockShapeCache = new Map<string, RockShape>();
+const ROCK_SHAPE_CACHE_MAX = 3000;
+
+function getRockShape(seed: number, n: number): RockShape {
+  const k = `${seed}:${n}`;
+  let shape = rockShapeCache.get(k);
+  if (!shape) {
+    if (rockShapeCache.size > ROCK_SHAPE_CACHE_MAX) rockShapeCache.clear();
+    shape = rockShapeCells(seed, n);
+    rockShapeCache.set(k, shape);
+  }
+  return shape;
+}
+
+/** Blocks across a rock drawn at `scale` times the ordinary size. */
+function rockPixelsFor(scale: number): number {
+  return Math.max(6, Math.round(ROCK_PIXELS * scale));
 }
 
 function getGoldPatch(seed: number): Cell[] {
@@ -1532,9 +1742,14 @@ function getIcePatch(seed: number): Cell[] {
   return cells;
 }
 
-function getRockPebbles(seed: number): Pebble[] {
-  let pebbles = rockPebbleCache.get(seed);
-  if (!pebbles) { pebbles = rockPebbles(seed, ROCK_PIXELS); rockPebbleCache.set(seed, pebbles); }
+function getRockPebbles(seed: number, n: number = ROCK_PIXELS): Pebble[] {
+  const k = seed * 64 + n;
+  let pebbles = rockPebbleCache.get(k);
+  if (!pebbles) {
+    if (rockPebbleCache.size > ROCK_SHAPE_CACHE_MAX) rockPebbleCache.clear();
+    pebbles = rockPebbles(seed, n);
+    rockPebbleCache.set(k, pebbles);
+  }
   return pebbles;
 }
 
@@ -1554,6 +1769,19 @@ const TREE_PALETTE: Palette3 = { light: P.treeCanopyLight, base: P.treeCanopy, d
 const FOREST_TREE_PALETTE: Palette3 = { light: P.forestCanopyLight, base: P.forestCanopy, dark: P.forestCanopyDark };
 /** Dark forest crowns render this much larger than plains ones (see isForestTree). */
 const ROCK_PALETTE: Palette3 = { light: P.rockHighlight, base: P.rock, dark: P.rockShadow };
+/**
+ * Each rock in the world takes one of these, picked by its seed, so a
+ * quarry isn't one flat grey: the plain grey most often, then a warm
+ * sandstone-ish grey and a cool blue-grey.
+ */
+const ROCK_PALETTES: Palette3[] = [
+  ROCK_PALETTE,
+  ROCK_PALETTE,
+  { light: '#b9b1a4', base: '#8f877a', dark: '#5f584e' },
+  { light: '#a9b0b6', base: '#80878e', dark: '#555b62' },
+];
+/** A rock's detail layer (see RockShape): crevices, lichen, flecks. */
+const ROCK_DETAIL_PALETTE: Palette3 = { light: '#cfcbc2', base: '#8f9a5c', dark: '#45423d' };
 /** Dark forest rocks render this much larger than plains ones (see isForestRock) — same color, just bigger. */
 const GOLD_PALETTE: Palette3 = { light: P.goldHighlight, base: P.gold, dark: P.goldShadow };
 const DIAMOND_PALETTE: Palette3 = { light: P.diamondLight, base: P.diamond, dark: P.diamondDark };
@@ -1591,6 +1819,40 @@ const FOREST_LEAF_PALETTE: Palette3 = { light: P.leafForestLight, base: P.leafFo
  */
 const LEAF_LITTER_GLYPH_BLOCK_RATIO = 0.5;
 const WHEAT_PALETTE: Palette3 = { light: P.wheatLight, base: P.wheat, dark: P.wheatDark };
+/** Dry, trodden ground under a wheat field (see drawWheatStubble). */
+const STUBBLE_PALETTE: Palette3 = { light: '#b5a95a', base: '#9c9549', dark: '#7f7c3a' };
+/** How far (world units) past a wheat clump's centre its stubble can reach. */
+const STUBBLE_REACH = WHEAT_SPAN * 1.1;
+
+// Keyed by world position — wheat never moves, and a field is the same
+// handful of clumps frame after frame.
+const stubbleCache = new Map<number, Cell[]>();
+
+/** World-block cells (gx, gy in BLOCK units, top-left corner) of the stubble around one wheat clump. */
+function wheatStubbleCells(x: number, y: number): Cell[] {
+  const cacheKey = Math.round(x) * 8192 + Math.round(y);
+  const hit = stubbleCache.get(cacheKey);
+  if (hit) return hit;
+  if (stubbleCache.size > 4000) stubbleCache.clear();
+  const cells: Cell[] = [];
+  const minX = Math.floor((x - STUBBLE_REACH) / BLOCK);
+  const maxX = Math.floor((x + STUBBLE_REACH) / BLOCK);
+  const minY = Math.floor((y - STUBBLE_REACH) / BLOCK);
+  const maxY = Math.floor((y + STUBBLE_REACH) / BLOCK);
+  const core = WHEAT_SPAN * 0.55;
+  for (let gy = minY; gy <= maxY; gy++) {
+    for (let gx = minX; gx <= maxX; gx++) {
+      const d = Math.hypot((gx + 0.5) * BLOCK - x, (gy + 0.5) * BLOCK - y);
+      if (d > STUBBLE_REACH) continue;
+      const chance = d <= core ? 0.92 : 0.92 * (1 - (d - core) / (STUBBLE_REACH - core));
+      if (blockRandom(gx, gy, 811) > chance) continue;
+      const roll = blockRandom(gx, gy, 812);
+      cells.push({ gx, gy, shade: roll < 0.22 ? 'dark' : roll > 0.8 ? 'light' : 'base' });
+    }
+  }
+  stubbleCache.set(cacheKey, cells);
+  return cells;
+}
 
 // ── Plains ground clutter ───────────────────────────────────────────────────
 // Flowers growing in patches — purely decorative, no server data or gameplay
@@ -2795,24 +3057,108 @@ export const BENCH_SPRITE_HALF_BLOCKS = 3.5;
 
 const WALL_HALF_BLOCKS = Math.round(TREE_SPAN / BLOCK / 2);
 
-const WALL_CELLS: Cell[] = (() => {
+/** End-grain tones: pale sapwood outside, darker, redder heartwood in the middle, rough bark round the rim. */
+const WALL_SAPWOOD_PALETTE: Palette3 = { light: '#c39457', base: '#a97c45', dark: '#74512c' };
+const WALL_HEARTWOOD_PALETTE: Palette3 = { light: '#a46c3b', base: '#8c5a31', dark: '#5f3b1f' };
+const WALL_BARK_PALETTE: Palette3 = { light: '#6f4c2a', base: '#4f3520', dark: '#33220f' };
+
+interface WallCells { bark: Cell[]; sapwood: Cell[]; heartwood: Cell[] }
+
+/**
+ * A sawn log end, different for every wall (`seed` — see idSeed). Instead
+ * of perfect concentric bands: the pith sits a little off-centre, rings
+ * wobble and vary in width the way real growth years do, thin dark latewood
+ * lines mark some ring edges, the middle darkens to heartwood, a knot or a
+ * short radial check shows on some, and the bark round the rim is a rough,
+ * uneven band rather than a clean circle.
+ */
+function wallCells(seed: number): WallCells {
+  const rng = mulberry32(seed ^ 0x5bd1e995);
   const half = WALL_HALF_BLOCKS;
-  const maxR = half + 0.4; // fills right out to the footprint, smooth rather than jittered
-  const ringWidth = 1.5; // blocks per growth ring — several rings across the radius
-  const cells: Cell[] = [];
+  const maxR = half + 0.4;
+  const pithX = (rng() - 0.5) * 2.4;
+  const pithY = (rng() - 0.5) * 2.4;
+  const wobble = [0, 1].map(() => ({ k: 2 + Math.floor(rng() * 4), amp: 0.04 + rng() * 0.05, phase: rng() * Math.PI * 2 }));
+  // Ring edges, from the pith out, with uneven widths.
+  const edges: number[] = [];
+  for (let r = 1.2 + rng() * 0.6; r < maxR * 1.6; r += 1.5 + rng() * 1.1) edges.push(r);
+  const latewood = edges.map(() => rng() < 0.45);
+  const heartR = maxR * (0.35 + rng() * 0.15);
+  const barkNoise = Array.from({ length: 16 }, () => rng());
+  const barkWidth = (a: number): number => {
+    const t = ((a / (Math.PI * 2)) * 16 + 16) % 16;
+    const i = Math.floor(t);
+    const f = t - i;
+    return 0.9 + (barkNoise[i] * (1 - f) + barkNoise[(i + 1) % 16] * f) * 1.1;
+  };
+  const knot = rng() < 0.6 ? { a: rng() * Math.PI * 2, d: maxR * (0.5 + rng() * 0.2) } : null;
+  const knotX = knot ? Math.round(Math.cos(knot.a) * knot.d) : 0;
+  const knotY = knot ? Math.round(Math.sin(knot.a) * knot.d) : 0;
+  const check = rng() < 0.5 ? { a: rng() * Math.PI * 2, len: 2.5 + rng() * 2 } : null;
+
+  const out: WallCells = { bark: [], sapwood: [], heartwood: [] };
   for (let gy = -half; gy <= half; gy++) {
     for (let gx = -half; gx <= half; gx++) {
       const d = Math.hypot(gx, gy);
-      if (d > maxR) continue;
-      // A solid dark bark ring at the rim, then alternating light/base
-      // growth rings all the way in to the pith at center.
-      const ring = Math.floor(d / ringWidth);
-      const shade: Shade = d > maxR - 1 ? 'dark' : ring % 2 === 0 ? 'light' : 'base';
-      cells.push({ gx, gy, shade });
+      const a = Math.atan2(gy, gx);
+      const edgeR = maxR - (barkNoise[(Math.floor(((a / (Math.PI * 2)) * 16 + 16) * 2.3)) % 16] < 0.15 ? 0.7 : 0);
+      if (d > edgeR) continue;
+
+      // Bark: rough, with light on the upper-left rim and shadow on the lower-right.
+      if (d > maxR - barkWidth(a)) {
+        const lit = -gx - gy;
+        const roll = rng();
+        const shade: Shade = roll < 0.25 ? 'dark' : lit > half * 0.6 && roll > 0.55 ? 'light' : lit < -half * 0.6 ? 'dark' : 'base';
+        out.bark.push({ gx, gy, shade });
+        continue;
+      }
+
+      // Distance from the (off-centre) pith, warped so rings wobble.
+      const px = gx - pithX;
+      const py = gy - pithY;
+      const pa = Math.atan2(py, px);
+      let pr = Math.hypot(px, py);
+      for (const w of wobble) pr *= 1 + w.amp * Math.sin(w.k * pa + w.phase);
+
+      let ring = 0;
+      while (ring < edges.length && pr > edges[ring]) ring++;
+      const inner = ring === 0 ? 0 : edges[ring - 1];
+      const width = (edges[ring] ?? inner + 1) - inner;
+      const along = (pr - inner) / width; // 0 at a ring's inner edge, 1 at its outer
+      let shade: Shade = ring % 2 === 0 ? 'light' : 'base';
+      if (latewood[ring] && along > 0.7 && width > 1.8) shade = 'dark';
+      if (pr < 0.6) shade = 'dark'; // the pith
+
+      // A knot: a small dark eye with a lit edge.
+      if (knot) {
+        const kd = Math.hypot(gx - knotX, gy - knotY);
+        if (kd < 0.8) shade = 'dark';
+        else if (kd < 1.6) shade = gx - knotX + gy - knotY < 0 ? 'light' : 'dark';
+      }
+      // A short radial check (drying split) out from the pith.
+      if (check && pr > maxR * 0.45 && pr < maxR * 0.45 + check.len) {
+        const off = Math.abs(Math.sin(pa - check.a)) * pr;
+        if (off < 0.45 && Math.cos(pa - check.a) > 0) shade = 'dark';
+      }
+
+      (pr < heartR ? out.heartwood : out.sapwood).push({ gx, gy, shade });
     }
   }
+  return out;
+}
+
+const wallCellsCache = new Map<number, WallCells>();
+const WALL_CELLS_CACHE_MAX = 2000;
+
+function getWallCells(seed: number): WallCells {
+  let cells = wallCellsCache.get(seed);
+  if (!cells) {
+    if (wallCellsCache.size > WALL_CELLS_CACHE_MAX) wallCellsCache.clear();
+    cells = wallCells(seed);
+    wallCellsCache.set(seed, cells);
+  }
   return cells;
-})();
+}
 
 // ── Wall wear ────────────────────────────────────────────────────────────────
 // Walls stand until their owner dies, so an old one weathers: after
@@ -2937,7 +3283,10 @@ function wallWearCells(seed: number, step: number): { cracks: Cell[]; moss: Cell
  * out for a fresh wall, as the HUD icon does.
  */
 export function drawWallSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK, age = 0, seed = 0): void {
-  drawBlockShape(ctx, WALL_CELLS, LOG_PALETTE, block);
+  const wall = getWallCells(seed);
+  drawBlockShape(ctx, wall.bark, WALL_BARK_PALETTE, block);
+  drawBlockShape(ctx, wall.sapwood, WALL_SAPWOOD_PALETTE, block);
+  drawBlockShape(ctx, wall.heartwood, WALL_HEARTWOOD_PALETTE, block);
   const step = wallWearStep(age);
   if (step === 0) return;
   const wear = wallWearCells(seed, step);
@@ -5890,6 +6239,7 @@ export class Renderer {
     ctx.scale(this.camera.zoom, this.camera.zoom);
     this.drawTreeBranches(resources);
     this.drawTreeLeafLitter(resources);
+    this.drawWheatStubble(resources);
     const sorted = [...resources].sort(resourceDrawOrder);
     for (const r of sorted) this.drawResource(r, 'all');
     ctx.restore();
@@ -6125,6 +6475,7 @@ export class Renderer {
     );
     this.drawTreeBranches(resources);
     this.drawTreeLeafLitter(resources);
+    this.drawWheatStubble(resources);
     // Ripple rings lie on the ground/water — under resources, mobs and
     // players, so a wading player's wake never draws over them.
     if (!this.simplifyOverview) this.fx.drawGround(ctx);
@@ -6572,10 +6923,6 @@ export class Renderer {
   private drawForestFog(viewW: number, viewH: number): void {
     const { ctx, camera } = this;
     if (camera.y > FOG_MAX_Y) return; // camera is south of the biome entirely
-    // The desert replaces the dark forest within its own column (see
-    // DESERT_BAND) — a camera out there shouldn't see the forest's night
-    // vignette just because it happens to share a y with the real forest.
-    if (isInCornerBiome(camera.x + viewW / 2, camera.y + viewH / 2)) return;
 
     // Night, and depth into the biome, both scale the vignette (rather than
     // switching at some threshold) so it gathers through dusk and burns off
@@ -6585,8 +6932,13 @@ export class Renderer {
     // doesn't vary across the screen by world position.
     const nightness = this.nightness;
     if (nightness <= 0.02) return;
-    const bandY = darkForestBandAt(camera.x + viewW / 2);
-    const depth = forestFogDepth(bandY, camera.y + viewH / 2);
+    const centerX = camera.x + viewW / 2;
+    const centerY = camera.y + viewH / 2;
+    const bandY = darkForestBandAt(centerX);
+    // The desert and tundra corners replace the forest at either side, so
+    // the vignette eases out across those borders the same way it does at
+    // the plains one, rather than switching off on the line.
+    const depth = forestFogDepth(bandY, centerY) * forestFogSideFade(centerX, centerY);
     if (depth <= 0) return;
     const fogAmount = depth * nightness;
 
@@ -7546,6 +7898,33 @@ export class Renderer {
     }
   }
 
+  /**
+   * Trampled, straw-coloured ground under a wheat field, so a field reads as
+   * one ragged patch of farmland rather than a grid of separate clumps on
+   * grass. Each clump covers the blocks around it with a chance that falls
+   * off past its own square; which blocks make it, and their shade, come
+   * from a hash of the world block itself, so overlapping clumps agree and
+   * the field's edge comes out frayed and uneven rather than square.
+   */
+  private drawWheatStubble(resources: ResourceState[]): void {
+    const { ctx, camera } = this;
+    const paths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
+    let any = false;
+    for (const r of resources) {
+      if (r.type !== 'wheat') continue;
+      any = true;
+      for (const c of wheatStubbleCells(r.x, r.y)) {
+        const { sx, sy } = camera.toScreen(c.gx * BLOCK, c.gy * BLOCK);
+        paths[c.shade].rect(sx, sy, BLOCK, BLOCK);
+      }
+    }
+    if (!any) return;
+    for (const shade of ['dark', 'base', 'light'] as const) {
+      ctx.fillStyle = STUBBLE_PALETTE[shade];
+      ctx.fill(paths[shade]);
+    }
+  }
+
   // ── Harvest recoil ─────────────────────────────────────────────────────────
 
   /**
@@ -7758,7 +8137,6 @@ export class Renderer {
     const def = GRID_RESOURCE_DEFS[type];
     const { gx, gy } = resourceCell(r.x, r.y, def.span);
     const seed = hashCell(gx, gy, def.seedSalt);
-    const cells = def.getCells(seed);
 
     // Dark forest trees/rocks are the same crown/boulder shape drawn bigger
     // (and for trees, in a deeper, cooler palette) — so the biome reads as
@@ -7768,11 +8146,31 @@ export class Renderer {
     const forest = variant ? variant.isForest(seed, r.x, r.y) : false;
     // A tree out in the frozen tundra is a snow-frosted evergreen instead.
     const tundraTree = type === 'tree' && isInTundra(r.x, r.y);
-    const palette = tundraTree ? TUNDRA_TREE_PALETTE : forest && variant?.palette ? variant.palette : def.palette;
-    const block = forest && variant ? def.block * variant.scale : def.block;
+    let palette = tundraTree ? TUNDRA_TREE_PALETTE : forest && variant?.palette ? variant.palette : def.palette;
+    let block = forest && variant ? def.block * variant.scale : def.block;
+    let shadowScale = forest && variant ? variant.scale : 1;
+
+    // Rocks vary in size (a quarry's big boulders and small stones — see
+    // ResourceState.scale — or a forest boulder) and are drawn with more or
+    // fewer blocks at the normal block size, not bigger blocks, so a big
+    // one gets more detail rather than chunkier pixels.
+    let rockN = ROCK_PIXELS;
+    let rockDetail: Cell[] | null = null;
+    let cells: Cell[];
+    if (type === 'rock') {
+      const scale = r.scale ?? (forest ? FOREST_ROCK_SCALE : 1);
+      rockN = rockPixelsFor(scale);
+      const shape = getRockShape(seed, rockN);
+      cells = shape.body;
+      rockDetail = shape.detail;
+      block = def.block;
+      palette = ROCK_PALETTES[seed % ROCK_PALETTES.length];
+      shadowScale = Math.round(scale * 10) / 10; // quantized: shadow paths are cached per size
+    } else {
+      cells = def.getCells(seed);
+    }
 
     const shadow = SHADOW_PROFILE[type];
-    const shadowScale = forest && variant ? variant.scale : 1;
     const ground = part !== 'body';
     const stage = damageStage(r.hp, r.maxHp);
     ctx.save();
@@ -7791,7 +8189,7 @@ export class Renderer {
       const highlightSize = pieceSize * 0.45;
       const bodyPaths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
       const highlightPath = new Path2D();
-      for (const p of getRockPebbles(seed)) {
+      for (const p of rockN >= ROCK_PIXELS ? getRockPebbles(seed, rockN) : []) {
         const px = p.gx * block;
         const py = p.gy * block;
         bodyPaths[p.shade].rect(px - pieceSize / 2, py - pieceSize / 2, pieceSize, pieceSize);
@@ -7834,6 +8232,7 @@ export class Renderer {
       drawSwayedShape(ctx, cells, palette, block, this.windSway(r.x, r.y, WHEAT_SWAY));
     } else {
       drawBlockShape(ctx, cells, palette, block);
+      if (rockDetail && rockDetail.length) drawBlockShape(ctx, rockDetail, ROCK_DETAIL_PALETTE, block);
       // Boulder cracks, each stage's on top of the last's (see boulderCrackCells).
       const crackPalette = CRACK_PALETTES[type];
       if (crackPalette && stage > 0) {

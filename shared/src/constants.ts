@@ -216,8 +216,30 @@ export const SOLID_COLLISION_RADIUS: Partial<Record<ResourceType, number>> = {
   cactus: CACTUS_COLLISION_RADIUS,
 };
 
+// Plains rocks come in quarries of one or two very big boulders with a
+// scatter of small stones around them (see World.ts's PLAINS_ROCK_CONFIG).
+// Each rock's own size is picked when the world is generated and sent with
+// it (ResourceState.scale); these are the ranges it's picked from, relative
+// to an ordinary ROCK_SPAN rock. Size drives what's drawn, how far the rock
+// blocks movement, and how much stone it's worth (see resourceExtentScale).
+export const BIG_ROCK_SCALE: [number, number] = [1.75, 2.05];
+export const SMALL_ROCK_SCALE: [number, number] = [0.55, 0.78];
+export const ROCK_SCALE_MAX = BIG_ROCK_SCALE[1];
+
+/**
+ * How much bigger than its type's base size one particular resource is to
+ * collide with, harvest, and build around — rocks vary (big/small quarry
+ * stones, oversized forest boulders); every other type answers 1 here,
+ * since its size variation (a forest tree's) is already folded into the
+ * base constants.
+ */
+export function resourceExtentScale(type: ResourceType, sizeScale: number): number {
+  return type === 'rock' ? sizeScale : 1;
+}
+
 export const MAX_SOLID_COLLISION_RADIUS = Math.max(
   ...(Object.values(SOLID_COLLISION_RADIUS) as number[]),
+  ROCK_COLLISION_RADIUS * ROCK_SCALE_MAX,
 );
 
 // Dark forest trees and rocks are drawn larger than their plains equivalents
@@ -246,7 +268,7 @@ export const FOREST_ROCK_SCALE = 1.5;
  */
 export const PLACEMENT_CLEARANCE: Record<ResourceType, number> = {
   tree: (TREE_SPAN / 2) * FOREST_TREE_SCALE,
-  rock: (ROCK_SPAN / 2) * FOREST_ROCK_SCALE,
+  rock: ROCK_SPAN / 2, // times the rock's own size — see resourceExtentScale
   gold: GOLD_SPAN / 2,
   diamond: DIAMOND_SPAN / 2,
   ice: ICE_SPAN / 2,
@@ -259,6 +281,7 @@ export const PLACEMENT_CLEARANCE: Record<ResourceType, number> = {
 
 export const MAX_PLACEMENT_CLEARANCE = Math.max(
   ...(Object.values(PLACEMENT_CLEARANCE) as number[]),
+  (ROCK_SPAN / 2) * ROCK_SCALE_MAX,
 );
 
 // ── Structures ───────────────────────────────────────────────────────────────

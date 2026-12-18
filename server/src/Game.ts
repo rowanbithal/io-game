@@ -48,6 +48,8 @@ import {
   MAX_SOLID_COLLISION_RADIUS,
   PLACEMENT_CLEARANCE,
   MAX_PLACEMENT_CLEARANCE,
+  resourceExtentScale,
+  ROCK_SCALE_MAX,
   STRUCTURE_SPAN,
   TREE_SPAN,
   ROCK_SPAN,
@@ -416,7 +418,7 @@ const INTERACT_RADIUS: Record<ResourceType, number> = {
   ice: ICE_SPAN / 2,
   cactus: CACTUS_SPAN / 2,
 };
-const MAX_INTERACT_RADIUS = Math.max(...Object.values(INTERACT_RADIUS));
+const MAX_INTERACT_RADIUS = Math.max(...Object.values(INTERACT_RADIUS), INTERACT_RADIUS.rock * ROCK_SCALE_MAX);
 
 // ── Bot decision tables ───────────────────────────────────────────────────────
 
@@ -885,7 +887,7 @@ export class Game {
     if (this.world.isBlockedBySeaWater(x, y, half)) return false;
 
     for (const r of this.world.getNearby(x, y, half + MAX_PLACEMENT_CLEARANCE)) {
-      if (Math.hypot(x - r.x, y - r.y) < PLACEMENT_CLEARANCE[r.type] + half) return false;
+      if (Math.hypot(x - r.x, y - r.y) < PLACEMENT_CLEARANCE[r.type] * resourceExtentScale(r.type, r.sizeScale) + half) return false;
     }
     for (const s of this.structures) {
       if (Math.hypot(x - s.x, y - s.y) < (FARM_PLOT_SPAN + STRUCTURE_SPAN[s.type]) / 2) return false;
@@ -1690,7 +1692,7 @@ export class Game {
     if (this.world.isBlockedBySeaWater(x, y, half)) return false;
 
     for (const r of this.world.getNearby(x, y, half + MAX_PLACEMENT_CLEARANCE)) {
-      if (Math.hypot(x - r.x, y - r.y) < PLACEMENT_CLEARANCE[r.type] + half) return false;
+      if (Math.hypot(x - r.x, y - r.y) < PLACEMENT_CLEARANCE[r.type] * resourceExtentScale(r.type, r.sizeScale) + half) return false;
     }
 
     // Structures shouldn't overlap each other either — centres a full span
@@ -1719,8 +1721,8 @@ export class Game {
    * checked from the resource's side rather than the structure's/plot's.
    * See World.update, which gates a resource's respawn on this.
    */
-  private isRespawnBlocked(x: number, y: number, type: ResourceType): boolean {
-    const clearance = PLACEMENT_CLEARANCE[type];
+  private isRespawnBlocked(x: number, y: number, type: ResourceType, sizeScale: number): boolean {
+    const clearance = PLACEMENT_CLEARANCE[type] * resourceExtentScale(type, sizeScale);
     for (const s of this.structures) {
       if (Math.hypot(x - s.x, y - s.y) < clearance + STRUCTURE_SPAN[s.type] / 2) return true;
     }
@@ -1748,7 +1750,7 @@ export class Game {
     const isDay = isDaytime(this.dayTime);
 
     // Update world (resource respawning)
-    this.world.update(dt, (x, y, type) => this.isRespawnBlocked(x, y, type));
+    this.world.update(dt, (x, y, type, sizeScale) => this.isRespawnBlocked(x, y, type, sizeScale));
     this.updateStructures(dt);
     this.updateFarmPlots(dt);
     this.updateDroppedItems(dt);
@@ -1826,8 +1828,9 @@ export class Game {
   private pushOutOfResources(x: number, y: number, radius: number): { x: number; y: number } {
     const queryDist = radius + MAX_COLLISION_RADIUS;
     for (const r of this.world.getNearby(x, y, queryDist)) {
-      const rRadius = COLLISION_RADIUS[r.type];
-      if (rRadius === undefined) continue; // not solid (berry/mushroom)
+      const base = COLLISION_RADIUS[r.type];
+      if (base === undefined) continue; // not solid (berry/mushroom)
+      const rRadius = base * resourceExtentScale(r.type, r.sizeScale);
 
       const minDist = radius + rRadius;
       const dx = x - r.x;
@@ -1950,7 +1953,7 @@ export class Game {
   private findHarvestTargets(player: ServerPlayer): ServerResource[] {
     const targets: ServerResource[] = [];
     for (const r of this.world.getNearby(player.x, player.y, HARVEST_RANGE + MAX_INTERACT_RADIUS)) {
-      if (this.inSwingRange(player, r.x, r.y, INTERACT_RADIUS[r.type])) targets.push(r);
+      if (this.inSwingRange(player, r.x, r.y, INTERACT_RADIUS[r.type] * resourceExtentScale(r.type, r.sizeScale))) targets.push(r);
     }
     return targets;
   }

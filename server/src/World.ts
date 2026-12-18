@@ -1,4 +1,4 @@
-import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius } from '@io-game/shared';
+import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, BIG_ROCK_SCALE, SMALL_ROCK_SCALE, resourceExtentScale, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius } from '@io-game/shared';
 import { ServerResource } from './entities/Resource';
 
 // ── Lakes ─────────────────────────────────────────────────────────────────────
@@ -213,10 +213,21 @@ interface ClusterConfig {
   desertMinX?: number;
   /** desertOnly's twin for the frozen tundra corner (see isInTundra) — every other config stays out of it. */
   tundraOnly?: boolean;
+  /**
+   * Rocks only: grow each cluster as a quarry — one or two very big
+   * boulders with the rest of the cluster small stones scattered around
+   * them (see runQuarry in generateClusters and BIG_ROCK_SCALE/
+   * SMALL_ROCK_SCALE), instead of evenly-sized rocks.
+   */
+  quarry?: boolean;
 }
 
 const CLUSTER_CONFIG: ClusterConfig[] = [
-  { type: 'wheat', span: WHEAT_SPAN, targetCount: 90, minClusterSize: 10, maxClusterSize: 22, spreadRadius: 1, contiguous: true },
+  // Wheat fields: a few big, sprawling fields rather than many little
+  // patches — contiguous growth from random members gives them ragged,
+  // irregular outlines (see Renderer's wheatCells/drawWheatStubble for the
+  // messy look on top).
+  { type: 'wheat', span: WHEAT_SPAN, targetCount: 280, minClusterSize: 30, maxClusterSize: 60, spreadRadius: 1, contiguous: true },
 ];
 
 // Trees and rocks are each seeded as two fully independent, biome-confined
@@ -270,16 +281,20 @@ const DARK_FOREST_TREE_BOOST: ClusterConfig = {
   contiguous: true,
 };
 
-// Confined to the plains, same as PLAINS_TREE_CONFIG — the familiar
-// clustered "quarry" look (3-7 rocks scattered loosely around a seed).
+// Confined to the plains, same as PLAINS_TREE_CONFIG. Each cluster is a
+// quarry: one or two very big boulders with 3-6 small stones scattered
+// around them (see `quarry`). Same total rock count as the old evenly-sized
+// clusters; the big ones are worth more stone and the small ones less, so a
+// quarry pays out about what it used to.
 const PLAINS_ROCK_CONFIG: ClusterConfig = {
   type: 'rock',
   span: ROCK_SPAN,
   targetCount: 120,
-  minClusterSize: 3,
-  maxClusterSize: 7,
+  minClusterSize: 4,
+  maxClusterSize: 8,
   spreadRadius: 2,
   contiguous: false,
+  quarry: true,
 };
 
 // Confined to the dark forest band, same as DARK_FOREST_TREE_BOOST — but
@@ -710,8 +725,9 @@ export class World {
   /** Stamps every solid resource's footprint into navBlockCount, inflated by FOX_MOVE_RADIUS. */
   private buildNavGrid(): void {
     for (const r of this.resources.values()) {
-      const solid = SOLID_COLLISION_RADIUS[r.type];
-      if (solid === undefined) continue;
+      const base = SOLID_COLLISION_RADIUS[r.type];
+      if (base === undefined) continue;
+      const solid = base * resourceExtentScale(r.type, r.sizeScale);
 
       const clear = solid + FOX_MOVE_RADIUS;
       const minCx = Math.max(0, Math.floor((r.x - clear) / NAV_CELL));
@@ -1130,10 +1146,10 @@ export class World {
       }
     };
 
-    const place = (type: ResourceType, gx: number, gy: number, spanCells: number, span: number): void => {
+    const place = (type: ResourceType, gx: number, gy: number, spanCells: number, span: number, sizeScale?: number): void => {
       const x = margin + gx * GRID_CELL + span / 2;
       const y = margin + gy * GRID_CELL + span / 2;
-      const r = new ServerResource(type, x, y);
+      const r = new ServerResource(type, x, y, sizeScale);
       this.resources.set(r.id, r);
       this.insertGrid(r);
       for (let dy = 0; dy < spanCells; dy++) {
@@ -1152,11 +1168,76 @@ export class World {
     // own column (rather than one fixed row cutoff) is what lets a
     // biome-confined pass follow the meandering biome edge instead of
     // stopping at a flat line.
+    const pickScale = ([lo, hi]: [number, number]): number => Math.round((lo + Math.random() * (hi - lo)) * 100) / 100;
+
+    // A quarry (see ClusterConfig.quarry): a big boulder at the seed, maybe
+    // a second big one leaning against it, then small stones scattered
+    // loosely around both. Each rock reserves a footprint sized to what's
+    // actually drawn, so big ones get room to themselves and small ones can
+    // tuck in close without overlapping.
+    const runQuarry = (
+      cfg: ClusterConfig,
+      seedGYMinForX: (seedGX: number) => number,
+      seedGYMaxForX: (seedGX: number) => number,
+    ): void => {
+      const cellsFor = (scale: number): number => Math.max(3, Math.ceil((cfg.span * scale) / GRID_CELL));
+      const bigCells = cellsFor(BIG_ROCK_SCALE[1]);
+      let placed = 0;
+      let seedAttempts = 0;
+      // Places a rock of `scale` centred as near (cx, cy) — fine-grid cells — as its footprint allows.
+      const tryPlace = (cx: number, cy: number, scale: number): boolean => {
+        const cells = cellsFor(scale);
+        const gx = Math.round(cx - cells / 2);
+        const gy = Math.round(cy - cells / 2);
+        if (!footprintFree(gx, gy, cells, cfg.desertOnly, cfg.desertMinX, !!cfg.tundraOnly)) return false;
+        place(cfg.type, gx, gy, cells, cells * GRID_CELL, scale);
+        placed++;
+        return true;
+      };
+
+      while (placed < cfg.targetCount && seedAttempts < cfg.targetCount * 30) {
+        seedAttempts++;
+        const seedGX = Math.floor(Math.random() * Math.max(1, fineCols - bigCells));
+        const seedGYMax = Math.min(seedGYMaxForX(seedGX), fineRows);
+        const seedGYMin = Math.max(0, Math.min(seedGYMinForX(seedGX), seedGYMax - bigCells));
+        const seedGYRange = Math.max(1, seedGYMax - bigCells - seedGYMin);
+        const seedGY = seedGYMin + Math.floor(Math.random() * seedGYRange);
+        const cx = seedGX + bigCells / 2;
+        const cy = seedGY + bigCells / 2;
+        if (!tryPlace(cx, cy, pickScale(BIG_ROCK_SCALE))) continue;
+
+        const clusterSize = cfg.minClusterSize + Math.floor(Math.random() * (cfg.maxClusterSize - cfg.minClusterSize + 1));
+        let members = 1;
+        // A second big boulder about half the time, right up against the first.
+        if (clusterSize >= 5 && Math.random() < 0.55) {
+          for (let attempt = 0; attempt < 12; attempt++) {
+            const a = Math.random() * Math.PI * 2;
+            const scale = pickScale([BIG_ROCK_SCALE[0] - 0.15, BIG_ROCK_SCALE[1] - 0.2]);
+            const d = (cellsFor(BIG_ROCK_SCALE[1]) + cellsFor(scale)) / 2 + 0.5;
+            if (tryPlace(cx + Math.cos(a) * d, cy + Math.sin(a) * d, scale)) { members++; break; }
+          }
+        }
+        // The rest: small stones, scattered out to spreadRadius spans from the seed.
+        const reach = cfg.spreadRadius * (cfg.span / GRID_CELL) + bigCells / 2;
+        let attempts = 0;
+        while (members < clusterSize && placed < cfg.targetCount && attempts < clusterSize * 12) {
+          attempts++;
+          const a = Math.random() * Math.PI * 2;
+          const d = bigCells / 2 + Math.random() * (reach - bigCells / 2);
+          if (tryPlace(cx + Math.cos(a) * d, cy + Math.sin(a) * d, pickScale(SMALL_ROCK_SCALE))) members++;
+        }
+      }
+    };
+
     const runClusterConfig = (
       cfg: ClusterConfig,
       seedGYMinForX: (seedGX: number) => number,
       seedGYMaxForX: (seedGX: number) => number,
     ): void => {
+      if (cfg.quarry) {
+        runQuarry(cfg, seedGYMinForX, seedGYMaxForX);
+        return;
+      }
       const spanCells = Math.round(cfg.span / GRID_CELL);
       let placed = 0;
       let seedAttempts = 0;
@@ -1347,9 +1428,9 @@ export class World {
    * rather than known here because "occupied" means "a structure sits on
    * it," and structures are Game's concern, not World's.
    */
-  update(dt: number, isRespawnBlocked: (x: number, y: number, type: ResourceType) => boolean): void {
+  update(dt: number, isRespawnBlocked: (x: number, y: number, type: ResourceType, sizeScale: number) => boolean): void {
     for (const r of this.resources.values()) {
-      if (r.update(dt, () => isRespawnBlocked(r.x, r.y, r.type))) this.setResourceNavBlocking(r.id, true); // respawned this frame — solid again
+      if (r.update(dt, () => isRespawnBlocked(r.x, r.y, r.type, r.sizeScale))) this.setResourceNavBlocking(r.id, true); // respawned this frame — solid again
     }
   }
 }
