@@ -13,6 +13,10 @@ import { WIND_X, WIND_Y } from './fx/Atmosphere';
 import berryUrl from './assets/sprites/berry.png';
 import mushroomUrl from './assets/sprites/mushroom.png';
 import purpleBerryUrl from './assets/sprites/purple_berry.png';
+import berry2Url from './assets/sprites/berry_2.png';
+import berry3Url from './assets/sprites/berry_3.png';
+import purpleBerry2Url from './assets/sprites/purple_berry_2.png';
+import purpleBerry3Url from './assets/sprites/purple_berry_3.png';
 import backpackUrl from './assets/sprites/backpack.png';
 
 // ── Berry / mushroom sprites ─────────────────────────────────────────────────
@@ -44,6 +48,23 @@ const RESOURCE_IMAGES: Record<ImageResourceType, HTMLImageElement> = {
   mushroom: loadImage(SPRITES.mushroom.url),
   purple_berry: loadImage(SPRITES.purple_berry.url),
 };
+
+/**
+ * Alternate designs of a sprite, same size and anchor as its SPRITES entry
+ * (the first design is RESOURCE_IMAGES itself). Out in the world each bush
+ * picks one by its position, so a patch of bushes isn't all identical; the
+ * hotbar icon and farm crops keep the first.
+ */
+const RESOURCE_VARIANTS: Partial<Record<ImageResourceType, HTMLImageElement[]>> = {
+  berry: [RESOURCE_IMAGES.berry, loadImage(berry2Url), loadImage(berry3Url)],
+  purple_berry: [RESOURCE_IMAGES.purple_berry, loadImage(purpleBerry2Url), loadImage(purpleBerry3Url)],
+};
+
+function resourceImage(type: ImageResourceType, x: number, y: number): HTMLImageElement {
+  const variants = RESOURCE_VARIANTS[type];
+  if (!variants) return RESOURCE_IMAGES[type];
+  return variants[hashCell(Math.round(x), Math.round(y), 4127) % variants.length];
+}
 
 // ── Palette ───────────────────────────────────────────────────────────────────
 const P = {
@@ -921,12 +942,14 @@ function pickFogStep(density: number, gx: number, gy: number): number {
 // need to touch their neighbors.
 
 /**
- * A top-down canopy: a round crown with a few broad leaf clumps bulging out
- * of its edge, so the outline is gently scalloped rather than a plain
- * circle. Shading is mostly the classic light-center, dark-rim ramp, nudged
- * toward the upper-left light (the same light boulderCells uses) so the
- * crown has a sunny side and a shaded side. Three shades on the block grid,
- * cached per seed, so it costs nothing extra to draw.
+ * A top-down canopy: a round crown with leaf clumps bulging out of its edge,
+ * so the outline is scalloped rather than a plain circle. Shading is the
+ * classic light-centre, dark-rim ramp, leaned toward the upper-left light
+ * (the same light boulderCells uses), and each clump also gets a little
+ * light of its own on its upper-left side, so the bunches of leaves read
+ * without breaking up the crown's overall roundness. A few stray sunlit
+ * leaves keep the mid-tone from being one flat slab. Three shades on the
+ * block grid, cached per seed, so it costs nothing extra to draw.
  */
 function treeCrownCells(seed: number): Cell[] {
   const rng = mulberry32(seed);
@@ -934,16 +957,17 @@ function treeCrownCells(seed: number): Cell[] {
   const center = (n - 1) / 2;
   const maxR = center * (0.85 + rng() * 0.3); // large canopy — may just reach/graze the cell edge
 
-  // A main disc plus a handful of broad bulges around its edge.
+  // A main disc plus a ring of leaf clumps around its edge.
   type Clump = { x: number; y: number; r: number };
-  const clumps: Clump[] = [{ x: 0, y: 0, r: maxR * 0.86 }];
-  const ring = 4 + Math.floor(rng() * 2);
+  const main: Clump = { x: 0, y: 0, r: maxR * 0.8 };
+  const bulges: Clump[] = [];
+  const ring = 5 + Math.floor(rng() * 2);
   const spin = rng() * Math.PI * 2;
   for (let i = 0; i < ring; i++) {
     const a = spin + (i / ring) * Math.PI * 2 + (rng() - 0.5) * 0.6;
-    const r = maxR * (0.42 + rng() * 0.1);
+    const r = maxR * (0.38 + rng() * 0.1);
     const dist = maxR - r;
-    clumps.push({ x: Math.cos(a) * dist, y: Math.sin(a) * dist, r });
+    bulges.push({ x: Math.cos(a) * dist, y: Math.sin(a) * dist, r });
   }
 
   const cells: Cell[] = [];
@@ -951,17 +975,24 @@ function treeCrownCells(seed: number): Cell[] {
     for (let px = 0; px < n; px++) {
       const dx = px - center;
       const dy = py - center;
-      const jitter = (rng() - 0.5) * 0.12;
-      let inside = false;
-      for (const c of clumps) {
-        if (Math.hypot(dx - c.x, dy - c.y) / c.r <= 1 + jitter) { inside = true; break; }
+      const jitter = (rng() - 0.5) * 0.14;
+      const inMain = Math.hypot(dx - main.x, dy - main.y) / main.r <= 1 + jitter;
+      // The clump this block sits in, if any — the one it's deepest inside.
+      let clump: Clump | null = null;
+      let best = 1 + jitter;
+      for (const c of bulges) {
+        const k = Math.hypot(dx - c.x, dy - c.y) / c.r;
+        if (k <= best) { best = k; clump = c; }
       }
-      if (!inside) continue;
-      // Radial ramp (bright middle, dark rim), shifted toward the light.
+      if (!inMain && !clump) continue;
+      // Radial ramp (bright middle, dark rim), leaned toward the light...
       const d = Math.hypot(dx, dy) / maxR;
       const facing = (-dx - dy) * 0.707 / maxR;
-      const v = (0.55 - d) + facing * 0.35;
-      const shade: Shade = v > 0.12 ? 'light' : v < -0.22 ? 'dark' : 'base';
+      let v = (0.55 - d) * 0.85 + facing * 0.32;
+      // ...plus each clump's own lit upper-left side and shaded underside.
+      if (clump) v += (-(dx - clump.x) - (dy - clump.y)) * 0.707 / clump.r * 0.22;
+      let shade: Shade = v > 0.12 ? 'light' : v < -0.2 ? 'dark' : 'base';
+      if (shade === 'base' && v > -0.05 && rng() < 0.05) shade = 'light';
       cells.push({ gx: dx, gy: dy, shade });
     }
   }
@@ -6800,7 +6831,7 @@ export class Renderer {
     const { sx, sy } = camera.toScreen(r.x, r.y);
     const hp = r.hp / r.maxHp;
 
-    const img = RESOURCE_IMAGES[type];
+    const img = resourceImage(type, r.x, r.y);
     if (!img.complete) return; // not decoded yet (loads near-instantly for local assets)
 
     const def = SPRITES[type];

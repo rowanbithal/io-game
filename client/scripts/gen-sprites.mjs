@@ -69,31 +69,58 @@ const P = {
 
 // One character per pixel: L/B/D light/base/dark leaves, O the shaded rim,
 // R a berry, H a sunlit berry, '.' empty.
-const BUSH_GRID = [
-  '..LLL..',
-  '.LLLLB.',
-  'LLRLBBB',
-  'LBBBBRB',
-  'BBRBBBD',
-  '.DDBDD.',
-  '..OOO..',
+const BUSH_GRIDS = [
+  [
+    '..LLL..',
+    '.LLLLB.',
+    'LLRLBBB',
+    'LBBBBRB',
+    'BBRBBBD',
+    '.DDBDD.',
+    '..OOO..',
+  ],
+  [
+    '.LL.LL.',
+    'LLHLLBB',
+    'LLLBBRB',
+    'BRBBBBD',
+    'BBBRBDD',
+    '.DBDDO.',
+    '..O.O..',
+  ],
+  [
+    '..LLB..',
+    '.LLLBB.',
+    'LRLBRBB',
+    'LBBBBBD',
+    '.BBRBD.',
+    '..DDD..',
+    '...O...',
+  ],
 ];
+
+/** A bush sprite: its ground shadow, then the pixel grid on top. */
+function bush(rows, key) {
+  return [
+    { type: 'rect', x: -2.5, y: 2.5, w: 5, h: 1, color: 'rgba(0,0,0,0.14)' },
+    { type: 'grid', x: -3.5, y: -3.5, rows, key },
+  ];
+}
 
 // ── Per-sprite part lists (mirrors the old drawBerry/drawMushroom) ─
 const sprites = {
-  // The bushes are hand-placed pixel grids: a round bush lit from above,
-  // like the original shaded circle but pixel-crisp, with a few
-  // single-pixel berries. Each row is one pixel; see BUSH_GRID.
-  berry: [
-    { type: 'rect', x: -2.5, y: 2.5, w: 5, h: 1, color: 'rgba(0,0,0,0.14)' },
-    { type: 'grid', x: -3.5, y: -3.5, rows: BUSH_GRID,
-      key: { L: P.berryBushLight, B: P.berryBush, D: P.berryBushDark, O: P.berryBushOutline, R: P.berry, H: P.berryHighlight } },
-  ],
-  purple_berry: [
-    { type: 'rect', x: -2.5, y: 2.5, w: 5, h: 1, color: 'rgba(0,0,0,0.14)' },
-    { type: 'grid', x: -3.5, y: -3.5, rows: BUSH_GRID,
-      key: { L: P.forestBushLight, B: P.forestBush, D: P.forestBushDark, O: P.forestBushOutline, R: P.purpleBerry, H: P.purpleBerryHighlight } },
-  ],
+  // The bushes are hand-placed pixel grids, three designs per colour (the
+  // game picks one per bush by its position — see Renderer's
+  // RESOURCE_VARIANTS): round bushes lit from above, like the original
+  // shaded circle but pixel-crisp, each with its own outline and berry
+  // layout. Each row is one pixel; see BUSH_GRIDS.
+  ...Object.fromEntries(BUSH_GRIDS.flatMap((rows, i) => {
+    const suffix = i === 0 ? '' : `_${i + 1}`;
+    return [
+      [`berry${suffix}`, bush(rows, { L: P.berryBushLight, B: P.berryBush, D: P.berryBushDark, O: P.berryBushOutline, R: P.berry, H: P.berryHighlight })],
+      [`purple_berry${suffix}`, bush(rows, { L: P.forestBushLight, B: P.forestBush, D: P.forestBushDark, O: P.forestBushOutline, R: P.purpleBerry, H: P.purpleBerryHighlight })],
+    ];
+  })),
   mushroom: [
     { type: 'rect', x: -1.6, y: 1.8, w: 3.2, h: 0.7, color: 'rgba(0,0,0,0.1)' },
     { type: 'rect', x: -0.7, y: 0, w: 1.4, h: 2.2, color: P.stem },
