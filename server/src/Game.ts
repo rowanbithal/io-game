@@ -638,12 +638,11 @@ export class Game {
   }
 
   /**
-   * Puts a human player's current score on the weekly leaderboard (it only
-   * keeps their best). Bots are left off — they never log out, so they'd
-   * crowd real players out of a board that's meant for them.
+   * Puts a player's current score on the weekly leaderboard (it only keeps
+   * their best). Bots count too, so players have someone to chase.
    */
   private recordScore(player: ServerPlayer): void {
-    if (!this.leaderboard || this.isBot(player.id)) return;
+    if (!this.leaderboard) return;
     this.leaderboard.submit(player.name, player.score);
   }
 
