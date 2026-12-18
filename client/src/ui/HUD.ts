@@ -347,8 +347,8 @@ const CRAFT_PANEL_W = 172;
 const CRAFT_PANEL_BOTTOM = 72;
 // Highest the stack of rows is allowed to reach — leaves room for the header
 // and clears the minimap in the top-left corner (12 margin + MINIMAP_SIZE)
-// plus its "Press M for map" caption underneath.
-const CRAFT_PANEL_TOP = 192;
+// plus its "Map [M]" caption underneath.
+const CRAFT_PANEL_TOP = 206;
 const CRAFT_ROW_H = 38;
 const CRAFT_ROW_GAP = 4;
 
@@ -3015,11 +3015,8 @@ export class HUD {
     // Points at the /camera full-map view (see main.ts's KeyM handler) —
     // this minimap only ever shows what's nearby, so it's the natural spot
     // to mention the key that opens the whole map instead.
-    ctx.font = 'bold 9px "Courier New"';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.fillText('Press M for map', mx + size / 2, my + size + 6);
+    // Same caption-plus-keycap as the corner tiles (see drawTileLabel).
+    this.drawTileLabel({ x: mx, y: my + 2, w: size, h: size }, 'Map', 'M');
   }
 
   // ── Floating notifications ─────────────────────────────────────────────────
