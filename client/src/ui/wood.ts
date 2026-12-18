@@ -558,6 +558,11 @@ export const LEATHER = {
   spine: '#241209',
   ink: '#3a2a16',
   inkDim: '#8c7857',
+  // Status inks for the ledger rows (recipe book, trading post) — dark
+  // enough to read on the cream page, unlike WOOD's have/short.
+  good: '#3c7a28',
+  bad: '#a5402a',
+  gold: '#a87508',
 };
 
 export interface LeatherCoverOptions {
