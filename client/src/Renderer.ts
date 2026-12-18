@@ -942,13 +942,12 @@ function pickFogStep(density: number, gx: number, gy: number): number {
 // need to touch their neighbors.
 
 /**
- * A top-down canopy: a round crown with leaf clumps bulging out of its edge,
- * so the outline is scalloped rather than a plain circle. Shading is the
- * classic light-centre, dark-rim ramp, and each clump is domed the same
- * way in miniature, so the bunches of leaves read
- * without breaking up the crown's overall roundness. A few stray sunlit
- * leaves keep the mid-tone from being one flat slab. Three shades on the
- * block grid, cached per seed, so it costs nothing extra to draw.
+ * A top-down canopy: a bright, leafy middle ringed by rounded leaf clumps.
+ * Each clump is lit in its own middle and outlined in the dark shade on its
+ * outer side, so the bunches of leaves read clearly and the crown's edge
+ * comes out scalloped. A few stray sunlit leaves keep the mid-tone from
+ * being one flat slab. Three shades on the block grid, cached per seed, so
+ * it costs nothing extra to draw.
  */
 function treeCrownCells(seed: number): Cell[] {
   const rng = mulberry32(seed);
@@ -956,17 +955,16 @@ function treeCrownCells(seed: number): Cell[] {
   const center = (n - 1) / 2;
   const maxR = center * (0.85 + rng() * 0.3); // large canopy — may just reach/graze the cell edge
 
-  // A main disc plus a ring of leaf clumps around its edge.
-  type Clump = { x: number; y: number; r: number };
-  const main: Clump = { x: 0, y: 0, r: maxR * 0.8 };
-  const bulges: Clump[] = [];
-  const ring = 6 + Math.floor(rng() * 2);
+  // Leaf clumps in a ring around the bright middle.
+  type Clump = { x: number; y: number; r: number; dist: number };
+  const clumps: Clump[] = [];
+  const ring = 5 + Math.floor(rng() * 2);
   const spin = rng() * Math.PI * 2;
   for (let i = 0; i < ring; i++) {
     const a = spin + (i / ring) * Math.PI * 2 + (rng() - 0.5) * 0.6;
-    const r = maxR * (0.36 + rng() * 0.1);
+    const r = maxR * (0.36 + rng() * 0.08);
     const dist = maxR - r;
-    bulges.push({ x: Math.cos(a) * dist, y: Math.sin(a) * dist, r });
+    clumps.push({ x: Math.cos(a) * dist, y: Math.sin(a) * dist, r, dist });
   }
 
   const cells: Cell[] = [];
@@ -975,24 +973,29 @@ function treeCrownCells(seed: number): Cell[] {
       const dx = px - center;
       const dy = py - center;
       const jitter = (rng() - 0.5) * 0.14;
-      const inMain = Math.hypot(dx - main.x, dy - main.y) / main.r <= 1 + jitter;
+      const d = Math.hypot(dx, dy) / maxR;
+      const inCore = d < TREE_CORE + jitter * 0.3;
       // The clump this block sits in, if any — the one it's deepest inside.
       let clump: Clump | null = null;
-      let best = 1 + jitter;
-      for (const c of bulges) {
+      let depth = 1 + jitter;
+      for (const c of clumps) {
         const k = Math.hypot(dx - c.x, dy - c.y) / c.r;
-        if (k <= best) { best = k; clump = c; }
+        if (k <= depth) { depth = k; clump = c; }
       }
-      if (!inMain && !clump) continue;
-      // Radial ramp: bright middle, dark rim...
-      const d = Math.hypot(dx, dy) / maxR;
-      let v = (0.55 - d) * 0.62;
-      // ...plus each clump domed the same way (lighter in its own middle,
-      // darker round its edge), so the bunches of leaves read while the
-      // brightest part of the tree stays centred.
-      if (clump) v += (0.4 - best) * 0.38;
-      let shade: Shade = v > 0.12 ? 'light' : v < -0.2 ? 'dark' : 'base';
-      if (shade === 'base' && v > -0.08 && rng() < 0.08) shade = 'light';
+      if (!inCore && !clump && d > 0.8 + jitter) continue;
+      let shade: Shade;
+      if (inCore) {
+        // The bright middle, with a mid-tone ring where it meets the clumps.
+        shade = d < TREE_CORE - 0.12 ? 'light' : 'base';
+      } else if (clump) {
+        // Outlined only on the side away from the middle, so the outlines
+        // don't criss-cross the bright centre.
+        const outer = (dx - clump.x) * clump.x + (dy - clump.y) * clump.y > -0.3 * clump.r * clump.dist;
+        shade = depth < 0.5 ? 'light' : depth > 0.82 && outer ? 'dark' : 'base';
+      } else {
+        shade = 'dark'; // gaps between clumps
+      }
+      if (shade === 'base' && rng() < 0.06) shade = 'light';
       cells.push({ gx: dx, gy: dy, shade });
     }
   }
@@ -1444,6 +1447,8 @@ function getWheatClump(seed: number): Cell[] {
   return cells;
 }
 
+/** How far out the bright middle of a tree crown reaches, as a fraction of its radius. */
+const TREE_CORE = 0.45;
 const TREE_PALETTE: Palette3 = { light: P.treeCanopyLight, base: P.treeCanopy, dark: P.treeCanopyDark };
 const FOREST_TREE_PALETTE: Palette3 = { light: P.forestCanopyLight, base: P.forestCanopy, dark: P.forestCanopyDark };
 /** Dark forest crowns render this much larger than plains ones (see isForestTree). */
