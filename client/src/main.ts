@@ -463,7 +463,11 @@ class ClientGame {
       const result = this.hud.endHotbarDrag(x, y);
       if (result?.action === 'eat') this.network.eat(result.itemId);
       else if (result?.action === 'equip') this.network.equip(result.itemId);
-      else if (result?.action === 'drop') {
+      else if (result?.action === 'stage') {
+        // Dropped into a merchant's basket — the whole stack, or one with Shift.
+        this.hud.stageForSale(result.itemId, this.shiftHeld ? 1 : this.hud.getItemCount(result.itemId));
+        sound.play('click');
+      } else if (result?.action === 'drop') {
         // Dragged out of the hotbar and let go over the world: the whole
         // stack lands on the ground there (just one with Shift held). The
         // server pulls it within reach of the player — see Game.handleDrop.

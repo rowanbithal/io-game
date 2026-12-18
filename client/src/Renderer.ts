@@ -8,7 +8,7 @@ import { Atmosphere } from './fx/Atmosphere';
 import { isHigh } from './fx/quality';
 import { Birds } from './fx/Birds';
 import { MarketScene } from './market/MarketScene';
-import { MARKET_STANDS } from '@io-game/shared';
+import { MARKET_STANDS, MARKET_X, MARKET_Y, MARKET_RADIUS } from '@io-game/shared';
 import { sound } from './fx/Sound';
 import { WIND_X, WIND_Y } from './fx/Atmosphere';
 
@@ -5831,6 +5831,11 @@ export class Renderer {
     this.drawTundraGround(w, h);
     this.drawTundraClutter(w, h);
     this.drawLakes(w, h);
+    // The marketplace never changes, so it's baked into the ground tiles:
+    // its paths, plus the stands, shops and awnings drawn frozen at `now` 0.
+    this.market.drawGround(ctx, this.camera, w, h);
+    this.market.drawProps(ctx, this.camera, w, h, 0, null);
+    this.market.drawOverhead(ctx, this.camera, w, h, 0, 0);
     this.drawMapBorder(mapSize);
     ctx.restore();
   }
@@ -5878,6 +5883,19 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(sx, sy, (p.isMe ? 6 : 2.5) / zoom, 0, Math.PI * 2);
         ctx.fill();
+      }
+      // The marketplace's name over it, so it's easy to spot on the full map.
+      {
+        const { sx, sy } = this.camera.toScreen(MARKET_X, MARKET_Y - MARKET_RADIUS - 10);
+        const fs = 13 / zoom;
+        ctx.font = `bold ${fs}px "Courier New", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 3 / zoom;
+        ctx.strokeStyle = 'rgba(40,24,10,0.85)';
+        ctx.strokeText('Market', sx, sy);
+        ctx.fillStyle = '#ffd77a';
+        ctx.fillText('Market', sx, sy);
       }
       // Firelight without the flicker, as before (`now` frozen at 0).
       for (const s of state.structures) if (s.type === 'campfire') this.drawCampfireLight(s, 0);
