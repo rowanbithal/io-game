@@ -1,4 +1,4 @@
-import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -1838,9 +1838,9 @@ const DESERT_CLUTTER_CELL = 100;
 // tree-sized skeleton.
 const DESERT_CLUTTER_BLOCK = BLOCK;
 const DESERT_CLUTTER_SALT = 619;
-/** Fraction of desert roll sites that get a cactus or dead tree/shrub at all. */
+/** Fraction of desert roll sites that got a cactus or dead tree/shrub, back when both were decoration. */
 const DESERT_CLUTTER_DENSITY = 0.36;
-/** Of those, the fraction that come up dead flora rather than a cactus — weighted toward dead, so the wide small-to-large size range actually reads as common. */
+/** Of those, the fraction that come up dead flora rather than a cactus (cacti are server resources now — see drawCactusResource) — weighted toward dead, so the wide small-to-large size range actually reads as common. */
 const DESERT_CLUTTER_DEAD_SHARE = 0.6;
 
 const CACTUS_PALETTE: Palette3 = { light: P.cactusLight, base: P.cactus, dark: P.cactusDark };
@@ -1965,6 +1965,25 @@ function deadTreeCells(rng: () => number): { cells: Cell[]; scale: number } {
   return { cells, scale };
 }
 
+/**
+ * A harvestable cactus resource's look — the same spiky round pad the desert
+ * clutter used to scatter, now seeded from the resource's own grid cell so
+ * every client draws the identical cactus where the server says one stands.
+ */
+interface CactusShape { cells: Cell[]; fineCells: Cell[]; fineScale: number; scale: number }
+const cactusShapeCache = new Map<number, CactusShape>();
+function getCactusShape(seed: number): CactusShape {
+  let shape = cactusShapeCache.get(seed);
+  if (!shape) {
+    shape = cactusCells(mulberry32(seed));
+    // Solid now, so keep the drawn size close to its collision circle
+    // (CACTUS_COLLISION_RADIUS) rather than the clutter's wide size range.
+    shape.scale = 1.05 + (shape.scale - 0.95) * 0.4;
+    cactusShapeCache.set(seed, shape);
+  }
+  return shape;
+}
+
 const desertClutterCache = new Map<number, DesertClutterPiece | null>();
 
 /** Deterministic per-cell roll for desert clutter — same caching/hashing deal as getClutterPiece/getBeachClutterPiece, own salt of its own. */
@@ -1975,14 +1994,12 @@ function getDesertClutterPiece(gx: number, gy: number): DesertClutterPiece | nul
 
   const rng = mulberry32(seed);
   let piece: DesertClutterPiece | null = null;
-  if (rng() < DESERT_CLUTTER_DENSITY) {
-    if (rng() < DESERT_CLUTTER_DEAD_SHARE) {
-      const { cells, scale } = deadTreeCells(rng);
-      piece = { cells, palette: DEAD_WOOD_PALETTE, scale };
-    } else {
-      const { cells, fineCells, fineScale, scale } = cactusCells(rng);
-      piece = { cells, palette: CACTUS_PALETTE, scale, fineCells, fineScale, finePalette: CACTUS_SPINE_PALETTE };
-    }
+  // Only the dead flora is decoration now — cacti are real, solid,
+  // harvestable resources sent by the server (see drawCactusResource), so
+  // the share of roll sites that used to come up cactus just stays bare.
+  if (rng() < DESERT_CLUTTER_DENSITY * DESERT_CLUTTER_DEAD_SHARE) {
+    const { cells, scale } = deadTreeCells(rng);
+    piece = { cells, palette: DEAD_WOOD_PALETTE, scale };
   }
 
   desertClutterCache.set(seed, piece);
@@ -2426,6 +2443,7 @@ const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wa
   gold: { width: 52, length: 24 }, // scaled up with the bigger boulder (see GOLD_SPAN)
   diamond: { width: 52, length: 24 }, // same boulder size as gold
   ice: { width: 44, length: 22 },
+  cactus: { width: 40, length: 26 },
   berry: { width: 18, length: 10 },
   purple_berry: { width: 18, length: 10 },
   mushroom: { width: 14, length: 8 },
@@ -3601,6 +3619,40 @@ const FLASK_ICON_CELLS: Cell[] = [
   { gx: 0, gy: -2.5, shade: 'dark' },
 ];
 export const FLASK_ICON_HALF_BLOCKS = 2.9;
+
+/** Cactus: a cut cactus pad, round and green, bristling with dark spines. */
+export function drawCactusIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, CACTUS_ICON_CELLS, CACTUS_PALETTE, block);
+  drawBlockShape(ctx, CACTUS_ICON_SPINES, CACTUS_SPINE_PALETTE, block * 0.6);
+}
+const CACTUS_ICON_CELLS: Cell[] = blockCircle(2.2);
+const CACTUS_ICON_SPINES: Cell[] = (() => {
+  const cells: Cell[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.3;
+    const r = 3.2 / 0.6;
+    cells.push({ gx: Math.round(Math.cos(a) * r), gy: Math.round(Math.sin(a) * r), shade: 'dark' });
+  }
+  return cells;
+})();
+export const CACTUS_ICON_HALF_BLOCKS = 3.4;
+
+/** Ice pack: a knotted cloth bundle with chunks of blue ice showing at its mouth. */
+export function drawIcePackIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, ICE_PACK_BAG_CELLS, BANDAGE_PALETTE, block);
+  drawBlockShape(ctx, ICE_PACK_ICE_CELLS, ICE_PALETTE, block);
+  ctx.fillStyle = P.bandageDark;
+  ctx.fillRect(-block * 0.5, -block * 3.5, block, block);
+}
+const ICE_PACK_BAG_CELLS: Cell[] = blockCircle(2.2).map((c) => ({ ...c, gy: c.gy + 0.5 }));
+const ICE_PACK_ICE_CELLS: Cell[] = [
+  { gx: -1, gy: -1.5, shade: 'light' },
+  { gx: 0, gy: -1.5, shade: 'base' },
+  { gx: 1, gy: -1.5, shade: 'light' },
+  { gx: -0.5, gy: -2.5, shade: 'base' },
+  { gx: 0.5, gy: -2.5, shade: 'dark' },
+];
+export const ICE_PACK_ICON_HALF_BLOCKS = 3;
 
 /** Mushroom stew: a wooden bowl seen from above, full of brown stew with a mushroom cap floating in it. */
 export function drawStewIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
@@ -7686,6 +7738,10 @@ export class Renderer {
       this.drawGridResource(r, r.type, ox, oy, part);
       return;
     }
+    if (r.type === 'cactus') {
+      this.drawCactusResource(r, ox, oy, part);
+      return;
+    }
     this.drawImageResource(r, r.type, ox, oy);
   }
 
@@ -7786,6 +7842,33 @@ export class Renderer {
       }
     }
 
+    ctx.restore();
+  }
+
+  /**
+   * A desert cactus: a solid, spiny pad (see getCactusShape). Same
+   * ground/body split and recoil handling as drawGridResource; the spines
+   * thin out as it's cut down so damage still reads at a glance.
+   */
+  private drawCactusResource(r: ResourceState, ox: number, oy: number, part: ResourcePart = 'all'): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(r.x, r.y);
+    const { gx, gy } = resourceCell(r.x, r.y, CACTUS_SPAN);
+    const shape = getCactusShape(hashCell(gx, gy, RESOURCE_SEED_SALT.cactus));
+    const block = BLOCK * shape.scale;
+    ctx.save();
+    ctx.translate(sx, sy);
+    if (part !== 'body') this.drawShadow(ctx, SHADOW_PROFILE.cactus.width * shape.scale, SHADOW_PROFILE.cactus.length * shape.scale);
+    if (part === 'ground') {
+      ctx.restore();
+      return;
+    }
+    ctx.translate(ox, oy);
+    this.applyPop(r.id);
+    drawBlockShape(ctx, shape.cells, CACTUS_PALETTE, block);
+    const stage = damageStage(r.hp, r.maxHp);
+    const spines = stage > 0 ? shape.fineCells.filter((_, i) => i % 4 >= stage) : shape.fineCells;
+    drawBlockShape(ctx, spines, CACTUS_SPINE_PALETTE, block * shape.fineScale);
     ctx.restore();
   }
 

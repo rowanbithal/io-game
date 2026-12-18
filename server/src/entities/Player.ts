@@ -92,6 +92,8 @@ export class ServerPlayer {
   // Game.handleEquip). Game reads it (through Game.coatOf's ownership check)
   // to scale down the cold — see ServerPlayer.update's `cold` argument.
   coat: string | null = null;
+  /** Seconds of ice-pack cooling left — see CONSUMABLE_COOLING_SECONDS and Game.getSpeedMultiplier/getThirstMultiplier. */
+  cooling = 0;
 
   // Charges left in a held watering can, out of WATERING_CAN_MAX_CHARGES —
   // spent one per Game.handleWater, refilled to full in one tick by wading
@@ -178,6 +180,7 @@ export class ServerPlayer {
     this.torchRemaining = 0;
     this.backpack = null;
     this.coat = null;
+    this.cooling = 0;
     this.wateringCanCharges = WATERING_CAN_MAX_CHARGES;
     this.x = MAP_SIZE * (0.3 + Math.random() * 0.4);
     this.y = MAP_SIZE * (0.3 + Math.random() * 0.4);
@@ -276,6 +279,7 @@ export class ServerPlayer {
     if (this.air <= 0) this.hurt(DROWNING_DAMAGE * dt, 'drowning');
 
     // ── Cooldowns ────────────────────────────────────────────────────────────
+    if (this.cooling > 0) this.cooling = Math.max(0, this.cooling - dt);
     if (this.harvestCooldown > 0) {
       this.harvestCooldown = Math.max(0, this.harvestCooldown - dt);
     }
@@ -329,6 +333,7 @@ export class ServerPlayer {
       torch,
       backpack,
       coat,
+      ...(this.cooling > 0 ? { cooling: Math.ceil(this.cooling) } : {}),
       chat: this.chat,
       look: this.look,
       isMe,

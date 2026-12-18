@@ -60,6 +60,7 @@ import {
   WHEAT_SEED_ID,
   BREAD_ID,
   ICE_ID,
+  ICE_PACK_ID,
   FUR_ID,
   WATER_FLASK_ID,
   MUSHROOM_STEW_ID,
@@ -68,6 +69,7 @@ import {
   FUR_COAT_ID,
   FUR_COAT_COLD_REDUCTION,
   CONSUMABLE_THIRST_RESTORE,
+  CONSUMABLE_COOLING_SECONDS,
   CONSUMABLE_WARMTH_RESTORE,
   CONSUMABLE_HEALTH_RESTORE,
 } from '@io-game/shared';
@@ -107,7 +109,7 @@ export const RECIPE_BOOK_CATEGORIES: RecipeBookCategory[] = [
     id: 'resources',
     name: 'Resources',
     tagline: 'Raw materials gathered from the world itself',
-    items: ['wood', 'stone', 'gold', 'diamond', 'wheat', ICE_ID],
+    items: ['wood', 'stone', 'gold', 'diamond', 'wheat', ICE_ID, 'cactus'],
   },
   {
     id: 'animal_drops',
@@ -119,7 +121,7 @@ export const RECIPE_BOOK_CATEGORIES: RecipeBookCategory[] = [
     id: 'food',
     name: 'Food',
     tagline: 'What keeps the hunger bar up',
-    items: ['berry', 'mushroom', COOKED_MEAT_ID, BREAD_ID, MUSHROOM_STEW_ID, WATER_FLASK_ID, BANDAGE_ID],
+    items: ['berry', 'mushroom', COOKED_MEAT_ID, BREAD_ID, MUSHROOM_STEW_ID, WATER_FLASK_ID, ICE_PACK_ID, BANDAGE_ID],
   },
   {
     id: 'farming',
@@ -155,6 +157,7 @@ const ITEM_NAMES: Record<string, string> = {
   berry: 'Berry',
   mushroom: 'Mushroom',
   [ICE_ID]: 'Ice',
+  cactus: 'Cactus',
   [FUR_ID]: 'Fur',
 };
 
@@ -185,7 +188,8 @@ const ITEM_NOTES: Record<string, string> = {
   string: 'Spun from a slain spider.',
   berry: 'Foraged growing wild — plains bushes and dark-forest ones alike. A quick bite, not a real meal.',
   mushroom: 'Foraged growing wild in the shade.',
-  [ICE_ID]: 'Mined from ice formations in the frozen tundra — a pickaxe multiplies the yield.',
+  [ICE_ID]: 'Mined from ice formations in the frozen tundra — a pickaxe multiplies the yield. Melt it into a flask of water or pack it into an ice pack.',
+  cactus: 'Cut from desert cacti — mind the spines, walking into one hurts. Sells for a good price at the marketplace.',
   [FUR_ID]: 'The white winter coat of an arctic fox, from the frozen tundra.',
 };
 
@@ -235,6 +239,7 @@ const ITEM_DESCRIPTIONS: Record<string, string> = {
   [COOKED_MEAT_ID]: 'A proper meal.',
   [BREAD_ID]: 'The most filling food in the game.',
   [WATER_FLASK_ID]: `Melted ice to drink anywhere: restores ${CONSUMABLE_THIRST_RESTORE[WATER_FLASK_ID]} thirst. Great for crossing the desert.`,
+  [ICE_PACK_ID]: `Cools you down for ${CONSUMABLE_COOLING_SECONDS[ICE_PACK_ID]}s: the desert heat stops slowing you and drying you out. Restores ${CONSUMABLE_THIRST_RESTORE[ICE_PACK_ID]} thirst too.`,
   [MUSHROOM_STEW_ID]: `A hot meal: restores ${CONSUMABLE_WARMTH_RESTORE[MUSHROOM_STEW_ID]} warmth too — a portable campfire for the tundra.`,
   [BANDAGE_ID]: `Patches you up on the spot: restores ${CONSUMABLE_HEALTH_RESTORE[BANDAGE_ID]} health. Click its slot to use.`,
   [BEDROLL_ID]: 'Your respawn point: when you die, you wake up beside it. Survives your death. Only one at a time.',

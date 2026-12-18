@@ -1,4 +1,4 @@
-import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius } from '@io-game/shared';
+import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius } from '@io-game/shared';
 import { ServerResource } from './entities/Resource';
 
 // ── Lakes ─────────────────────────────────────────────────────────────────────
@@ -339,6 +339,20 @@ const DIAMOND_CLUSTER: ClusterConfig = {
   contiguous: false,
   desertOnly: true,
   desertMinX: DIAMOND_FAR_X,
+};
+
+// Desert cacti: loose little stands scattered across the whole desert. Solid
+// and spiny (see CACTUS_CONTACT_DAMAGE) — the desert's own obstacle and its
+// own harvest, sold for score at the marketplace.
+const CACTUS_CLUSTER: ClusterConfig = {
+  type: 'cactus',
+  span: CACTUS_SPAN,
+  targetCount: 60,
+  minClusterSize: 1,
+  maxClusterSize: 3,
+  spreadRadius: 2,
+  contiguous: false,
+  desertOnly: true,
 };
 
 // ── Frozen tundra ────────────────────────────────────────────────────────────
@@ -1191,6 +1205,11 @@ export class World {
     // other two bounds).
     const diamondBandRowsAt = (): number => Math.max(1, Math.floor((DIAMOND_MAX_Y - margin) / GRID_CELL));
     runClusterConfig(DIAMOND_CLUSTER, () => 0, diamondBandRowsAt);
+
+    // Cacti across the whole desert — seeded within the forest's rows (the
+    // desert's southern edge is that same line), then confined to the desert
+    // itself by footprintFree's desertOnly.
+    runClusterConfig(CACTUS_CLUSTER, () => 0, forestBandRowsAt);
 
     // The frozen tundra's own passes — seeded within the forest's rows, then
     // confined to the tundra corner itself by footprintFree's tundraOnly.

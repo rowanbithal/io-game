@@ -5,7 +5,7 @@ export interface Vec2 {
 }
 
 // ── Resources ────────────────────────────────────────────────────────────────
-export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice';
+export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice' | 'cactus';
 
 export interface ResourceState {
   id: string;
@@ -228,6 +228,9 @@ export interface PlayerState {
   // FUR_COAT_COLD_REDUCTION and Game.coatOf). Optional so older senders can
   // leave it out.
   coat?: string | null;
+  // Seconds of ice-pack cooling left (see CONSUMABLE_COOLING_SECONDS), or
+  // left out when not cooled.
+  cooling?: number;
   // What this player last said, or null. Lives on the snapshot rather than
   // being tracked client-side off the chat event so that a player who walks
   // into view mid-message still shows their bubble, and so the server owns

@@ -73,6 +73,7 @@ export const FOOD_ITEMS = new Set([
   'water_flask',
   'mushroom_stew',
   'bandage',
+  'ice_pack',
 ]);
 
 // How much hunger each food item restores when eaten (see Game.handleEat) —
@@ -92,6 +93,16 @@ export const FOOD_HUNGER_RESTORE: Record<string, number> = {
 /** Thirst restored — melted ice carried in a flask, for the desert and anywhere far from water. */
 export const CONSUMABLE_THIRST_RESTORE: Record<string, number> = {
   water_flask: 40,
+  ice_pack: 15,
+};
+/**
+ * Seconds of cooling a consumable grants — while cooled, the desert's heat
+ * neither slows you (DESERT_SPEED_MULTIPLIER) nor dries you out faster
+ * (DESERT_THIRST_MULTIPLIER). Using another tops the timer back up rather
+ * than stacking past it.
+ */
+export const CONSUMABLE_COOLING_SECONDS: Record<string, number> = {
+  ice_pack: 120,
 };
 /** Temperature restored — a hot meal is the tundra's portable campfire. */
 export const CONSUMABLE_WARMTH_RESTORE: Record<string, number> = {
@@ -168,6 +179,10 @@ export const DIAMOND_SPAN = 90;
 // ICE_CLUSTER / Renderer.ts's ICE_PALETTE). Rock-sized, and mined like one:
 // any pickaxe multiplies the yield (see Game.ts's activeToolBonus).
 export const ICE_SPAN = 70;
+// A desert cactus — solid like a rock, but spiny: walking into one hurts
+// (see CACTUS_CONTACT_DAMAGE and Game.hurtOnCacti). Chopped down for the
+// 'cactus' item, which sells for a good price at the marketplace.
+export const CACTUS_SPAN = 60;
 
 // Collision radii scaled to the larger footprints above (berries/mushrooms
 // keep using RESOURCE_RADIUS).
@@ -176,6 +191,14 @@ export const ROCK_COLLISION_RADIUS = 24;
 export const GOLD_COLLISION_RADIUS = 36;
 export const DIAMOND_COLLISION_RADIUS = 36;
 export const ICE_COLLISION_RADIUS = 28;
+export const CACTUS_COLLISION_RADIUS = 22;
+
+/** Health lost each time a player brushes against a cactus's spines. */
+export const CACTUS_CONTACT_DAMAGE = 6;
+/** Seconds between two cactus pricks on the same player, so leaning into one hurts steadily rather than every tick. */
+export const CACTUS_CONTACT_COOLDOWN = 0.6;
+/** How far past the collision circle still counts as touching — the push-out leaves a player exactly on the edge. */
+export const CACTUS_CONTACT_SLOP = 3;
 
 /**
  * Which resource types are solid, and how far their collision reaches. The
@@ -190,6 +213,7 @@ export const SOLID_COLLISION_RADIUS: Partial<Record<ResourceType, number>> = {
   gold: GOLD_COLLISION_RADIUS,
   diamond: DIAMOND_COLLISION_RADIUS,
   ice: ICE_COLLISION_RADIUS,
+  cactus: CACTUS_COLLISION_RADIUS,
 };
 
 export const MAX_SOLID_COLLISION_RADIUS = Math.max(
@@ -226,6 +250,7 @@ export const PLACEMENT_CLEARANCE: Record<ResourceType, number> = {
   gold: GOLD_SPAN / 2,
   diamond: DIAMOND_SPAN / 2,
   ice: ICE_SPAN / 2,
+  cactus: CACTUS_SPAN / 2,
   berry: RESOURCE_RADIUS,
   mushroom: RESOURCE_RADIUS,
   purple_berry: RESOURCE_RADIUS,

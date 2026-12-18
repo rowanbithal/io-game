@@ -16,6 +16,8 @@ import {
   TradeRequest,
   TRADE_OFFERS_BY_ID,
   MAX_TRADE_QUANTITY,
+  tradeGiveCount,
+  tradeSpend,
   EatRequest,
   EquipRequest,
   ChatRequest,
@@ -39,6 +41,10 @@ import {
   COOKED_MEAT_ID,
   RESOURCE_RADIUS,
   SOLID_COLLISION_RADIUS,
+  CACTUS_SPAN,
+  CACTUS_CONTACT_DAMAGE,
+  CACTUS_CONTACT_COOLDOWN,
+  CACTUS_CONTACT_SLOP,
   MAX_SOLID_COLLISION_RADIUS,
   PLACEMENT_CLEARANCE,
   MAX_PLACEMENT_CLEARANCE,
@@ -231,6 +237,7 @@ import {
   FUR_COAT_ID,
   FUR_COAT_COLD_REDUCTION,
   CONSUMABLE_THIRST_RESTORE,
+  CONSUMABLE_COOLING_SECONDS,
   CONSUMABLE_WARMTH_RESTORE,
   CONSUMABLE_HEALTH_RESTORE,
   MAX_THIRST,
@@ -327,6 +334,7 @@ const RESOURCE_SCORE: Record<string, number> = {
   gold: 10,
   diamond: 50,
   ice: 2,
+  cactus: 3,
 };
 
 // Fraction of a defeated player's score the killer is awarded (see the
@@ -397,6 +405,7 @@ const INTERACT_RADIUS: Record<ResourceType, number> = {
   gold: GOLD_SPAN / 2,
   diamond: DIAMOND_SPAN / 2,
   ice: ICE_SPAN / 2,
+  cactus: CACTUS_SPAN / 2,
 };
 const MAX_INTERACT_RADIUS = Math.max(...Object.values(INTERACT_RADIUS));
 
@@ -492,10 +501,10 @@ const BOT_STONE_TOOLS = [STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID];
 // world today (no bot AI routes there or checks DIAMOND_CAPABLE_TOOLS), so a
 // nonzero priority would just be a want a bot can never act on.
 const BOT_MATERIAL_PRIORITY: Record<ResourceType, number> = {
-  gold: 4, tree: 3, rock: 3, wheat: 1, berry: 1, purple_berry: 1, mushroom: 1, diamond: 0, ice: 0,
+  gold: 4, tree: 3, rock: 3, wheat: 1, berry: 1, purple_berry: 1, mushroom: 1, diamond: 0, ice: 0, cactus: 0,
 };
 const BOT_FOOD_PRIORITY: Record<ResourceType, number> = {
-  berry: 4, purple_berry: 4, mushroom: 3, tree: 2, wheat: 1, rock: 0, gold: 0, diamond: 0, ice: 0,
+  berry: 4, purple_berry: 4, mushroom: 3, tree: 2, wheat: 1, rock: 0, gold: 0, diamond: 0, ice: 0, cactus: 0,
 };
 
 /** A hostile the bot AI is considering, flattened so spiders, foxes, and beetles look alike. */
@@ -517,6 +526,8 @@ export const LOBBY_ROOM = 'lobby';
 export class Game {
   private readonly players = new Map<string, ServerPlayer>();
   private readonly inventories = new Map<string, Map<string, number>>();
+  /** Seconds until each player can be pricked by a cactus again (see hurtOnCacti). */
+  private readonly cactusCooldown = new Map<string, number>();
   // Spectator socket id -> the id of the player they're watching (see
   // handleSlashCommand). A stale entry (target disconnected) is cleaned up
   // lazily the next time broadcast() looks it up, so removePlayer only needs
@@ -646,6 +657,7 @@ export class Game {
     const player = this.players.get(id);
     this.players.delete(id);
     this.inventories.delete(id);
+    this.cactusCooldown.delete(id);
     this.spectators.delete(id);
     this.cameraViewers.delete(id);
     this.cameraResourceCache.delete(id);
@@ -1016,6 +1028,11 @@ export class Game {
       player.temperature = Math.min(100, player.temperature + warmth);
       gains.push(`+${warmth} warmth`);
     }
+    const cooling = CONSUMABLE_COOLING_SECONDS[itemId];
+    if (cooling) {
+      player.cooling = Math.max(player.cooling, cooling);
+      gains.push(`cooled for ${cooling}s`);
+    }
     const health = CONSUMABLE_HEALTH_RESTORE[itemId];
     if (health && player.health > 0) {
       player.health = Math.min(player.maxHealth, player.health + health);
@@ -1047,15 +1064,21 @@ export class Game {
     const giveAmount = offer.give.amount * qty;
     const getAmount = offer.get.amount * qty;
 
-    if ((inv.get(offer.give.type) ?? 0) < giveAmount) return;
-    if (!inv.has(offer.get.type) && !this.hasHotbarRoom(player, inv, { [offer.give.type]: giveAmount })) {
+    const invRecord = Object.fromEntries(inv);
+    if (tradeGiveCount(offer.give.type, invRecord) < giveAmount) return;
+    // What actually leaves the inventory — one item, or for a fish offer a
+    // mix of species, commonest first (see tradeSpend).
+    const spend = tradeSpend(offer.give.type, giveAmount, invRecord);
+    if (!inv.has(offer.get.type) && !this.hasHotbarRoom(player, inv, spend)) {
       this.sendInventory(player, 'Hotbar full — craft a backpack for more room');
       return;
     }
 
-    const left = (inv.get(offer.give.type) ?? 0) - giveAmount;
-    if (left > 0) inv.set(offer.give.type, left);
-    else inv.delete(offer.give.type);
+    for (const [item, amount] of Object.entries(spend)) {
+      const left = (inv.get(item) ?? 0) - amount;
+      if (left > 0) inv.set(item, left);
+      else inv.delete(item);
+    }
 
     inv.set(offer.get.type, (inv.get(offer.get.type) ?? 0) + getAmount);
     this.sendInventory(player, `Traded ${giveAmount} ${offer.give.type} for ${getAmount} ${offer.get.type}`);
@@ -1661,6 +1684,7 @@ export class Game {
       const structPushed = this.pushOutOfStructures(pushed.x, pushed.y, PLAYER_RADIUS);
       player.x = structPushed.x;
       player.y = structPushed.y;
+      this.hurtOnCacti(player, dt);
       this.processHarvest(player);
       this.tickCrafting(player, dt);
       this.tickFishing(player, dt);
@@ -1694,14 +1718,15 @@ export class Game {
     // The desert's own tax — a mild, constant slowdown rather than a
     // hazard-tile one, checked last since water/berries already answered the
     // question for anyone standing in the (rare) desert water or scatter.
-    if (isInDesert(player.x, player.y)) return DESERT_SPEED_MULTIPLIER;
+    // An ice pack (see CONSUMABLE_COOLING_SECONDS) shrugs it off entirely.
+    if (isInDesert(player.x, player.y) && player.cooling <= 0) return DESERT_SPEED_MULTIPLIER;
 
     return 1;
   }
 
   /** Thirst drains faster in the desert's heat — see DESERT_THIRST_MULTIPLIER. */
   private getThirstMultiplier(player: ServerPlayer): number {
-    return isInDesert(player.x, player.y) ? DESERT_THIRST_MULTIPLIER : 1;
+    return isInDesert(player.x, player.y) && player.cooling <= 0 ? DESERT_THIRST_MULTIPLIER : 1;
   }
 
   /**
@@ -1726,6 +1751,32 @@ export class Game {
       y = clamp(y + (dy / dist) * push, radius, MAP_SIZE - radius);
     }
     return { x, y };
+  }
+
+  /**
+   * Cacti block like rocks (see pushOutOfResources), but their spines also
+   * prick anyone pressed up against one — a steady CACTUS_CONTACT_DAMAGE
+   * every CACTUS_CONTACT_COOLDOWN seconds for as long as they stay touching.
+   * Armor blunts it like any other hit.
+   */
+  private hurtOnCacti(player: ServerPlayer, dt: number): void {
+    const left = (this.cactusCooldown.get(player.id) ?? 0) - dt;
+    if (left > 0) {
+      this.cactusCooldown.set(player.id, left);
+      return;
+    }
+    if (player.health <= 0) return;
+    const reach = PLAYER_RADIUS + (COLLISION_RADIUS.cactus ?? 0) + CACTUS_CONTACT_SLOP;
+    for (const r of this.world.getNearby(player.x, player.y, reach)) {
+      if (r.type !== 'cactus') continue;
+      if (Math.hypot(player.x - r.x, player.y - r.y) > reach) continue;
+      const inv = this.inventories.get(player.id);
+      const reduction = inv ? this.armorReduction(player, inv) : 0;
+      player.hurt(CACTUS_CONTACT_DAMAGE * (1 - reduction), 'a cactus');
+      this.cactusCooldown.set(player.id, CACTUS_CONTACT_COOLDOWN);
+      return;
+    }
+    this.cactusCooldown.delete(player.id);
   }
 
   /**
