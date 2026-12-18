@@ -74,6 +74,12 @@ import {
   MUSHROOM_STEW_ID,
   BANDAGE_ID,
   BEDROLL_ID,
+  MarketStand,
+  MARKET_STANDS_BY_ID,
+  MARKET_X,
+  MARKET_Y,
+  MARKET_RADIUS,
+  nearestStand,
 } from '@io-game/shared';
 import {
   drawCampfireSprite,
@@ -144,6 +150,7 @@ import {
 import {
   WOOD,
   woodTile,
+  woodPanel,
   pixelRoundRect,
   drawCarvedBook,
   drawCarvedPaw,
@@ -487,6 +494,10 @@ export class HUD {
   // chest the player is close enough to use with C, if any (see render).
   private chest: ChestPayload | null = null;
   private nearChest: StructureState | null = null;
+  // The marketplace stand whose merchant is in reach (see shared/market.ts),
+  // and the one whose sell panel is open, if any.
+  private nearStand: MarketStand | null = null;
+  private openStandId: string | null = null;
   // Out in the rain right now (and not by a fire) — the temperature bar
   // shows the cap it imposes (see RAIN_MAX_TEMPERATURE).
   private rainCapped = false;
@@ -840,6 +851,9 @@ export class HUD {
     if (state.spectating) this.drawSpectateBanner(me, W);
 
     this.nearChest = this.findNearChest(state, me);
+    this.nearStand = me && !state.spectating ? nearestStand(me.x, me.y) : null;
+    // Walking away from the merchant closes their panel.
+    if (this.openStandId && this.nearStand?.id !== this.openStandId) this.openStandId = null;
     const raining = state.rainOverride ?? naturalRainAt(state.tick / TICK_RATE) > RAINING_THRESHOLD;
     this.rainCapped = !!me && raining && !isInDesert(me.x, me.y) && !isInTundra(me.x, me.y) && !this.nearFire;
 
@@ -848,6 +862,7 @@ export class HUD {
     this.drawHotbar(state.spectating ? me?.held ?? null : undefined, me?.armor ?? null, me?.torch ?? null, me?.backpack ?? null, me?.coat ?? null);
     this.drawPickups();
     this.drawChestPanel(W, H);
+    this.drawMarketPanel(W, H);
     this.drawInteractPrompt(W, H);
     this.drawCrafting(H);
     this.drawBookTile(W);
@@ -1325,6 +1340,10 @@ export class HUD {
   /** "Press C to …" over the hotbar while a chest is in reach. */
   private drawInteractPrompt(W: number, H: number): void {
     const c = this.nearChest;
+    if (!c && this.nearStand && !this.openStandId && !this.chest) {
+      this.drawPromptPill(W, H, `Press C to sell to the ${this.nearStand.name}`, '#ffd77a');
+      return;
+    }
     if (!c || this.chest) return;
     const text = c.type === 'treasure_chest'
       ? c.opened ? 'Treasure chest — looted, refilling…' : 'Press C to loot the treasure chest'
@@ -1341,6 +1360,174 @@ export class HUD {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = c.type === 'treasure_chest' && !c.opened ? '#f1c40f' : '#ffffff';
     ctx.fillText(text, W / 2, y + 13);
+  }
+
+  private drawPromptPill(W: number, H: number, text: string, color: string): void {
+    const { ctx } = this;
+    ctx.font = 'bold 13px "Courier New"';
+    const w = ctx.measureText(text).width + 24;
+    const x = (W - w) / 2;
+    const y = H - 78 - 16 - 22 - 16 - 30;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    this.pill(x, y, w, 26, 8);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(text, W / 2, y + 13);
+  }
+
+  // ── Marketplace ────────────────────────────────────────────────────────────
+
+  /** The stand C would open right now, or null — see main.ts's interact key. */
+  getNearStand(): MarketStand | null {
+    return this.nearStand;
+  }
+
+  getOpenStandId(): string | null {
+    return this.openStandId;
+  }
+
+  openStand(id: string): void {
+    this.openStandId = id;
+  }
+
+  closeStand(): void {
+    this.openStandId = null;
+  }
+
+  /** The open stand's goods: what you own first (most valuable first), then the rest. */
+  private standRows(stand: MarketStand): { item: string; price: number; owned: number }[] {
+    return Object.entries(stand.buys)
+      .map(([item, price]) => ({ item, price, owned: this.inventory[item] ?? 0 }))
+      .sort((a, b) => (b.owned > 0 ? 1 : 0) - (a.owned > 0 ? 1 : 0) || b.price - a.price);
+  }
+
+  private marketLayout(W: number, H: number): {
+    panel: Rect;
+    close: Rect;
+    sellAll: Rect;
+    rows: (Rect & { item: string; price: number; owned: number; one: Rect; all: Rect })[];
+  } | null {
+    const stand = this.openStandId ? MARKET_STANDS_BY_ID[this.openStandId] : null;
+    if (!stand) return null;
+    const data = this.standRows(stand);
+    const rowH = 30;
+    const w = 420;
+    const head = 52;
+    const foot = 44;
+    const h = head + data.length * rowH + foot;
+    // Off to the right, below the leaderboard, so it never covers your own character.
+    const panel = { x: Math.round(W - w - 16), y: Math.max(10, Math.min(130, Math.round(H - 78 - 16 - 22 - 16 - 40 - h))), w, h };
+    const close = { x: panel.x + w - 30, y: panel.y + 8, w: 22, h: 22 };
+    const rows = data.map((d, i) => {
+      const y = panel.y + head + i * rowH;
+      return {
+        ...d,
+        x: panel.x + 10,
+        y,
+        w: w - 20,
+        h: rowH - 4,
+        one: { x: panel.x + w - 150, y: y + 2, w: 62, h: rowH - 8 },
+        all: { x: panel.x + w - 82, y: y + 2, w: 70, h: rowH - 8 },
+      };
+    });
+    const sellAll = { x: panel.x + 10, y: panel.y + h - foot + 8, w: w - 20, h: foot - 16 };
+    return { panel, close, sellAll, rows };
+  }
+
+  private drawMarketPanel(W: number, H: number): void {
+    const layout = this.marketLayout(W, H);
+    const stand = this.openStandId ? MARKET_STANDS_BY_ID[this.openStandId] : null;
+    if (!layout || !stand) return;
+    const { ctx } = this;
+    const { panel, close, sellAll, rows } = layout;
+
+    woodPanel(ctx, panel.x, panel.y, panel.w, panel.h, { seed: 77 });
+    // Awning strip across the top, in the stand's own colours.
+    for (let i = 0; i * 14 < panel.w - 8; i++) {
+      ctx.fillStyle = stand.awning[i % 2];
+      ctx.fillRect(panel.x + 4 + i * 14, panel.y + 4, Math.min(14, panel.w - 8 - i * 14), 6);
+    }
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 15px "Courier New"';
+    ctx.fillStyle = '#ffe7b0';
+    ctx.fillText(stand.name, panel.x + 14, panel.y + 24);
+    ctx.font = '11px "Courier New"';
+    ctx.fillStyle = 'rgba(255,240,210,0.7)';
+    ctx.fillText(`Pays score for ${stand.blurb.toLowerCase()}`, panel.x + 14, panel.y + 41);
+
+    const closeHover = rectHas(close, this.pointerX, this.pointerY);
+    ctx.fillStyle = closeHover ? 'rgba(255,120,100,0.9)' : 'rgba(0,0,0,0.35)';
+    this.pill(close.x, close.y, close.w, close.h, 5);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px "Courier New"';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('×', close.x + close.w / 2, close.y + close.h / 2 + 1);
+
+    let total = 0;
+    for (const r of rows) {
+      const have = r.owned > 0;
+      total += r.owned * r.price;
+      ctx.fillStyle = have ? 'rgba(0,0,0,0.32)' : 'rgba(0,0,0,0.16)';
+      this.pill(r.x, r.y, r.w, r.h, 5);
+      ctx.fill();
+      ctx.globalAlpha = have ? 1 : 0.45;
+      this.drawItemIcon(r.item, r.x + 15, r.y + r.h / 2, 22);
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 12px "Courier New"';
+      ctx.fillStyle = '#f3e3c3';
+      ctx.fillText(itemDisplayName(r.item), r.x + 32, r.y + r.h / 2 - 5);
+      ctx.font = '10px "Courier New"';
+      ctx.fillStyle = have ? '#9fe08a' : 'rgba(255,255,255,0.6)';
+      ctx.fillText(`${have ? `You have ${r.owned} · ` : ''}+${r.price} score each`, r.x + 32, r.y + r.h / 2 + 7);
+      ctx.globalAlpha = 1;
+      this.drawSellButton(r.one, 'Sell 1', have);
+      this.drawSellButton(r.all, have ? `All +${r.owned * r.price}` : 'Sell all', have);
+    }
+
+    this.drawSellButton(sellAll, total > 0 ? `Sell everything here  (+${total} score)` : 'Nothing to sell here yet', total > 0, true);
+  }
+
+  private drawSellButton(r: Rect, label: string, enabled: boolean, big = false): void {
+    const { ctx } = this;
+    const hover = enabled && rectHas(r, this.pointerX, this.pointerY);
+    ctx.fillStyle = !enabled ? 'rgba(0,0,0,0.25)' : hover ? '#f5c542' : big ? '#d9a531' : '#b8862b';
+    this.pill(r.x, r.y, r.w, r.h, 5);
+    ctx.fill();
+    if (enabled) {
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.fillRect(r.x + 3, r.y + 2, r.w - 6, 2);
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${big ? 13 : 10}px "Courier New"`;
+    ctx.fillStyle = enabled ? '#2b1a0a' : 'rgba(255,255,255,0.35)';
+    ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 1);
+  }
+
+  /**
+   * What a click at (x, y) on the open sell panel does: sell some items (a
+   * list, for "sell everything"), close the panel, or nothing — null when
+   * the click isn't on the panel at all.
+   */
+  hitTestMarket(x: number, y: number): { sell: { itemId: string; count: number }[] } | 'close' | 'panel' | null {
+    const layout = this.marketLayout(this.canvas.width, this.canvas.height);
+    if (!layout || !rectHas(layout.panel, x, y)) return null;
+    if (rectHas(layout.close, x, y)) return 'close';
+    for (const r of layout.rows) {
+      if (r.owned <= 0) continue;
+      if (rectHas(r.one, x, y)) return { sell: [{ itemId: r.item, count: 1 }] };
+      if (rectHas(r.all, x, y)) return { sell: [{ itemId: r.item, count: r.owned }] };
+    }
+    if (rectHas(layout.sellAll, x, y)) {
+      const sell = layout.rows.filter((r) => r.owned > 0).map((r) => ({ itemId: r.item, count: r.owned }));
+      if (sell.length > 0) return { sell };
+    }
+    return 'panel';
   }
 
   // ── Tooltips ───────────────────────────────────────────────────────────────
@@ -1365,6 +1552,14 @@ export class HUD {
     if (!itemId && this.chest) {
       itemId = this.hitTestChestItem(x, y);
       if (itemId) count = this.chest.items[itemId] ?? 0;
+    }
+    if (!itemId && this.openStandId) {
+      const layout = this.marketLayout(W, H);
+      const row = layout?.rows.find((r) => rectHas({ x: r.x, y: r.y, w: r.one.x - r.x - 6, h: r.h }, x, y));
+      if (row) {
+        itemId = row.item;
+        count = row.owned;
+      }
     }
     if (!itemId) {
       const targets: (Rect & { recipe: Recipe | null; itemId?: string })[] = this.bookOpen
@@ -3134,6 +3329,24 @@ export class HUD {
     ctx.fillStyle = 'rgba(16,40,16,0.45)';
     for (const r of state.resources) {
       ctx.fillRect(Math.round(toMapX(r.x)), Math.round(toMapY(r.y)), 1, 1);
+    }
+
+    // The central marketplace — always marked, so it's easy to find.
+    {
+      const cx = toMapX(MARKET_X);
+      const cy = toMapY(MARKET_Y);
+      const r = Math.max(3, (MARKET_RADIUS / MAP_SIZE) * size);
+      ctx.fillStyle = 'rgba(196,170,120,0.85)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e74c3c';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#e74c3c';
+      ctx.fillRect(Math.round(cx) - 2, Math.round(cy) - 2, 4, 2);
+      ctx.fillStyle = '#f1c40f';
+      ctx.fillRect(Math.round(cx) - 2, Math.round(cy), 4, 2);
     }
 
     // Structures you can see, in ember orange — an island treasure chest

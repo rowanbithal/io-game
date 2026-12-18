@@ -1,4 +1,4 @@
-import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius } from '@io-game/shared';
+import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius, isInMarket, MARKET_X, MARKET_Y, MARKET_RADIUS, MARKET_CLEARING_MARGIN, MARKET_SOLIDS } from '@io-game/shared';
 import { ServerResource } from './entities/Resource';
 
 // ── Lakes ─────────────────────────────────────────────────────────────────────
@@ -413,6 +413,9 @@ export class World {
     this.generateIslands();
     this.generateClusters(margin);
     this.buildNavGrid();
+    // The central marketplace's fountain, stands and shops are solid — stamp
+    // them into the nav grid so foxes' A* and bots' steering route around them.
+    MARKET_SOLIDS.forEach((m, i) => this.addNavObstacle(`market${i}`, m.x, m.y, m.r));
 
     const area = MAP_SIZE * MAP_SIZE;
     // Dark-forest-confined scatter types are seeded over just the biome's own
@@ -438,6 +441,8 @@ export class World {
         placed++;
       }
     }
+
+    this.clearMarketArea(margin);
 
     console.log(`[World] Generated ${this.resources.size} resources, ${this.lakes.length} lakes, ${this.islands.length} islands`);
   }
@@ -518,6 +523,9 @@ export class World {
             return Math.hypot(x - lake.x, y - lake.y) < minDist;
           });
           if (tooClose) continue;
+          // Nor over the central marketplace's plaza (see shared/market.ts).
+          const marketGap = MARKET_RADIUS + MARKET_CLEARING_MARGIN + (radius + shoreWidth) * LOBE_MAX_BULGE;
+          if (Math.hypot(x - MARKET_X, y - MARKET_Y) < marketGap) continue;
 
           this.pushLake({
             id: `lake${this.lakes.length}`,
@@ -1199,6 +1207,22 @@ export class World {
     runClusterConfig(ICE_CLUSTER, () => 0, forestBandRowsAt);
     runClusterConfig(TUNDRA_TREE_CONFIG, () => 0, forestBandRowsAt);
     runClusterConfig(TUNDRA_ROCK_CONFIG, () => 0, forestBandRowsAt);
+  }
+
+  /**
+   * Removes every resource generated on (or crowding the edge of) the
+   * central marketplace's plaza — it's paved, so nothing grows there. Runs
+   * after the nav grid is built, so each removed solid resource's footprint
+   * is cleared back out of it too.
+   */
+  private clearMarketArea(margin: number): void {
+    for (const r of [...this.resources.values()]) {
+      if (!isInMarket(r.x, r.y, MARKET_CLEARING_MARGIN + margin / 2)) continue;
+      this.setResourceNavBlocking(r.id, false);
+      this.navFootprint.delete(r.id);
+      this.resources.delete(r.id);
+      this.grid.get(cellKey(Math.floor(r.x / CELL), Math.floor(r.y / CELL)))?.delete(r.id);
+    }
   }
 
   private spawnAt(type: ResourceType, x: number, y: number): void {

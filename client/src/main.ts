@@ -298,7 +298,18 @@ class ClientGame {
           this.closeChest();
           return;
         }
+        if (this.hud.getOpenStandId()) {
+          this.hud.closeStand();
+          return;
+        }
         const chest = this.hud.getNearChest();
+        // No chest in reach — C talks to a marketplace merchant instead, if one is.
+        const stand = chest ? null : this.hud.getNearStand();
+        if (stand && !this.state.interpolated()?.spectating) {
+          this.hud.openStand(stand.id);
+          sound.play('click');
+          return;
+        }
         if (!chest || this.state.interpolated()?.spectating) return;
         if (chest.type === 'treasure_chest') this.expectTreasureUntil = performance.now() + 1500;
         this.network.openChest(chest.id);
@@ -321,6 +332,10 @@ class ClientGame {
       if (e.code === 'Escape') {
         if (this.hud.getOpenChestId()) {
           this.closeChest();
+          return;
+        }
+        if (this.hud.getOpenStandId()) {
+          this.hud.closeStand();
           return;
         }
         if (this.isMapOpen(this.state.interpolated())) {
@@ -369,6 +384,23 @@ class ClientGame {
       // checked first since it's a full-screen modal with nothing clickable
       // behind it, same reasoning as the recipe book/trading post below.
       if (this.hud.handleBestiaryClick(x, y)) return true;
+
+      // A marketplace merchant's sell panel, while open.
+      const standId = this.hud.getOpenStandId();
+      if (standId) {
+        const hit = this.hud.hitTestMarket(x, y);
+        if (hit === 'close') {
+          this.hud.closeStand();
+          sound.play('click');
+          return true;
+        }
+        if (hit && hit !== 'panel') {
+          for (const { itemId, count } of hit.sell) this.network.marketSell(standId, itemId, count);
+          sound.play('pickup');
+          return true;
+        }
+        if (hit === 'panel') return true;
+      }
 
       // While a storage chest is open: click its items to take them, click
       // hotbar items to store them (shift-click moves just one).

@@ -7,3 +7,4 @@ export * from './biome';
 export * from './weather';
 export * from './appearance';
 export * from './trade';
+export * from './market';
