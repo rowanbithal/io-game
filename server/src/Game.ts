@@ -347,6 +347,9 @@ const BACKPACK_IDS = new Set([BACKPACK_ID]);
 // of 1000+ resources down to a tenth of sending them every tick.
 const CAMERA_RESOURCE_REFRESH_TICKS = Math.round(TICK_RATE / 2);
 
+// The least time between two mapResources replies to the same player.
+const MAP_RESOURCES_MIN_INTERVAL_MS = 5000;
+
 // How far a resource's own footprint reaches for harvest purposes — a
 // player can hit any part of it, not just its exact center point.
 const INTERACT_RADIUS: Record<ResourceType, number> = {
@@ -494,6 +497,8 @@ export class Game {
   // that socket's own 'state' message enough to visibly delay everything
   // else riding along in it, player/mob positions included.
   private readonly cameraResourceCache = new Map<string, ResourceState[]>();
+  // When each player was last sent the full resource list by mapResources.
+  private readonly mapResourcesSentAt = new Map<string, number>();
   private readonly structures: ServerStructure[] = [];
   private readonly farmPlots = new Map<string, ServerFarmPlot>();
   private readonly spiders = new Map<string, ServerSpider>();
@@ -604,6 +609,7 @@ export class Game {
     this.spectators.delete(id);
     this.cameraViewers.delete(id);
     this.cameraResourceCache.delete(id);
+    this.mapResourcesSentAt.delete(id);
     // Leaving clears what they built, same as dying. Nothing survives a
     // disconnect to be reclaimed — ids are per-socket, so a returning player
     // is a new player and could never own these again. Without this a
@@ -1271,6 +1277,21 @@ export class Game {
   }
 
   /** Closes a chest panel (the client's Esc / walking away). */
+  /**
+   * Every resource on the map, for a player's client to get the full-map
+   * view (M) ready ahead of time — see main.ts's prefetchMap. The live
+   * cameraResources stream only starts once the view is open, so without
+   * this the first open waited on a round trip and then had to draw the
+   * whole map at once. Rate-limited per player, since it's the full list.
+   */
+  mapResources(id: string): ResourceState[] | null {
+    if (!this.players.has(id)) return null;
+    const now = Date.now();
+    if (now - (this.mapResourcesSentAt.get(id) ?? 0) < MAP_RESOURCES_MIN_INTERVAL_MS) return null;
+    this.mapResourcesSentAt.set(id, now);
+    return this.world.getNearby(MAP_SIZE / 2, MAP_SIZE / 2, Infinity).map(r => r.toState());
+  }
+
   handleChestClose(id: string): void {
     this.openChests.delete(id);
   }

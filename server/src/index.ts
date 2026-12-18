@@ -104,6 +104,14 @@ io.on('connection', (socket) => {
     game.handleChestClose(socket.id);
   });
 
+  // The full resource list, so the client can get the map view ready
+  // before M is first pressed (see Game.mapResources).
+  socket.on('mapResources', (ack: unknown) => {
+    if (typeof ack !== 'function') return;
+    const resources = game.mapResources(socket.id);
+    if (resources) ack(resources);
+  });
+
   socket.on('chat', (req: ChatRequest) => {
     game.handleChat(socket.id, req);
   });
