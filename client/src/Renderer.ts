@@ -1,4 +1,4 @@
-import { GameState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { GameState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -293,6 +293,52 @@ const P = {
   berrySeed: '#8f3348',
   berrySeedDark: '#5c1f2d',
 
+  // ── Frozen tundra ──────────────────────────────────────────────────────────
+  // Snow ground (see drawTundraGround) — faintly blue-white so a sunlit drift
+  // still reads apart from pure white highlights and UI text.
+  snowLight: '#f6fafc',
+  snow: '#e1eaf0',
+  snowDark: '#bfcfdb',
+  // Ice formations (the tundra's deposit) and frozen lake ice.
+  iceLight: '#eefaff',
+  ice: '#a8d8ee',
+  iceDark: '#6aa6c9',
+  frozenLakeLight: '#dff1fa',
+  frozenLake: '#b6dbee',
+  frozenLakeDark: '#8cbfdc',
+  // Snow-dusted pine canopy — dark evergreen under a frosting of snow on top.
+  tundraCanopyLight: '#b4cdc4',
+  tundraCanopy: '#3d6a5b',
+  tundraCanopyDark: '#274639',
+  // Tundra clutter — frozen shrubs.
+  frostShrubLight: '#9fb4b8',
+  frostShrub: '#6f8790',
+  frostShrubDark: '#4c5f67',
+  // The arctic fox's white winter coat, with a pale grey underside/tail tip.
+  arcticFurLight: '#ffffff',
+  arcticFur: '#e9eff3',
+  arcticFurDark: '#bccad4',
+  arcticCreamLight: '#cdd8e0',
+  arcticCream: '#aab9c4',
+  arcticCreamDark: '#8796a2',
+  // Fur (the arctic fox drop) and the coat sewn from it — creamy off-white.
+  furLight: '#fbf6ec',
+  fur: '#e2d8c6',
+  furDark: '#9c8a6c',
+  // Bedroll — a woolly red blanket over a straw-stuffed mat.
+  bedrollLight: '#d9645a',
+  bedroll: '#b23f37',
+  bedrollDark: '#7f2924',
+  // Consumables: a leather water flask, a wooden stew bowl, a cloth bandage.
+  flaskWater: '#5fb4e0',
+  stewLight: '#c98a52',
+  stew: '#a2622e',
+  stewDark: '#6e3f1a',
+  bandageLight: '#fbfbf7',
+  bandage: '#e8e4da',
+  bandageDark: '#c5bfb1',
+  bandageCross: '#d8433b',
+
   // Fireflies (dark forest ambiance)
   fireflyGlow: '#e8ff7a',
 
@@ -564,6 +610,7 @@ const TREE_PIXELS = TREE_SPAN / BLOCK;
 const ROCK_PIXELS = ROCK_SPAN / BLOCK;
 const GOLD_PIXELS = GOLD_SPAN / BLOCK;
 const DIAMOND_PIXELS = DIAMOND_SPAN / BLOCK;
+const ICE_PIXELS = ICE_SPAN / BLOCK;
 // Wheat uses its own, finer pixel size — individual strands need to read as
 // distinct marks, which the main BLOCK is too coarse to show at wheat's
 // small clump footprint.
@@ -677,6 +724,18 @@ function desertEdgeWobble(gx: number, gy: number): number {
   const wave = Math.sin((gx * BLOCK) / 50 + (gy * BLOCK) / 65) * 0.5;
   return (fine * 0.3 + wave * 0.7) * DESERT_FINE_WOBBLE_RANGE;
 }
+
+/** The tundra's own border wobble — desertEdgeWobble's twin, own salt/wavelengths. */
+const TUNDRA_FINE_WOBBLE_RANGE = 100;
+
+function tundraEdgeWobble(gx: number, gy: number): number {
+  const fine = blockRandom(gx, gy, 251) - 0.5;
+  const wave = Math.sin((gx * BLOCK) / 53 + (gy * BLOCK) / 61) * 0.5;
+  return (fine * 0.3 + wave * 0.7) * TUNDRA_FINE_WOBBLE_RANGE;
+}
+
+/** Densest the tundra's snow fringe gets, right at the solid snow edge — see drawTundraGround. */
+const TUNDRA_BLEND_MAX = 0.6;
 
 /** Densest the desert's blend fringe gets, right at the solid sand edge — see drawDesertGround. */
 const DESERT_BLEND_MAX = 0.55;
@@ -979,6 +1038,24 @@ function goldPatchCells(seed: number): Cell[] {
 /** Same boulder shape again, at diamond's own (bigger) pixel size — see DIAMOND_PALETTE for the recolor. */
 function diamondPatchCells(seed: number): Cell[] {
   return boulderCells(seed, DIAMOND_PIXELS);
+}
+
+/**
+ * An ice formation: the same boulder silhouette, frosted with a few sharp
+ * diagonal glints across its face so it reads as glassy rather than stone —
+ * the glints are just some of the boulder's own cells promoted to 'light'
+ * along two parallel diagonals.
+ */
+function icePatchCells(seed: number): Cell[] {
+  const cells = boulderCells(seed, ICE_PIXELS).map((c) => ({ ...c }));
+  const rng = mulberry32(seed + 77);
+  // One short glint, on the lit (upper-left) half of the face only.
+  const k1 = Math.floor(rng() * 5) - 4;
+  for (const c of cells) {
+    const d = Math.round(c.gx + c.gy);
+    if (d === k1 && c.shade === 'base' && c.gx - c.gy < 4 && c.gy - c.gx < 4) c.shade = 'light';
+  }
+  return cells;
 }
 
 /**
@@ -1333,6 +1410,7 @@ const crownCache = new Map<number, Cell[]>();
 const rockCache = new Map<number, Cell[]>();
 const goldCache = new Map<number, Cell[]>();
 const diamondCache = new Map<number, Cell[]>();
+const iceCache = new Map<number, Cell[]>();
 const wheatCache = new Map<number, Cell[]>();
 const rockPebbleCache = new Map<number, Pebble[]>();
 const treeLeafLitterCache = new Map<number, LeafLitterCluster[]>();
@@ -1361,6 +1439,12 @@ function getDiamondPatch(seed: number): Cell[] {
   return cells;
 }
 
+function getIcePatch(seed: number): Cell[] {
+  let cells = iceCache.get(seed);
+  if (!cells) { cells = icePatchCells(seed); iceCache.set(seed, cells); }
+  return cells;
+}
+
 function getRockPebbles(seed: number): Pebble[] {
   let pebbles = rockPebbleCache.get(seed);
   if (!pebbles) { pebbles = rockPebbles(seed, ROCK_PIXELS); rockPebbleCache.set(seed, pebbles); }
@@ -1386,6 +1470,11 @@ const ROCK_PALETTE: Palette3 = { light: P.rockHighlight, base: P.rock, dark: P.r
 /** Dark forest rocks render this much larger than plains ones (see isForestRock) — same color, just bigger. */
 const GOLD_PALETTE: Palette3 = { light: P.goldHighlight, base: P.gold, dark: P.goldShadow };
 const DIAMOND_PALETTE: Palette3 = { light: P.diamondLight, base: P.diamond, dark: P.diamondDark };
+const ICE_PALETTE: Palette3 = { light: P.iceLight, base: P.ice, dark: P.iceDark };
+/** A tree standing in the frozen tundra — same crown, snow-frosted evergreen (see drawGridResource). */
+const TUNDRA_TREE_PALETTE: Palette3 = { light: P.tundraCanopyLight, base: P.tundraCanopy, dark: P.tundraCanopyDark };
+const SNOW_PALETTE: Palette3 = { light: P.snowLight, base: P.snow, dark: P.snowDark };
+const FROZEN_LAKE_PALETTE: Palette3 = { light: P.frozenLakeLight, base: P.frozenLake, dark: P.frozenLakeDark };
 /**
  * Damage cracks over a boulder (see boulderCrackCells): 'dark' is the crack
  * itself and 'base' is the hairline tip — both kept only a little darker
@@ -1395,10 +1484,12 @@ const DIAMOND_PALETTE: Palette3 = { light: P.diamondLight, base: P.diamond, dark
 const ROCK_CRACK_PALETTE: Palette3 = { light: P.rockHighlight, base: '#6a6a6a', dark: '#4e4e4e' };
 const GOLD_CRACK_PALETTE: Palette3 = { light: P.goldHighlight, base: '#a07c1a', dark: '#77580c' };
 const DIAMOND_CRACK_PALETTE: Palette3 = { light: P.diamondLight, base: '#5fb4cc', dark: '#3d8aa2' };
+const ICE_CRACK_PALETTE: Palette3 = { light: P.iceLight, base: '#ffffff', dark: '#e4f4fb' }; // ice cracks white, not dark
 const CRACK_PALETTES: Partial<Record<GridResourceType, Palette3>> = {
   rock: ROCK_CRACK_PALETTE,
   gold: GOLD_CRACK_PALETTE,
   diamond: DIAMOND_CRACK_PALETTE,
+  ice: ICE_CRACK_PALETTE,
 };
 const PEBBLE_PALETTE: Palette3 = { light: P.pebbleLight, base: P.pebble, dark: P.pebbleDark };
 const LEAF_PALETTE: Palette3 = { light: P.leafLight, base: P.leaf, dark: P.leafDark };
@@ -1594,6 +1685,57 @@ function getBeachClutterPiece(gx: number, gy: number): ClutterPiece | null {
   return piece;
 }
 
+// ── Tundra ground clutter ───────────────────────────────────────────────────
+// Frozen shrubs, rounded snow mounds and small ice shards, rolled per
+// TUNDRA_CLUTTER_CELL the same deterministic way the desert's cacti are.
+const TUNDRA_CLUTTER_CELL = 110;
+const TUNDRA_CLUTTER_SALT = 641;
+const TUNDRA_CLUTTER_DENSITY = 0.4;
+/** Repeating world tile the falling snow is laid out on (see drawSnowfall), and flakes per tile. */
+const SNOW_TILE = 420;
+const SNOWFLAKES_PER_TILE = 90;
+
+interface TundraClutterPiece { cells: Cell[]; palette: Palette3 }
+const tundraClutterCache = new Map<number, TundraClutterPiece | null>();
+
+function getTundraClutterPiece(gx: number, gy: number): TundraClutterPiece | null {
+  const seed = hashCell(gx, gy, TUNDRA_CLUTTER_SALT);
+  if (tundraClutterCache.has(seed)) return tundraClutterCache.get(seed)!;
+  const rng = mulberry32(seed);
+  let piece: TundraClutterPiece | null = null;
+  if (rng() < TUNDRA_CLUTTER_DENSITY) {
+    const kind = rng();
+    if (kind < 0.45) {
+      // A frozen, leafless shrub: a few bare twigs radiating out.
+      const cells: Cell[] = [{ gx: 0, gy: 0, shade: 'dark' }];
+      const arms = 3 + Math.floor(rng() * 3);
+      for (let a = 0; a < arms; a++) {
+        const ang = (a / arms) * Math.PI * 2 + rng() * 0.6;
+        const len = 2 + Math.floor(rng() * 2);
+        for (let r = 1; r <= len; r++) {
+          cells.push({ gx: Math.round(Math.cos(ang) * r), gy: Math.round(Math.sin(ang) * r), shade: r === len ? 'light' : 'base' });
+        }
+      }
+      piece = { cells, palette: { light: P.frostShrubLight, base: P.frostShrub, dark: P.frostShrubDark } };
+    } else if (kind < 0.8) {
+      // A soft snow mound — lit on top, shadowed beneath.
+      piece = { cells: blockCircle(1.5 + rng() * 1.5, 1.3), palette: SNOW_PALETTE };
+    } else {
+      // A little cluster of ice shards poking through the snow.
+      const cells: Cell[] = [];
+      const n = 2 + Math.floor(rng() * 3);
+      for (let i = 0; i < n; i++) {
+        const ox = Math.round((rng() - 0.5) * 4);
+        const oy = Math.round((rng() - 0.5) * 3);
+        cells.push({ gx: ox, gy: oy - 1, shade: 'light' }, { gx: ox, gy: oy, shade: 'base' }, { gx: ox + 1, gy: oy, shade: 'dark' });
+      }
+      piece = { cells, palette: ICE_PALETTE };
+    }
+  }
+  tundraClutterCache.set(seed, piece);
+  return piece;
+}
+
 // ── Desert ground clutter ───────────────────────────────────────────────────
 // Cacti and dead trees/shrubs scattered over the sand — purely decorative,
 // same deal as a beach's shells: no server data, no collision, no harvest
@@ -1761,7 +1903,7 @@ function getDesertClutterPiece(gx: number, gy: number): DesertClutterPiece | nul
 }
 
 /** Which grid-placed resource types use the procedural block-shape pipeline (as opposed to baked images). */
-type GridResourceType = 'tree' | 'rock' | 'wheat' | 'gold' | 'diamond';
+type GridResourceType = 'tree' | 'rock' | 'wheat' | 'gold' | 'diamond' | 'ice';
 interface GridResourceDef {
   span: number;
   block: number; // pixel size for this type — wheat uses a finer one than trees/rocks
@@ -1779,6 +1921,7 @@ const GRID_RESOURCE_DEFS: Record<GridResourceType, GridResourceDef> = {
   wheat: { span: WHEAT_SPAN, block: WHEAT_BLOCK, seedSalt: RESOURCE_SEED_SALT.wheat, getCells: getWheatClump, palette: WHEAT_PALETTE },
   gold: { span: GOLD_SPAN, block: BLOCK, seedSalt: RESOURCE_SEED_SALT.gold, getCells: getGoldPatch, palette: GOLD_PALETTE },
   diamond: { span: DIAMOND_SPAN, block: BLOCK, seedSalt: RESOURCE_SEED_SALT.diamond, getCells: getDiamondPatch, palette: DIAMOND_PALETTE },
+  ice: { span: ICE_SPAN, block: BLOCK, seedSalt: RESOURCE_SEED_SALT.ice, getCells: getIcePatch, palette: ICE_PALETTE },
 };
 
 /**
@@ -2165,6 +2308,7 @@ const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wa
   rock: { width: 38, length: 18 },
   gold: { width: 52, length: 24 }, // scaled up with the bigger boulder (see GOLD_SPAN)
   diamond: { width: 52, length: 24 }, // same boulder size as gold
+  ice: { width: 44, length: 22 },
   berry: { width: 18, length: 10 },
   purple_berry: { width: 18, length: 10 },
   mushroom: { width: 14, length: 8 },
@@ -3220,6 +3364,176 @@ export function drawWheatSeedIcon(ctx: CanvasRenderingContext2D, block: number =
 }
 export const SEED_ICON_HALF_BLOCKS = 2.2;
 
+// ── Frozen tundra items ──────────────────────────────────────────────────────
+// Icons for the tundra's materials and the new consumables, in the same
+// cell-drawn style as the bread/meat/leather icons above.
+
+const FUR_PALETTE: Palette3 = { light: P.furLight, base: P.fur, dark: P.furDark };
+
+/** Ice: the diamond icon's chunky gem shape, in pale glacier blue. */
+export function drawIceIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, ICE_ICON_CELLS, ICE_PALETTE, block);
+}
+const ICE_ICON_CELLS: Cell[] = (() => {
+  const cells: Cell[] = [];
+  for (let gy = -2; gy <= 2; gy++) {
+    for (let gx = -2; gx <= 2; gx++) {
+      if (Math.abs(gx) + Math.abs(gy) > 3) continue;
+      const shade: Shade = gx + gy <= -2 ? 'light' : gx + gy >= 2 ? 'dark' : 'base';
+      cells.push({ gx, gy, shade });
+    }
+  }
+  return cells;
+})();
+export const ICE_ICON_HALF_BLOCKS = 2.8;
+
+/** Fur: a shaggy pelt — the leather icon's pegged-out hide, with tufts along its edge. */
+const FUR_ICON_CELLS: Cell[] = [
+  ...blockCircle(1.6, 1.25),
+  { gx: -2.2, gy: -1.4, shade: 'light' },
+  { gx: 2.2, gy: -1.4, shade: 'light' },
+  { gx: -2.4, gy: 0.4, shade: 'base' },
+  { gx: 2.4, gy: 0.4, shade: 'base' },
+  { gx: -1.6, gy: 1.9, shade: 'dark' },
+  { gx: 1.6, gy: 1.9, shade: 'dark' },
+];
+export function drawFurIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, FUR_ICON_CELLS, FUR_PALETTE, block);
+}
+export const FUR_ICON_HALF_BLOCKS = 2.9;
+
+/** Fur coat: the armor icon's vest silhouette, sewn in fur, with a leather belt. */
+export function drawFurCoatIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, COAT_ICON_CELLS, FUR_PALETTE, block);
+  ctx.fillStyle = P.leatherDark;
+  ctx.fillRect(-block * 2.5, block * 0.5, block * 5, block);
+}
+const COAT_ICON_CELLS: Cell[] = (() => {
+  const cells: Cell[] = [];
+  for (let gy = -3; gy <= 3; gy++) {
+    for (let gx = -2; gx <= 2; gx++) {
+      if (Math.hypot(gx / 1.2, gy / 1.35) > 1.1) continue;
+      if (gy <= -2 && gx === 0) continue; // neckline notch
+      const shade: Shade = gy <= -1 ? 'light' : gy >= 1 ? 'dark' : 'base';
+      cells.push({ gx, gy, shade });
+    }
+  }
+  // Long fur sleeves hanging past the sides.
+  cells.push({ gx: -3, gy: -2, shade: 'base' }, { gx: 3, gy: -2, shade: 'base' });
+  cells.push({ gx: -3, gy: -1, shade: 'dark' }, { gx: 3, gy: -1, shade: 'dark' });
+  return cells;
+})();
+export const FUR_COAT_ICON_HALF_BLOCKS = 3.6;
+
+/** A ring of fur around the shoulders — how a worn coat shows on a player (see drawPlayer). */
+const FUR_MANTLE_CELLS: Cell[] = blockCircle(HEAD_RADIUS_BLOCKS + 1.2).filter(
+  (c) => Math.hypot(c.gx, c.gy) > HEAD_RADIUS_BLOCKS - 0.6,
+);
+
+/** Flask of water: a round leather flask with a cork, a little water showing at the neck. */
+export function drawWaterFlaskIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, FLASK_ICON_CELLS, LEATHER_PALETTE, block);
+  ctx.fillStyle = P.flaskWater;
+  ctx.fillRect(-block * 1.5, -block * 0.5, block * 3, block * 2);
+  ctx.fillStyle = P.logLight;
+  ctx.fillRect(-block * 0.5, -block * 3.5, block, block);
+}
+const FLASK_ICON_CELLS: Cell[] = [
+  ...blockCircle(2.1).map((c) => ({ ...c, gy: c.gy + 0.5 })),
+  { gx: 0, gy: -2.5, shade: 'dark' },
+];
+export const FLASK_ICON_HALF_BLOCKS = 2.9;
+
+/** Mushroom stew: a wooden bowl seen from above, full of brown stew with a mushroom cap floating in it. */
+export function drawStewIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, STEW_BOWL_CELLS, LOG_PALETTE, block);
+  drawBlockShape(ctx, STEW_CELLS, STEW_PALETTE, block);
+  ctx.fillStyle = '#d8c3a5';
+  ctx.fillRect(-block * 1.5, -block * 1.0, block * 1.4, block);
+  ctx.fillStyle = '#c0392b';
+  ctx.fillRect(block * 0.4, block * 0.2, block * 1.2, block);
+}
+const STEW_BOWL_CELLS: Cell[] = blockCircle(2.6);
+const STEW_CELLS: Cell[] = blockCircle(1.8);
+const STEW_PALETTE: Palette3 = { light: P.stewLight, base: P.stew, dark: P.stewDark };
+export const STEW_ICON_HALF_BLOCKS = 3.0;
+
+/** Bandage: a rolled strip of cloth with a red cross. */
+export function drawBandageIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, BANDAGE_ICON_CELLS, BANDAGE_PALETTE, block);
+  ctx.fillStyle = P.bandageCross;
+  ctx.fillRect(-block * 0.5, -block * 1.5, block, block * 3);
+  ctx.fillRect(-block * 1.5, -block * 0.5, block * 3, block);
+}
+const BANDAGE_ICON_CELLS: Cell[] = (() => {
+  const cells: Cell[] = [];
+  for (let gy = -2; gy <= 2; gy++) {
+    for (let gx = -3; gx <= 3; gx++) {
+      if (Math.abs(gx) === 3 && Math.abs(gy) === 2) continue;
+      cells.push({ gx, gy, shade: gy === -2 ? 'light' : gy === 2 || Math.abs(gx) === 3 ? 'dark' : 'base' });
+    }
+  }
+  return cells;
+})();
+const BANDAGE_PALETTE: Palette3 = { light: P.bandageLight, base: P.bandage, dark: P.bandageDark };
+export const BANDAGE_ICON_HALF_BLOCKS = 3.6;
+
+/**
+ * Bedroll, seen from above: a straw mat with a red blanket over most of it
+ * and a fur pillow at the head end. Exported for the HUD icon too.
+ */
+export function drawBedrollSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  // Straw mat.
+  drawBlockShape(ctx, BEDROLL_MAT_CELLS, WHEAT_PALETTE, block);
+  // Blanket over the lower two-thirds.
+  drawBlockShape(ctx, BEDROLL_BLANKET_CELLS, BEDROLL_PALETTE, block);
+  // Fur pillow.
+  drawBlockShape(ctx, BEDROLL_PILLOW_CELLS, FUR_PALETTE, block);
+}
+const BEDROLL_PALETTE: Palette3 = { light: P.bedrollLight, base: P.bedroll, dark: P.bedrollDark };
+const BEDROLL_MAT_CELLS: Cell[] = (() => {
+  const cells: Cell[] = [];
+  for (let gy = -3; gy <= 3; gy++) for (let gx = -2; gx <= 2; gx++) cells.push({ gx, gy, shade: Math.abs(gx) === 2 ? 'dark' : 'base' });
+  return cells;
+})();
+const BEDROLL_BLANKET_CELLS: Cell[] = (() => {
+  const cells: Cell[] = [];
+  for (let gy = -1; gy <= 3; gy++) {
+    for (let gx = -2; gx <= 2; gx++) {
+      cells.push({ gx, gy, shade: gy === -1 ? 'light' : (gx + gy) % 3 === 0 ? 'dark' : 'base' });
+    }
+  }
+  return cells;
+})();
+const BEDROLL_PILLOW_CELLS: Cell[] = [
+  { gx: -1, gy: -2.5, shade: 'light' },
+  { gx: 0, gy: -2.5, shade: 'light' },
+  { gx: 1, gy: -2.5, shade: 'base' },
+];
+export const BEDROLL_SPRITE_HALF_BLOCKS = 3.6;
+
+/**
+ * A frozen lake's sheen: a handful of long diagonal streaks of pale cells
+ * across the ice — reads as light catching a smooth frozen surface rather
+ * than rippling water. Picked from the lake's own water cells, stable per
+ * seed, so nothing flickers.
+ */
+function drawIceSheen(ctx: CanvasRenderingContext2D, water: Cell[], seed: number, block: number): void {
+  const streaks = new Path2D();
+  const cracks = new Path2D();
+  const rng = mulberry32(seed + 5150);
+  const k = [Math.floor(rng() * 20) - 10, Math.floor(rng() * 20) - 2, Math.floor(rng() * 20) + 8];
+  for (const c of water) {
+    const d = c.gx - c.gy;
+    if (k.some((v) => d === v || d === v + 1)) streaks.rect(c.gx * block - block / 2, c.gy * block - block / 2, block, block);
+    else if (blockRandom(c.gx + seed, c.gy, 5151) < 0.012) cracks.rect(c.gx * block - block / 2, c.gy * block - block / 2, block, block);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fill(streaks);
+  ctx.fillStyle = P.frozenLakeDark;
+  ctx.fill(cracks);
+}
+
 // ── Backpack sprite ──────────────────────────────────────────────────────────
 // A supplied image rather than cell-drawn art like everything else above —
 // reused for both the hotbar/crafting icon and the on-back sprite in
@@ -3463,6 +3777,8 @@ const SPIDER_SCUTTLE_SPEED = 0.22; // radians of phase per world-unit moved — 
 
 const FOX_PALETTE: Palette3 = { light: P.foxFurLight, base: P.foxFur, dark: P.foxFurDark };
 const FOX_CREAM_PALETTE: Palette3 = { light: P.foxCreamLight, base: P.foxCream, dark: P.foxCreamDark };
+const ARCTIC_FOX_PALETTE: Palette3 = { light: P.arcticFurLight, base: P.arcticFur, dark: P.arcticFurDark };
+const ARCTIC_FOX_CREAM_PALETTE: Palette3 = { light: P.arcticCreamLight, base: P.arcticCream, dark: P.arcticCreamDark };
 
 // +x is forward (the direction it's facing), +y is its right side.
 const FOX_TAIL = blockCircle(1.9, 1.3).map((c) => ({ ...c, gx: c.gx - 5.0 }));
@@ -3536,8 +3852,11 @@ export const SPIDER_PORTRAIT_HALF_BLOCKS = 6.5;
  * rotation. Exported for the animal compendium, same reasoning as
  * drawSpiderPortrait above.
  */
-export function drawFoxPortrait(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+export function drawFoxPortrait(ctx: CanvasRenderingContext2D, block: number = BLOCK, arctic = false): void {
   const pawSize = block * 1.2;
+  // The tundra's arctic fox (see FoxState.arctic) — same fox, white coat.
+  const coat = arctic ? ARCTIC_FOX_PALETTE : FOX_PALETTE;
+  const cream = arctic ? ARCTIC_FOX_CREAM_PALETTE : FOX_CREAM_PALETTE;
 
   ctx.fillStyle = P.foxPaw;
   for (const paw of FOX_PAWS) {
@@ -3549,13 +3868,13 @@ export function drawFoxPortrait(ctx: CanvasRenderingContext2D, block: number = B
     );
   }
 
-  drawBlockShape(ctx, FOX_TAIL, FOX_PALETTE, block);
-  drawBlockShape(ctx, FOX_TAIL_TIP, FOX_CREAM_PALETTE, block);
-  drawBlockShape(ctx, FOX_BODY, FOX_PALETTE, block);
-  drawBlockShape(ctx, FOX_CHEST, FOX_CREAM_PALETTE, block);
-  drawBlockShape(ctx, FOX_EARS, FOX_PALETTE, block);
-  drawBlockShape(ctx, FOX_HEAD, FOX_PALETTE, block);
-  drawBlockShape(ctx, FOX_SNOUT, FOX_CREAM_PALETTE, block);
+  drawBlockShape(ctx, FOX_TAIL, coat, block);
+  drawBlockShape(ctx, FOX_TAIL_TIP, cream, block);
+  drawBlockShape(ctx, FOX_BODY, coat, block);
+  drawBlockShape(ctx, FOX_CHEST, cream, block);
+  drawBlockShape(ctx, FOX_EARS, coat, block);
+  drawBlockShape(ctx, FOX_HEAD, coat, block);
+  drawBlockShape(ctx, FOX_SNOUT, cream, block);
 
   ctx.fillStyle = P.foxPaw;
   ctx.fillRect(block * 5.4, -block * 0.4, block * 0.8, block * 0.8);
@@ -4290,7 +4609,7 @@ export class Renderer {
       attempts++;
       const ax = rng() * MAP_SIZE;
       const ay = rng() * maxY;
-      if (isInDesert(ax, ay)) continue; // the desert's own top corner belongs to the biome that replaced the forest there
+      if (isInCornerBiome(ax, ay)) continue; // the desert's and tundra's corners belong to the biomes that replaced the forest there
       if (rng() > forestFactor(ax, ay)) continue;
 
       this.fireflies.push({
@@ -4403,7 +4722,8 @@ export class Renderer {
       const containRadius = lake.radius * 0.7;
       const count = Math.max(2, Math.min(6, Math.floor(lake.radius / 35)));
       const fish: Fish[] = [];
-      for (let i = 0; i < count; i++) {
+      // No fish swimming visibly under the ice of a frozen lake.
+      for (let i = 0; i < (isInTundra(lake.x, lake.y) ? 0 : count); i++) {
         const a = rng() * Math.PI * 2;
         const r = rng() * containRadius * 0.8;
         fish.push({
@@ -4474,8 +4794,8 @@ export class Renderer {
         }
       }
 
-      // The odd ambient ripple too, independent of any fish.
-      if (Math.random() < dt * 0.15) {
+      // The odd ambient ripple too, independent of any fish — not on ice.
+      if (Math.random() < dt * 0.15 && !isInTundra(lake.x, lake.y)) {
         const a = Math.random() * Math.PI * 2;
         const r = Math.random() * lake.radius * 0.6;
         this.spawnRipple(lake.id, Math.cos(a) * r, Math.sin(a) * r, 10, 1.8);
@@ -5303,6 +5623,8 @@ export class Renderer {
     this.drawBeachClutter(W / zoom, H / zoom);
     this.drawDesertGround(W / zoom, H / zoom);
     this.drawDesertClutter(W / zoom, H / zoom);
+    this.drawTundraGround(W / zoom, H / zoom);
+    this.drawTundraClutter(W / zoom, H / zoom);
     this.drawLakes();
     // Ripples and fish are both skipped in the overview inset (see
     // simplifyOverview) — individually animated small-scale motion that
@@ -5403,6 +5725,7 @@ export class Renderer {
       for (const p of state.players) this.drawFishingLine(p, now);
       this.drawFishSplashes(now);
       this.drawSandParticles(W / zoom, H / zoom);
+      this.drawSnowfall(W / zoom, H / zoom, now);
       this.drawCampfireSmoke(state.structures, now);
 
       if (!hideChrome) {
@@ -5610,6 +5933,8 @@ export class Renderer {
         if (wobbledY > bandY) {
           const wobbledX = wx + desertEdgeWobble(gx, gy);
           if (wobbledX - desertBandAt(wy) >= -DESERT_TRANSITION) continue;
+          // Same again for the tundra's south border, mirrored (its edge is to the east).
+          if (tundraBandAt(wy) - (wx + tundraEdgeWobble(gx, gy)) >= -TUNDRA_TRANSITION) continue;
         }
 
         const depth = forestFloorDepth(bandY + DARK_FOREST_TRANSITION, wobbledY);
@@ -5660,7 +5985,7 @@ export class Renderer {
     // The desert replaces the dark forest within its own column (see
     // DESERT_BAND) — a camera out there shouldn't see the forest's night
     // vignette just because it happens to share a y with the real forest.
-    if (isInDesert(camera.x + viewW / 2, camera.y + viewH / 2)) return;
+    if (isInCornerBiome(camera.x + viewW / 2, camera.y + viewH / 2)) return;
 
     // Night, and depth into the biome, both scale the vignette (rather than
     // switching at some threshold) so it gathers through dusk and burns off
@@ -6062,6 +6387,156 @@ export class Renderer {
     }
   }
 
+  // ── Frozen tundra ──────────────────────────────────────────────────────────
+  // The dark forest's own west third (see TUNDRA_BAND) — the desert's mirror
+  // image: a corner bounded by its wandering eastern border (tundraBandAt)
+  // and the forest's own southern line. Same painting order as the desert:
+  // after the forest floor (so it simply paints over it) and before the
+  // lakes (so the frozen lake's own snowy shore sits on top).
+
+  private drawTundraGround(W: number, H: number): void {
+    const { ctx, camera } = this;
+
+    // Furthest east the border and its fringe could possibly reach.
+    const maxReachX = TUNDRA_BAND + TUNDRA_EDGE_AMPLITUDE + TUNDRA_TRANSITION + TUNDRA_FINE_WOBBLE_RANGE;
+    if (camera.x > maxReachX) return;
+    const maxReachY = DARK_FOREST_BAND + DARK_FOREST_EDGE_AMPLITUDE + TUNDRA_TRANSITION + FOREST_FINE_WOBBLE_RANGE;
+    if (camera.y > maxReachY) return;
+
+    const leftWorldX = Math.floor(camera.x / BLOCK) * BLOCK;
+    const rightWorldX = Math.min(camera.x + W + BLOCK, Math.ceil(maxReachX / BLOCK) * BLOCK);
+    const topWorldY = Math.floor(camera.y / BLOCK) * BLOCK;
+    const bottomWorldY = Math.min(camera.y + H + BLOCK, Math.ceil(maxReachY / BLOCK) * BLOCK);
+
+    const snowPaths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
+
+    for (let wy = topWorldY; wy < bottomWorldY; wy += BLOCK) {
+      const gy = Math.round(wy / BLOCK);
+      const py = wy - camera.y;
+      const bandX = tundraBandAt(wy);
+
+      for (let wx = leftWorldX; wx < rightWorldX; wx += BLOCK) {
+        const gx = Math.round(wx / BLOCK);
+
+        // Positive inside on each axis — east border mirrored from the
+        // desert's west one, south border shared with the forest.
+        const distX = bandX - (wx + tundraEdgeWobble(gx, gy));
+        if (distX < -TUNDRA_TRANSITION) continue;
+        const distY = darkForestBandAt(wx) - (wy + forestEdgeWobble(gx, gy));
+        const inside = Math.min(distX, distY);
+        if (inside < -TUNDRA_TRANSITION) continue;
+
+        const px = wx - camera.x;
+
+        // Wind-swept snow drifts: long, gentle waves running across the
+        // ground, dithered between the three snow tones the same way the
+        // desert's dunes are (see duneShade) — softer and broader than dunes.
+        const drift = Math.sin(wx / 95 - wy / 160) * 0.45 + Math.sin(wx / 33 + wy / 52) * 0.15;
+        const shade = duneShade(drift, gx, gy);
+
+        if (inside < 0) {
+          // The fringe: sparse snow speckle thinning out with distance.
+          const t = -inside / TUNDRA_TRANSITION;
+          if (blockRandom(gx, gy, 653) >= (1 - t) * TUNDRA_BLEND_MAX) continue;
+        }
+        snowPaths[shade].rect(px, py, BLOCK, BLOCK);
+      }
+    }
+
+    for (const shade of ['dark', 'base', 'light'] as const) {
+      ctx.fillStyle = SNOW_PALETTE[shade];
+      ctx.fill(snowPaths[shade]);
+    }
+  }
+
+  /**
+   * Frozen shrubs, snow mounds and ice shards scattered over the tundra's
+   * snow — the same viewport-culled, per-cell deterministic roll the
+   * desert's cacti use (see drawDesertClutter), gated to inside the tundra.
+   */
+  private drawTundraClutter(W: number, H: number): void {
+    const { ctx, camera } = this;
+    const CELL = TUNDRA_CLUTTER_CELL;
+
+    const maxReachX = TUNDRA_BAND + TUNDRA_EDGE_AMPLITUDE;
+    if (camera.x > maxReachX) return;
+    const maxReachY = DARK_FOREST_BAND + DARK_FOREST_EDGE_AMPLITUDE;
+    if (camera.y > maxReachY) return;
+
+    const leftWorldX = Math.floor(camera.x / CELL) * CELL;
+    const rightWorldX = Math.min(camera.x + W + CELL, Math.ceil(maxReachX / CELL) * CELL);
+    const topWorldY = Math.floor(camera.y / CELL) * CELL;
+    const bottomWorldY = Math.min(camera.y + H + CELL, Math.ceil(maxReachY / CELL) * CELL);
+
+    for (let wx = leftWorldX; wx < rightWorldX; wx += CELL) {
+      const gx = Math.round(wx / CELL);
+      for (let wy = topWorldY; wy < bottomWorldY; wy += CELL) {
+        if (!isInTundra(wx, wy)) continue;
+        const gy = Math.round(wy / CELL);
+        const piece = getTundraClutterPiece(gx, gy);
+        if (!piece) continue;
+
+        const jx = (blockRandom(gx, gy, TUNDRA_CLUTTER_SALT + 3) - 0.5) * CELL * 0.7;
+        const jy = (blockRandom(gx, gy, TUNDRA_CLUTTER_SALT + 4) - 0.5) * CELL * 0.7;
+        const { sx, sy } = camera.toScreen(wx + jx, wy + jy);
+        ctx.save();
+        ctx.translate(sx, sy);
+        drawBlockShape(ctx, piece.cells, piece.palette, BLOCK * 0.8);
+        ctx.restore();
+      }
+    }
+  }
+
+  /**
+   * Gently falling snow over the tundra. World-anchored rather than stuck to
+   * the screen: flakes live on a repeating SNOW_TILE-sized tile of world
+   * space, drifting downwind over time, so walking through it reads as
+   * moving through the snowfall. Each flake is only drawn where its world
+   * position is actually inside the tundra, so the snow stops at the border.
+   */
+  private drawSnowfall(viewW: number, viewH: number, now: number): void {
+    const { ctx, camera } = this;
+    if (camera.x > TUNDRA_BAND + TUNDRA_EDGE_AMPLITUDE) return;
+    if (camera.y > DARK_FOREST_BAND + DARK_FOREST_EDGE_AMPLITUDE) return;
+
+    const t = now / 1000;
+    const count = isHigh() ? SNOWFLAKES_PER_TILE : Math.round(SNOWFLAKES_PER_TILE / 2);
+    const tile = SNOW_TILE;
+    const tx0 = Math.floor(camera.x / tile);
+    const ty0 = Math.floor(camera.y / tile);
+    const tx1 = Math.floor((camera.x + viewW) / tile);
+    const ty1 = Math.floor((camera.y + viewH) / tile);
+    const small = new Path2D();
+    const big = new Path2D();
+
+    for (let i = 0; i < count; i++) {
+      const bx = blockRandom(i, 0, 7301) * tile;
+      const by = blockRandom(i, 1, 7302) * tile;
+      const speed = 18 + blockRandom(i, 2, 7303) * 22;
+      const sway = Math.sin(t * (0.6 + blockRandom(i, 3, 7304)) + i) * 10;
+      const fx = (((bx + t * speed * 0.45 + sway) % tile) + tile) % tile;
+      const fy = (((by + t * speed) % tile) + tile) % tile;
+      const path = i % 4 === 0 ? big : small;
+      for (let ty = ty0; ty <= ty1; ty++) {
+        for (let tx = tx0; tx <= tx1; tx++) {
+          const wx = tx * tile + fx;
+          const wy = ty * tile + fy;
+          if (!isInTundra(wx, wy)) continue;
+          const sx = Math.round(wx - camera.x);
+          const sy = Math.round(wy - camera.y);
+          if (path === big) path.rect(sx, sy, 3, 3);
+          else path.rect(sx, sy, 2, 2);
+        }
+      }
+    }
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fill(small);
+    ctx.fill(big);
+    ctx.restore();
+  }
+
   /**
    * The world's edge, fading into a dark misty void (deep water along the
    * sea) over its last EDGE_FADE_DEPTH units rather than stopping at a hard
@@ -6116,6 +6591,9 @@ export class Renderer {
       // rather than through the ordinary lake grid) — gets mud instead of
       // sand and a ring of green growth instead of nothing.
       const oasis = isInDesert(lake.x, lake.y);
+      // The tundra's lake is frozen solid (see World.ts's isFrozenLake) —
+      // drawn as ice ringed in snow, with no foam lapping at its edge.
+      const frozen = isInTundra(lake.x, lake.y);
 
       const { sx, sy } = camera.toScreen(lake.x, lake.y);
       ctx.save();
@@ -6130,6 +6608,13 @@ export class Renderer {
       }
       // Shore drawn first (full disc), water on top — only the outer ring
       // of sand/pebbles stays visible, same layering as the player's hair.
+      if (frozen) {
+        drawShoreShape(ctx, shapes.shore, SNOW_PALETTE, P.snowDark, BLOCK);
+        drawBlockShape(ctx, shapes.water, FROZEN_LAKE_PALETTE, BLOCK);
+        drawIceSheen(ctx, shapes.water, lake.seed, BLOCK);
+        ctx.restore();
+        continue;
+      }
       drawShoreShape(ctx, shapes.shore, oasis ? MUD_PALETTE : SAND_PALETTE, oasis ? P.mudDark : P.pebble, BLOCK);
       if (oasis) this.drawOasisPlants(lake);
       drawBlockShape(ctx, shapes.water, WATER_PALETTE, BLOCK);
@@ -6213,6 +6698,7 @@ export class Renderer {
       if (lake.y + reach < camera.y || lake.y - reach > camera.y + viewH) continue;
       const shapes = this.lakeShapes.get(lake.id);
       if (!shapes) continue;
+      if (isInTundra(lake.x, lake.y)) continue; // frozen — no sun glinting off moving water
       const stretch = isInDesert(lake.x, lake.y) ? OASIS_VERTICAL_STRETCH : 1;
       for (const c of shapes.water) {
         if (blockRandom(c.gx + lake.seed, c.gy, 914) > 0.025) continue;
@@ -6367,6 +6853,7 @@ export class Renderer {
 
     for (const r of resources) {
       if (r.type !== 'tree') continue;
+      if (isInTundra(r.x, r.y)) continue; // evergreens in the snow drop no leaves
 
       const { gx, gy } = resourceCell(r.x, r.y, def.span);
       const seed = hashCell(gx, gy, def.seedSalt);
@@ -6594,7 +7081,7 @@ export class Renderer {
    */
   private drawResource(r: ResourceState, part: ResourcePart = 'all'): void {
     const { ox, oy } = this.recoilOffset(r.id);
-    if (r.type === 'tree' || r.type === 'rock' || r.type === 'wheat' || r.type === 'gold' || r.type === 'diamond') {
+    if (r.type === 'tree' || r.type === 'rock' || r.type === 'wheat' || r.type === 'gold' || r.type === 'diamond' || r.type === 'ice') {
       this.drawGridResource(r, r.type, ox, oy, part);
       return;
     }
@@ -6622,7 +7109,9 @@ export class Renderer {
     // extra server-side data. See FOREST_VARIANT.
     const variant = FOREST_VARIANT[type];
     const forest = variant ? variant.isForest(seed, r.x, r.y) : false;
-    const palette = forest && variant?.palette ? variant.palette : def.palette;
+    // A tree out in the frozen tundra is a snow-frosted evergreen instead.
+    const tundraTree = type === 'tree' && isInTundra(r.x, r.y);
+    const palette = tundraTree ? TUNDRA_TREE_PALETTE : forest && variant?.palette ? variant.palette : def.palette;
     const block = forest && variant ? def.block * variant.scale : def.block;
 
     const shadow = SHADOW_PROFILE[type];
@@ -6929,6 +7418,7 @@ export class Renderer {
     else if (type === 'wall') drawWallSprite(this.ctx);
     else if (type === CHEST_ID) drawChestSprite(this.ctx);
     else if (type === 'treasure_chest') drawTreasureChestSprite(this.ctx, false);
+    else if (type === 'bedroll') drawBedrollSprite(this.ctx);
     else drawCampfireSprite(this.ctx, now);
   }
 
@@ -7619,7 +8109,7 @@ export class Renderer {
     ctx.save();
     ctx.rotate(f.angle);
     this.applyMobPose(pose);
-    this.drawFoxBody(anim.phase, anim.amp, pose.curl);
+    this.drawFoxBody(anim.phase, anim.amp, pose.curl, !!f.arctic);
     ctx.restore();
     ctx.restore();
 
@@ -7656,8 +8146,11 @@ export class Renderer {
    * The fox's paws, tail, body and head in its own frame (+x = forward), at
    * the current origin. `curl` (0..1) tucks the paws in under the body.
    */
-  private drawFoxBody(phase: number, amp: number, curl: number): void {
+  private drawFoxBody(phase: number, amp: number, curl: number, arctic = false): void {
     const { ctx } = this;
+    // The tundra's arctic fox wears a white winter coat (see FoxState.arctic).
+    const coat = arctic ? ARCTIC_FOX_PALETTE : FOX_PALETTE;
+    const cream = arctic ? ARCTIC_FOX_CREAM_PALETTE : FOX_CREAM_PALETTE;
     const spread = FOX_PAW_SPREAD * (1 - 0.45 * curl);
 
     // Paws first, so the body sits on top of where they meet it.
@@ -7673,14 +8166,14 @@ export class Renderer {
     }
 
     // Tail (behind) before the body, so the body overlaps where it joins.
-    drawBlockShape(ctx, FOX_TAIL, FOX_PALETTE, BLOCK);
-    drawBlockShape(ctx, FOX_TAIL_TIP, FOX_CREAM_PALETTE, BLOCK);
+    drawBlockShape(ctx, FOX_TAIL, coat, BLOCK);
+    drawBlockShape(ctx, FOX_TAIL_TIP, cream, BLOCK);
 
-    drawBlockShape(ctx, FOX_BODY, FOX_PALETTE, BLOCK);
-    drawBlockShape(ctx, FOX_CHEST, FOX_CREAM_PALETTE, BLOCK);
-    drawBlockShape(ctx, FOX_EARS, FOX_PALETTE, BLOCK);
-    drawBlockShape(ctx, FOX_HEAD, FOX_PALETTE, BLOCK);
-    drawBlockShape(ctx, FOX_SNOUT, FOX_CREAM_PALETTE, BLOCK);
+    drawBlockShape(ctx, FOX_BODY, coat, BLOCK);
+    drawBlockShape(ctx, FOX_CHEST, cream, BLOCK);
+    drawBlockShape(ctx, FOX_EARS, coat, BLOCK);
+    drawBlockShape(ctx, FOX_HEAD, coat, BLOCK);
+    drawBlockShape(ctx, FOX_SNOUT, cream, BLOCK);
 
     // Nose and eyes — small dark marks that give the head a facing.
     ctx.fillStyle = P.foxPaw;
@@ -7892,6 +8385,9 @@ export class Renderer {
     // what then covers most of that skin back up, leaving only a
     // visor-shaped strip of it showing.
     const armorPalette = p.armor ? ARMOR_PALETTES[p.armor] : undefined;
+    // A worn fur coat shows as a shaggy fur mantle around the shoulders,
+    // peeking out past the head (and any helmet) on every side.
+    if (p.coat === FUR_COAT_ID) drawBlockShape(ctx, FUR_MANTLE_CELLS, FUR_PALETTE, BLOCK);
     ctx.save();
     ctx.rotate(p.angle + Math.PI / 2);
     drawBlockShape(ctx, PLAYER_HEAD, armorPalette ? look.skin : look.hair, BLOCK);
@@ -8498,4 +8994,6 @@ export const MAP_COLORS = {
   sand: [P.sandDark, P.sand, P.sandLight],
   desertSand: [P.desertSandDark, P.desertSand, P.desertSandLight],
   mud: [P.mudDark, P.mud, P.mudLight],
+  snow: [P.snowDark, P.snow, P.snowLight],
+  frozenLake: [P.frozenLakeDark, P.frozenLake, P.frozenLakeLight],
 } as const;

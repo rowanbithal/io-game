@@ -216,6 +216,17 @@ import {
   ChestMoveRequest,
   ChestPayload,
   DiedPayload,
+  ICE_SPAN,
+  ARCTIC_FOX_FUR_DROP,
+  FUR_ID,
+  FUR_COAT_ID,
+  FUR_COAT_COLD_REDUCTION,
+  CONSUMABLE_THIRST_RESTORE,
+  CONSUMABLE_WARMTH_RESTORE,
+  CONSUMABLE_HEALTH_RESTORE,
+  MAX_THIRST,
+  isInTundra,
+  tundraBandAt,
 } from '@io-game/shared';
 
 import { ServerPlayer } from './entities/Player';
@@ -249,15 +260,18 @@ const TOOL_BONUS: Record<string, Record<string, number>> = {
   [WOODEN_AXE_ID]: { wood: AXE_WOOD_MULTIPLIER },
   [STONE_AXE_ID]: { wood: STONE_AXE_WOOD_MULTIPLIER },
   [GOLD_AXE_ID]: { wood: GOLD_AXE_WOOD_MULTIPLIER },
-  [WOODEN_PICKAXE_ID]: { stone: PICKAXE_STONE_MULTIPLIER },
-  [STONE_PICKAXE_ID]: { stone: STONE_PICKAXE_STONE_MULTIPLIER },
+  // Ice formations mine like rock — same per-tier multiplier as stone.
+  [WOODEN_PICKAXE_ID]: { stone: PICKAXE_STONE_MULTIPLIER, ice: PICKAXE_STONE_MULTIPLIER },
+  [STONE_PICKAXE_ID]: { stone: STONE_PICKAXE_STONE_MULTIPLIER, ice: STONE_PICKAXE_STONE_MULTIPLIER },
   [GOLD_PICKAXE_ID]: {
     stone: GOLD_PICKAXE_STONE_MULTIPLIER,
     gold: GOLD_PICKAXE_GOLD_MULTIPLIER,
+    ice: GOLD_PICKAXE_STONE_MULTIPLIER,
   },
   [DIAMOND_AXE_ID]: { wood: DIAMOND_AXE_WOOD_MULTIPLIER },
   [DIAMOND_PICKAXE_ID]: {
     stone: DIAMOND_PICKAXE_STONE_MULTIPLIER,
+    ice: DIAMOND_PICKAXE_STONE_MULTIPLIER,
     gold: DIAMOND_PICKAXE_GOLD_MULTIPLIER,
     diamond: DIAMOND_PICKAXE_DIAMOND_MULTIPLIER,
   },
@@ -303,6 +317,7 @@ const RESOURCE_SCORE: Record<string, number> = {
   berry: 1,
   gold: 10,
   diamond: 50,
+  ice: 2,
 };
 
 // Fraction of a defeated player's score the killer is awarded (see the
@@ -341,6 +356,10 @@ const TORCH_IDS = new Set([TORCH_ID]);
 // hotbarCapacity) is what actually reads whether one is on.
 const BACKPACK_IDS = new Set([BACKPACK_ID]);
 
+// Valid ids for the coat equip slot — same one-item-set shape again. A worn
+// coat blunts every temperature drop (see FUR_COAT_COLD_REDUCTION).
+const COAT_IDS = new Set([FUR_COAT_ID]);
+
 // How often a "/camera" viewer's full-map resource list is recomputed —
 // twice a second is plenty fresh for an overview (harvest/respawn popping
 // in half a second late is imperceptible there) and cuts the per-tick cost
@@ -358,6 +377,7 @@ const INTERACT_RADIUS: Record<ResourceType, number> = {
   purple_berry: RESOURCE_RADIUS,
   gold: GOLD_SPAN / 2,
   diamond: DIAMOND_SPAN / 2,
+  ice: ICE_SPAN / 2,
 };
 const MAX_INTERACT_RADIUS = Math.max(...Object.values(INTERACT_RADIUS));
 
@@ -453,10 +473,10 @@ const BOT_STONE_TOOLS = [STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID];
 // world today (no bot AI routes there or checks DIAMOND_CAPABLE_TOOLS), so a
 // nonzero priority would just be a want a bot can never act on.
 const BOT_MATERIAL_PRIORITY: Record<ResourceType, number> = {
-  gold: 4, tree: 3, rock: 3, wheat: 1, berry: 1, purple_berry: 1, mushroom: 1, diamond: 0,
+  gold: 4, tree: 3, rock: 3, wheat: 1, berry: 1, purple_berry: 1, mushroom: 1, diamond: 0, ice: 0,
 };
 const BOT_FOOD_PRIORITY: Record<ResourceType, number> = {
-  berry: 4, purple_berry: 4, mushroom: 3, tree: 2, wheat: 1, rock: 0, gold: 0, diamond: 0,
+  berry: 4, purple_berry: 4, mushroom: 3, tree: 2, wheat: 1, rock: 0, gold: 0, diamond: 0, ice: 0,
 };
 
 /** A hostile the bot AI is considering, flattened so spiders, foxes, and beetles look alike. */
@@ -683,6 +703,15 @@ export class Game {
     if (left > 0) inv.set(itemId, left);
     else inv.delete(itemId);
 
+    // One bedroll per player — laying a new one down rolls up the old one,
+    // so "where will I wake up" always has a single answer.
+    if (recipe.placeAs === 'bedroll') {
+      for (let i = this.structures.length - 1; i >= 0; i--) {
+        const s = this.structures[i];
+        if (s.type === 'bedroll' && s.ownerId === id) this.removeStructure(i);
+      }
+    }
+
     const structure = new ServerStructure(recipe.placeAs, x, y, id);
     this.structures.push(structure);
     // Only a wall needs to be stamped into the fox nav grid — it's the one
@@ -892,7 +921,8 @@ export class Game {
     for (let i = this.structures.length - 1; i >= 0; i--) {
       const s = this.structures[i];
       if (s.ownerId !== ownerId) continue;
-      if (keepChests && s.type === 'chest') continue;
+      // Chests and bedrolls are what outlast a death (see checkDeath).
+      if (keepChests && (s.type === 'chest' || s.type === 'bedroll')) continue;
       this.removeStructure(i);
     }
   }
@@ -910,7 +940,9 @@ export class Game {
       this.sendInventory(player, 'Too far to cast');
       return;
     }
-    if (!this.world.isInWater(x, y)) {
+    // A frozen tundra lake takes a line too — through the ice (see
+    // tickFishing, which draws its catch from the frozen-only species).
+    if (!this.world.isInWater(x, y) && !this.world.isOnFrozenLake(x, y)) {
       this.sendInventory(player, 'Cast it in the water');
       return;
     }
@@ -939,9 +971,31 @@ export class Game {
     if (left > 0) inv.set(itemId, left);
     else inv.delete(itemId);
 
-    const restore = FOOD_HUNGER_RESTORE[itemId];
-    player.hunger = Math.min(MAX_HUNGER, player.hunger + restore);
-    this.sendInventory(player, `+${restore} hunger`);
+    // A consumable can restore any mix of the four stats — see
+    // FOOD_HUNGER_RESTORE and the CONSUMABLE_* maps — so the toast lists
+    // whichever ones this item actually touched.
+    const gains: string[] = [];
+    const hunger = FOOD_HUNGER_RESTORE[itemId];
+    if (hunger) {
+      player.hunger = Math.min(MAX_HUNGER, player.hunger + hunger);
+      gains.push(`+${hunger} hunger`);
+    }
+    const thirst = CONSUMABLE_THIRST_RESTORE[itemId];
+    if (thirst) {
+      player.thirst = Math.min(MAX_THIRST, player.thirst + thirst);
+      gains.push(`+${thirst} thirst`);
+    }
+    const warmth = CONSUMABLE_WARMTH_RESTORE[itemId];
+    if (warmth) {
+      player.temperature = Math.min(100, player.temperature + warmth);
+      gains.push(`+${warmth} warmth`);
+    }
+    const health = CONSUMABLE_HEALTH_RESTORE[itemId];
+    if (health && player.health > 0) {
+      player.health = Math.min(player.maxHealth, player.health + health);
+      gains.push(`+${health} health`);
+    }
+    this.sendInventory(player, gains.join(', '));
   }
 
   /**
@@ -1009,6 +1063,9 @@ export class Game {
     } else if (BACKPACK_IDS.has(itemId)) {
       player.backpack = player.backpack === itemId ? null : itemId;
       this.sendInventory(player, player.backpack ? `${RECIPES_BY_ID[itemId].name} equipped` : `${RECIPES_BY_ID[itemId].name} unequipped`);
+    } else if (COAT_IDS.has(itemId)) {
+      player.coat = player.coat === itemId ? null : itemId;
+      this.sendInventory(player, player.coat ? `${RECIPES_BY_ID[itemId].name} equipped` : `${RECIPES_BY_ID[itemId].name} unequipped`);
     }
   }
 
@@ -1126,6 +1183,44 @@ export class Game {
       return;
     }
 
+    // Testing helpers, only when the server is started with DEV_COMMANDS=1 —
+    // never on a normal server, where they'd just be cheats.
+    if (process.env.DEV_COMMANDS === '1') {
+      if (cmd === 'tp') {
+        const [tx, ty] = rest.map(Number);
+        if (Number.isFinite(tx) && Number.isFinite(ty)) {
+          player.x = clamp(tx, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
+          player.y = clamp(ty, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
+          this.sendSystem(player, `Teleported to ${Math.round(player.x)}, ${Math.round(player.y)}`);
+        } else {
+          this.sendSystem(player, 'Usage: /tp <x> <y>');
+        }
+        return;
+      }
+      if (cmd === 'time') {
+        // dayTime 0 is noon, 0.5 midnight (see the day/night cycle in step).
+        if (arg === 'day' || arg === 'night') {
+          this.dayTime = arg === 'day' ? 0 : 0.5;
+          this.sendSystem(player, `Time set to ${arg}`);
+        } else {
+          this.sendSystem(player, 'Usage: /time day|night');
+        }
+        return;
+      }
+      if (cmd === 'give') {
+        const itemId = rest[0];
+        const amount = Math.max(1, Math.floor(Number(rest[1] ?? 1)) || 1);
+        const inv = this.inventories.get(player.id);
+        if (itemId && inv) {
+          inv.set(itemId, (inv.get(itemId) ?? 0) + amount);
+          this.sendInventory(player, `Got ${amount} ${itemId}`);
+        } else {
+          this.sendSystem(player, 'Usage: /give <item> [amount]');
+        }
+        return;
+      }
+    }
+
     this.sendSystem(player, `Unknown command: /${cmd}`);
   }
 
@@ -1159,7 +1254,9 @@ export class Game {
 
   /** True where rain actually falls right now — never in the desert (the client draws none there either). */
   private isRainingAt(x: number, y: number): boolean {
-    return this.isRaining() && !isInDesert(x, y);
+    // Neither the desert nor the tundra gets rain — the tundra has its own
+    // constant snowfall instead (see Renderer.drawSnowfall and its cold).
+    return this.isRaining() && !isInDesert(x, y) && !isInTundra(x, y);
   }
 
   // ── Chests ─────────────────────────────────────────────────────────────────
@@ -1245,7 +1342,7 @@ export class Game {
         return;
       }
       // Can't stash something you're wearing — take it off first.
-      if (n === have && (player.armor === itemId || player.torch === itemId || player.backpack === itemId)) {
+      if (n === have && (player.armor === itemId || player.torch === itemId || player.backpack === itemId || player.coat === itemId)) {
         this.sendInventory(player, 'Unequip it first');
         return;
       }
@@ -1420,7 +1517,11 @@ export class Game {
       const thirstMultiplier = this.getThirstMultiplier(player);
       const inWater = this.world.isInWater(player.x, player.y);
       const maxTemperature = this.isRainingAt(player.x, player.y) ? RAIN_MAX_TEMPERATURE : 100;
-      player.update(dt, isDay, speedMultiplier, this.isNearFire(player), inWater, thirstMultiplier, maxTemperature);
+      const cold = {
+        tundra: isInTundra(player.x, player.y),
+        protection: this.coatOf(player) ? FUR_COAT_COLD_REDUCTION : 0,
+      };
+      player.update(dt, isDay, speedMultiplier, this.isNearFire(player), inWater, thirstMultiplier, maxTemperature, cold);
       this.refillWateringCan(player, inWater);
       const pushed = this.pushOutOfResources(player.x, player.y, PLAYER_RADIUS);
       const structPushed = this.pushOutOfStructures(pushed.x, pushed.y, PLAYER_RADIUS);
@@ -1747,6 +1848,9 @@ export class Game {
         // Leather alongside the meat — the backpack's other ingredient,
         // string being the spider's (see BACKPACK_ID's recipe).
         gain(LEATHER_ID, FOX_LEATHER_DROP);
+        // The tundra's arctic fox also drops its white winter fur — the
+        // fur coat's and bedroll's main ingredient.
+        if (fox.arctic) gain(FUR_ID, ARCTIC_FOX_FUR_DROP);
         player.score += FOX_KILL_SCORE;
       }
     }
@@ -1869,6 +1973,7 @@ export class Game {
     for (const r of this.world.getNearby(x, y, BOT_SEARCH_RADIUS)) {
       if (r.type !== 'tree') continue;
       if (avoidForest && this.botInDarkForest(r.x, r.y)) continue; // unarmed — not worth the risk
+      if (isInTundra(r.x, r.y)) continue; // the tundra's cold isn't something the bot AI plans for
       const d = Math.hypot(r.x - x, r.y - y);
       if (d < bestDist) {
         bestDist = d;
@@ -1943,7 +2048,7 @@ export class Game {
     if (f.remaining > 0) return;
 
     player.fishing = null;
-    const caught = pickRandomFish();
+    const caught = pickRandomFish(Math.random, this.world.isOnFrozenLake(f.x, f.y));
     const gained = this.gainItem(player, inv, caught.id, 1);
     if (gained > 0) {
       player.score += FISH_SCORE;
@@ -2061,6 +2166,15 @@ export class Game {
     // (see CHEST_ID) — they only go when their owner leaves the server.
     this.removeStructuresOwnedBy(player.id, true);
     this.removeFarmPlotsOwnedBy(player.id);
+    // A bedroll (kept through the death just above, like a chest) is where
+    // its owner wakes back up, rather than a random spot mid-map.
+    const bedroll = this.structures.find((s) => s.type === 'bedroll' && s.ownerId === player.id);
+    if (bedroll) {
+      const a = Math.random() * Math.PI * 2;
+      const r = STRUCTURE_COLLISION_RADIUS.bedroll + PLAYER_RADIUS + 4;
+      player.x = clamp(bedroll.x + Math.cos(a) * r, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
+      player.y = clamp(bedroll.y + Math.sin(a) * r, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
+    }
 
     const bot = this.bots.find((b) => b.id === player.id);
     if (bot) {
@@ -2326,7 +2440,9 @@ export class Game {
       if (this.world.isNavBlocked(x, y)) continue;
       if (players.some((p) => Math.hypot(p.x - x, p.y - y) < FOX_MIN_PLAYER_SPAWN_DIST)) continue;
 
-      const fox = new ServerFox(x, y);
+      // Spawned in the tundra corner, it's the white arctic kind (see
+      // withinFoxLeash, which keeps each kind on its own side).
+      const fox = new ServerFox(x, y, isInTundra(x, y));
       this.foxes.set(fox.id, fox);
       return;
     }
@@ -2350,7 +2466,7 @@ export class Game {
     const arrived =
       !!fox.wanderTarget && Math.hypot(fox.wanderTarget.x - fox.x, fox.wanderTarget.y - fox.y) <= WANDER_ARRIVED_DIST;
     if (!fox.wanderTarget || arrived || fox.wanderTimer <= 0) {
-      fox.wanderTarget = this.pickWanderTarget(fox.x, fox.y, (x, y) => this.withinFoxLeash(x, y));
+      fox.wanderTarget = this.pickWanderTarget(fox.x, fox.y, (x, y) => this.withinFoxLeash(x, y, fox.arctic));
       fox.wanderTimer = WANDER_INTERVAL;
     }
     if (!fox.wanderTarget) return; // nowhere walkable nearby this tick
@@ -2405,7 +2521,7 @@ export class Game {
       // despawns it too, so one that never finds anyone — or loses its
       // target without ever leaving the forest — doesn't just sit there
       // holding one of FOX_MAX_COUNT's slots forever.
-      const strandedOutsideForest = !this.withinFoxLeash(fox.x, fox.y);
+      const strandedOutsideForest = !this.withinFoxLeash(fox.x, fox.y, fox.arctic);
       if (strandedOutsideForest || fox.idleTimer >= FOX_IDLE_DESPAWN_TIME) {
         this.foxes.delete(fox.id);
         return;
@@ -2481,12 +2597,16 @@ export class Game {
    * still "north of the band," since the desert is carved out of the
    * forest's own territory) counts as leaving home too.
    */
-  private withinFoxLeash(x: number, y: number): boolean {
-    return y <= darkForestBandAt(x) + FOX_FOREST_LEEWAY && !isInDesert(x, y);
+  private withinFoxLeash(x: number, y: number, arctic = false): boolean {
+    const nearForest = y <= darkForestBandAt(x) + FOX_FOREST_LEEWAY && !isInDesert(x, y);
+    // The arctic fox's home is the tundra corner alone — same leeway past
+    // its eastern border as past the southern one.
+    if (arctic) return nearForest && x <= tundraBandAt(y) + FOX_FOREST_LEEWAY;
+    return nearForest;
   }
 
   private foxTarget(fox: ServerFox): ServerPlayer | null {
-    const withinForestLeash = this.withinFoxLeash(fox.x, fox.y);
+    const withinForestLeash = this.withinFoxLeash(fox.x, fox.y, fox.arctic);
     if (!withinForestLeash) {
       // Too far out to be chasing anyone, current quarry or a new one alike.
       fox.targetId = null;
@@ -3985,6 +4105,13 @@ export class Game {
     return (this.inventories.get(player.id)?.get(torch) ?? 0) >= 1 ? torch : null;
   }
 
+  /** Same ownership check as armorOf, for the fur coat equip slot. */
+  private coatOf(player: ServerPlayer): string | null {
+    const coat = player.coat;
+    if (!coat) return null;
+    return (this.inventories.get(player.id)?.get(coat) ?? 0) >= 1 ? coat : null;
+  }
+
   /** Same ownership check as armorOf, for the backpack equip slot. */
   private backpackOf(player: ServerPlayer): string | null {
     const backpack = player.backpack;
@@ -4044,7 +4171,7 @@ export class Game {
         dayTime: this.dayTime,
         isDay,
         // All players visible regardless of distance (small player counts)
-        players: allPlayers.map(p => p.toState(p.id === anchor.id, this.heldItemOf(p), this.armorOf(p), this.torchOf(p), this.backpackOf(p))),
+        players: allPlayers.map(p => p.toState(p.id === anchor.id, this.heldItemOf(p), this.armorOf(p), this.torchOf(p), this.backpackOf(p), this.coatOf(p))),
         // Only send resources within the client's view frustum
         resources: this.world.getNearby(anchor.x, anchor.y, VIEW_DISTANCE).map(r => r.toState()),
         structures: this.structures
@@ -4093,7 +4220,7 @@ export class Game {
       tick: this.tick,
       dayTime: this.dayTime,
       isDay,
-      players: allPlayers.map(p => p.toState(false, this.heldItemOf(p), this.armorOf(p), this.torchOf(p), this.backpackOf(p))),
+      players: allPlayers.map(p => p.toState(false, this.heldItemOf(p), this.armorOf(p), this.torchOf(p), this.backpackOf(p), this.coatOf(p))),
       resources: nearbyResources.map(r => r.toState()),
       structures: this.structures
         .filter(s => Math.hypot(s.x - x, s.y - y) <= VIEW_DISTANCE)

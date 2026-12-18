@@ -51,10 +51,14 @@ export class ServerFox {
   /** Seconds until wanderTarget is replaced, even if not yet reached — keeps an idle fox from beelining forever. */
   wanderTimer = 0;
 
-  constructor(x: number, y: number) {
+  /** The frozen tundra's white-coated variant — same AI, leashed to the tundra instead, and drops fur (see ARCTIC_FOX_FUR_DROP). */
+  readonly arctic: boolean;
+
+  constructor(x: number, y: number, arctic = false) {
     this.id = `fx${nextId++}`;
     this.x = x;
     this.y = y;
+    this.arctic = arctic;
   }
 
   toState(): FoxState {
@@ -67,6 +71,7 @@ export class ServerFox {
       maxHp: this.maxHp,
       aggro: this.targetId !== null,
       attackSeq: this.attackSeq,
+      ...(this.arctic ? { arctic: true as const } : {}),
     };
   }
 }

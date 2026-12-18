@@ -27,6 +27,16 @@ export const ANIMALS: AnimalEntry[] = [
     ],
   },
   {
+    id: 'arctic_fox',
+    name: 'Arctic Fox',
+    tagline: 'Frozen tundra hunter',
+    paragraphs: [
+      'The frozen tundra’s own fox — the same hunter as its dark forest cousin, wearing a thick white winter coat that makes it hard to pick out against the snow until it’s already running at you.',
+      'It hunts the same way, routing around trees and rocks rather than through them, and it keeps to its own corner of the map: chase one far enough out of the snow and it gives up and turns back.',
+      'Besides meat and leather, a dead arctic fox leaves its fur behind — the only source of it. Fur is what a fur coat and a bedroll are sewn from.',
+    ],
+  },
+  {
     id: 'spider',
     name: 'Spider',
     tagline: 'Night-only threat',
@@ -53,8 +63,9 @@ export const ANIMALS: AnimalEntry[] = [
     name: 'Fish',
     tagline: 'Lake & sea catch',
     paragraphs: [
-      'Cast a fishing rod into any lake, or the sea along the map’s southern coast, and something will eventually bite — what you land is down to chance, not skill or location.',
+      'Cast a fishing rod into any lake, or the sea along the map’s southern coast, and something will eventually bite — what you land is mostly down to chance, not skill.',
       'Most catches are common stuff: Silverfin and Olive Perch turn up constantly. Bluegill is scarcer, Crimson Snapper and Koi rarer still, and right at the bottom of the odds sit two legendary catches — the gold-scaled Golden Carp and the near-mythical Amethyst Eel.',
+      'The tundra’s frozen lake is the one place location matters: cast onto the ice and only the commons and two cold-water species bite — the Frost Pike and the rare Glacier Char, neither of which lives anywhere else.',
       'Whatever’s landed goes straight into the inventory like any other item — nothing is auto-eaten, so a prize catch can be kept, cooked, or handed off same as anything else.',
     ],
   },

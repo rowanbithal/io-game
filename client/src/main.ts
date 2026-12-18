@@ -1,4 +1,4 @@
-import { TICK_RATE, seaCoastAt, isInDesert, forestFactor, DiedPayload, RECIPES_BY_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, BERRY_SEED_ID, WHEAT_SEED_ID, PreviewState, ResourceState } from '@io-game/shared';
+import { TICK_RATE, seaCoastAt, isInDesert, isInTundra, forestFactor, DiedPayload, RECIPES_BY_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, BERRY_SEED_ID, WHEAT_SEED_ID, PreviewState, ResourceState } from '@io-game/shared';
 import { Network } from './Network';
 import { Input } from './Input';
 import { Camera } from './Camera';
@@ -631,6 +631,7 @@ class ClientGame {
       fireDistance,
       inForest: !isInDesert(x, y) && forestFactor(x, y) > 0.5,
       inDesert: isInDesert(x, y),
+      inTundra: isInTundra(x, y),
     });
   }
 

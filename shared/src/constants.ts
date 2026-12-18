@@ -62,7 +62,18 @@ export const DROWNING_DAMAGE = 12; // HP/s once air hits 0 — fast, well above 
 // it eats it instead of holding it (see HUD.selectSlot) — without
 // duplicating the list. Raw meat is deliberately absent: it has to be cooked
 // into cooked_meat (see shared/crafting.ts) before it's edible.
-export const FOOD_ITEMS = new Set(['berry', 'mushroom', 'cooked_meat', 'bread']);
+export const FOOD_ITEMS = new Set([
+  'berry',
+  'mushroom',
+  'cooked_meat',
+  'bread',
+  // Consumables that aren't (only) food — eaten/drunk/applied the same way
+  // from the hotbar (see Game.handleEat), but restoring thirst, warmth or
+  // health instead of (or as well as) hunger. See the CONSUMABLE_* maps below.
+  'water_flask',
+  'mushroom_stew',
+  'bandage',
+]);
 
 // How much hunger each food item restores when eaten (see Game.handleEat) —
 // per item rather than a flat amount, so cooking meat is worth more than a
@@ -72,6 +83,23 @@ export const FOOD_HUNGER_RESTORE: Record<string, number> = {
   mushroom: 2,
   cooked_meat: 15,
   bread: 18, // Baked from farmed wheat at a campfire — the best hunger restore in the game, rewarding the farming loop over foraging
+  mushroom_stew: 10,
+};
+
+// What the non-hunger consumables in FOOD_ITEMS restore when used — see
+// Game.handleEat, which applies every map an item appears in. An item can
+// sit in more than one (a stew both fills you up and warms you through).
+/** Thirst restored — melted ice carried in a flask, for the desert and anywhere far from water. */
+export const CONSUMABLE_THIRST_RESTORE: Record<string, number> = {
+  water_flask: 40,
+};
+/** Temperature restored — a hot meal is the tundra's portable campfire. */
+export const CONSUMABLE_WARMTH_RESTORE: Record<string, number> = {
+  mushroom_stew: 45,
+};
+/** Health restored instantly — the only heal that doesn't mean sitting by a fire. */
+export const CONSUMABLE_HEALTH_RESTORE: Record<string, number> = {
+  bandage: 30,
 };
 
 // ── World ─────────────────────────────────────────────────────────────────────
@@ -136,6 +164,10 @@ export const GOLD_SPAN = 90;
 // Only a gold pickaxe can mine it (see Game.ts's DIAMOND_CAPABLE_TOOLS) — the
 // stone pickaxe unlocks gold, but diamond stays the gold pickaxe's own reward.
 export const DIAMOND_SPAN = 90;
+// An ice formation — the frozen tundra's own deposit (see World.ts's
+// ICE_CLUSTER / Renderer.ts's ICE_PALETTE). Rock-sized, and mined like one:
+// any pickaxe multiplies the yield (see Game.ts's activeToolBonus).
+export const ICE_SPAN = 70;
 
 // Collision radii scaled to the larger footprints above (berries/mushrooms
 // keep using RESOURCE_RADIUS).
@@ -143,6 +175,7 @@ export const TREE_COLLISION_RADIUS = 30;
 export const ROCK_COLLISION_RADIUS = 24;
 export const GOLD_COLLISION_RADIUS = 36;
 export const DIAMOND_COLLISION_RADIUS = 36;
+export const ICE_COLLISION_RADIUS = 28;
 
 /**
  * Which resource types are solid, and how far their collision reaches. The
@@ -156,6 +189,7 @@ export const SOLID_COLLISION_RADIUS: Partial<Record<ResourceType, number>> = {
   rock: ROCK_COLLISION_RADIUS,
   gold: GOLD_COLLISION_RADIUS,
   diamond: DIAMOND_COLLISION_RADIUS,
+  ice: ICE_COLLISION_RADIUS,
 };
 
 export const MAX_SOLID_COLLISION_RADIUS = Math.max(
@@ -191,6 +225,7 @@ export const PLACEMENT_CLEARANCE: Record<ResourceType, number> = {
   rock: (ROCK_SPAN / 2) * FOREST_ROCK_SCALE,
   gold: GOLD_SPAN / 2,
   diamond: DIAMOND_SPAN / 2,
+  ice: ICE_SPAN / 2,
   berry: RESOURCE_RADIUS,
   mushroom: RESOURCE_RADIUS,
   purple_berry: RESOURCE_RADIUS,
@@ -214,6 +249,7 @@ export const STRUCTURE_SPAN: Record<StructureType, number> = {
   wall: TREE_SPAN,
   chest: 36,
   treasure_chest: 44,
+  bedroll: 40,
 };
 export const STRUCTURE_COLLISION_RADIUS: Record<StructureType, number> = {
   campfire: 14,
@@ -221,6 +257,7 @@ export const STRUCTURE_COLLISION_RADIUS: Record<StructureType, number> = {
   wall: TREE_COLLISION_RADIUS,
   chest: 13,
   treasure_chest: 16,
+  bedroll: 12,
 };
 export const PLACE_RANGE = 110; // How far from the player a structure can be placed
 export const CAMPFIRE_WARMTH_RADIUS = 190; // Distance the fire keeps you warm within
@@ -558,6 +595,38 @@ export const DIAMOND_FAR_X = DESERT_BAND + (MAP_SIZE - DESERT_BAND) * 0.65;
 // Kept north of OASIS_Y so deposits read as "past the oasis" rather than
 // scattered alongside it.
 export const DIAMOND_MAX_Y = DARK_FOREST_BAND * 0.4;
+
+// ── Frozen tundra (top-left corner) ─────────────────────────────────────────
+// The desert's mirror image: the dark forest's own *west* third, carved out
+// of it the same way (see isInTundra in biome.ts). Bounded on its east by
+// its own wandering vertical border (tundraBandAt) and on its south by the
+// same darkForestBandAt line the forest and desert already share.
+//
+// Average world x the tundra ends at — a little under a third of the map's
+// width, so the dark forest keeps the bigger middle share between the two
+// corners.
+export const TUNDRA_BAND = MAP_SIZE * 0.3;
+// World units the snow fringe spans past either of the tundra's borders —
+// see Renderer.ts's drawTundraGround. Same role as DESERT_TRANSITION.
+export const TUNDRA_TRANSITION = 150;
+// The tundra is cold even by day: temperature drains at this rate (per
+// second) while standing in it in daylight, instead of slowly recovering
+// the way it does everywhere else (see ServerPlayer.update's coldRate). A
+// torch blunts it by TORCH_WARMTH_RATE, a campfire beats it outright, and a
+// mushroom stew (CONSUMABLE_WARMTH_RESTORE) buys time between fires.
+export const TUNDRA_DAY_COLD_RATE = 0.9;
+// At night the tundra's chill stacks on top of the ordinary night decay —
+// TEMP_DECAY_RATE is multiplied by this while in the biome after dark.
+export const TUNDRA_NIGHT_COLD_MULTIPLIER = 1.6;
+// Lakes inside the tundra are frozen solid (see World.ts's isFrozenLake):
+// walkable like dry land, no thirst refill or drowning, but a fishing rod
+// can still be cast onto the ice — ice fishing, the only way to catch the
+// tundra's own species (see fish.ts's frozenOnly).
+//
+// Arctic foxes: the tundra's resident predator is the dark forest's fox in a
+// white winter coat (see FoxState.arctic) — same stats and AI, confined to
+// the tundra instead, and its kill drops fur alongside the usual meat/leather.
+export const ARCTIC_FOX_FUR_DROP = 2;
 
 // ── Hotbar / inventory capacity ─────────────────────────────────────────────
 // How many distinct item types a player's inventory can hold at once — every

@@ -59,6 +59,17 @@ import {
   BERRY_SEED_ID,
   WHEAT_SEED_ID,
   BREAD_ID,
+  ICE_ID,
+  FUR_ID,
+  WATER_FLASK_ID,
+  MUSHROOM_STEW_ID,
+  BANDAGE_ID,
+  BEDROLL_ID,
+  FUR_COAT_ID,
+  FUR_COAT_COLD_REDUCTION,
+  CONSUMABLE_THIRST_RESTORE,
+  CONSUMABLE_WARMTH_RESTORE,
+  CONSUMABLE_HEALTH_RESTORE,
 } from '@io-game/shared';
 
 export interface RecipeBookCategory {
@@ -94,19 +105,19 @@ export const RECIPE_BOOK_CATEGORIES: RecipeBookCategory[] = [
     id: 'resources',
     name: 'Resources',
     tagline: 'Raw materials gathered from the world itself',
-    items: ['wood', 'stone', 'gold', 'diamond', 'wheat'],
+    items: ['wood', 'stone', 'gold', 'diamond', 'wheat', ICE_ID],
   },
   {
     id: 'animal_drops',
     name: 'Animal Drops',
     tagline: 'What a kill or a catch leaves behind',
-    items: [RAW_MEAT_ID, LEATHER_ID, 'string', ...FISH_SPECIES.map((f) => f.id)],
+    items: [RAW_MEAT_ID, LEATHER_ID, FUR_ID, 'string', ...FISH_SPECIES.map((f) => f.id)],
   },
   {
     id: 'food',
     name: 'Food',
     tagline: 'What keeps the hunger bar up',
-    items: ['berry', 'mushroom', COOKED_MEAT_ID, BREAD_ID],
+    items: ['berry', 'mushroom', COOKED_MEAT_ID, BREAD_ID, MUSHROOM_STEW_ID, WATER_FLASK_ID, BANDAGE_ID],
   },
   {
     id: 'farming',
@@ -118,13 +129,13 @@ export const RECIPE_BOOK_CATEGORIES: RecipeBookCategory[] = [
     id: 'placeable',
     name: 'Placeable Items',
     tagline: 'Built once, then left standing in the world',
-    items: ['campfire', CRAFTING_BENCH_ID, WALL_ID, CHEST_ID],
+    items: ['campfire', CRAFTING_BENCH_ID, WALL_ID, CHEST_ID, BEDROLL_ID],
   },
   {
     id: 'clothing',
     name: 'Clothing',
     tagline: 'Worn rather than held — armor and the backpack alike',
-    items: [WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, BACKPACK_ID],
+    items: [WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, BACKPACK_ID, FUR_COAT_ID],
   },
 ];
 
@@ -140,6 +151,8 @@ const ITEM_NAMES: Record<string, string> = {
   string: 'String',
   berry: 'Berry',
   mushroom: 'Mushroom',
+  [ICE_ID]: 'Ice',
+  [FUR_ID]: 'Fur',
 };
 
 /** The name to print on an item's book entry, recipe or not. */
@@ -167,11 +180,14 @@ const ITEM_NOTES: Record<string, string> = {
   string: 'Spun from a slain spider.',
   berry: 'Foraged growing wild — plains bushes and dark-forest ones alike. A quick bite, not a real meal.',
   mushroom: 'Foraged growing wild in the shade.',
+  [ICE_ID]: 'Mined from ice formations in the frozen tundra — a pickaxe multiplies the yield.',
+  [FUR_ID]: 'The white winter coat of an arctic fox, from the frozen tundra.',
 };
 
 /** Same idea as ITEM_NOTES, for the item's book entry when it isn't a Recipe. */
 export function noteFor(itemId: string): string {
   const fish = FISH_SPECIES_BY_ID[itemId];
+  if (fish?.frozenOnly) return `Reeled in through the ice of the tundra's frozen lake — a ${fish.rarity} catch found nowhere else.`;
   if (fish) return `Reeled in with a fishing rod — a ${fish.rarity} catch, from any lake or the southern sea.`;
   return ITEM_NOTES[itemId] ?? '';
 }
@@ -213,6 +229,11 @@ const ITEM_DESCRIPTIONS: Record<string, string> = {
   [WHEAT_SEED_ID]: 'Plant in a tilled plot. Grows into wheat to harvest.',
   [COOKED_MEAT_ID]: 'A proper meal.',
   [BREAD_ID]: 'The most filling food in the game.',
+  [WATER_FLASK_ID]: `Melted ice to drink anywhere: restores ${CONSUMABLE_THIRST_RESTORE[WATER_FLASK_ID]} thirst. Great for crossing the desert.`,
+  [MUSHROOM_STEW_ID]: `A hot meal: restores ${CONSUMABLE_WARMTH_RESTORE[MUSHROOM_STEW_ID]} warmth too — a portable campfire for the tundra.`,
+  [BANDAGE_ID]: `Patches you up on the spot: restores ${CONSUMABLE_HEALTH_RESTORE[BANDAGE_ID]} health. Click its slot to use.`,
+  [BEDROLL_ID]: 'Your respawn point: when you die, you wake up beside it. Survives your death. Only one at a time.',
+  [FUR_COAT_ID]: `Worn over your armor: blocks ${pct(FUR_COAT_COLD_REDUCTION)} of the cold, night and tundra alike. Select it to wear it.`,
 };
 
 /** One-paragraph "what is this / what does it do" for an item's tooltip. */
@@ -220,5 +241,6 @@ export function describeItem(itemId: string): string {
   let text = ITEM_DESCRIPTIONS[itemId] ?? noteFor(itemId);
   const food = FOOD_HUNGER_RESTORE[itemId];
   if (food) text = `${text ? text + ' ' : ''}Restores ${food} hunger. Click its slot to eat.`;
+  else if (CONSUMABLE_THIRST_RESTORE[itemId] || CONSUMABLE_WARMTH_RESTORE[itemId]) text = `${text} Click its slot to use.`;
   return text;
 }

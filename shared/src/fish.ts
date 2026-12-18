@@ -17,6 +17,12 @@ export interface FishSpecies {
   rarity: FishRarity;
   weight: number; // Relative catch odds
   color: FishColor;
+  /**
+   * Only bites through the ice of a frozen tundra lake (see World.ts's
+   * isFrozenLake) — and only there: ice fishing draws from these alone plus
+   * the ordinary commons, so the trek north is the only way to land one.
+   */
+  frozenOnly?: boolean;
 }
 
 export const FISH_SPECIES: FishSpecies[] = [
@@ -69,20 +75,41 @@ export const FISH_SPECIES: FishSpecies[] = [
     weight: 1,
     color: { body: '#a879c9', tail: '#7a4f9c' },
   },
+  {
+    id: 'fish_frost_pike',
+    name: 'Frost Pike',
+    rarity: 'rare',
+    weight: 14,
+    color: { body: '#cfe6f2', tail: '#86afc8' },
+    frozenOnly: true,
+  },
+  {
+    id: 'fish_glacier_char',
+    name: 'Glacier Char',
+    rarity: 'legendary',
+    weight: 4,
+    color: { body: '#e9a3a8', tail: '#b9676f' },
+    frozenOnly: true,
+  },
 ];
 
 export const FISH_SPECIES_BY_ID: Record<string, FishSpecies> = Object.fromEntries(
   FISH_SPECIES.map((f) => [f.id, f]),
 );
 
-const FISH_WEIGHT_TOTAL = FISH_SPECIES.reduce((sum, f) => sum + f.weight, 0);
-
-/** Picks a fish species, weighted by rarity — call once per catch. */
-export function pickRandomFish(rng: () => number = Math.random): FishSpecies {
-  let roll = rng() * FISH_WEIGHT_TOTAL;
-  for (const species of FISH_SPECIES) {
+/**
+ * Picks a fish species, weighted by rarity — call once per catch. `frozen`
+ * is true when the line went through the ice of a frozen tundra lake: those
+ * catches draw from the common species plus the frozen-only ones, while open
+ * water never yields a frozen-only species.
+ */
+export function pickRandomFish(rng: () => number = Math.random, frozen = false): FishSpecies {
+  const pool = FISH_SPECIES.filter((f) => (frozen ? f.frozenOnly || f.rarity === 'common' : !f.frozenOnly));
+  const total = pool.reduce((sum, f) => sum + f.weight, 0);
+  let roll = rng() * total;
+  for (const species of pool) {
     roll -= species.weight;
     if (roll <= 0) return species;
   }
-  return FISH_SPECIES[FISH_SPECIES.length - 1];
+  return pool[pool.length - 1];
 }

@@ -7,6 +7,8 @@ import {
   MAX_HUNGER,
   HUNGER_DECAY_RATE,
   TEMP_DECAY_RATE,
+  TUNDRA_DAY_COLD_RATE,
+  TUNDRA_NIGHT_COLD_MULTIPLIER,
   TEMP_REGEN_RATE,
   HEALTH_REGEN_RATE,
   HEALTH_REGEN_MIN_HUNGER,
@@ -33,6 +35,15 @@ import {
   PlayerLook,
   sanitizeLook,
 } from '@io-game/shared';
+
+/** What the environment adds to the cold this tick — see ServerPlayer.update. */
+export interface PlayerColdEnv {
+  /** Standing in the frozen tundra: cold by day too, colder by night. */
+  tundra: boolean;
+  /** 0..1 fraction of every temperature drop blocked (a worn fur coat). */
+  protection: number;
+}
+const NO_EXTRA_COLD: PlayerColdEnv = { tundra: false, protection: 0 };
 
 export class ServerPlayer {
   readonly id: string;
@@ -76,6 +87,11 @@ export class ServerPlayer {
   // it has no gameplay effect of its own here; Game.hotbarCapacity reads it
   // to decide whether the hotbar's slot cap is currently raised.
   backpack: string | null = null;
+
+  // Fur coat worn, or null — a fifth slot, toggled the same way (see
+  // Game.handleEquip). Game reads it (through Game.coatOf's ownership check)
+  // to scale down the cold — see ServerPlayer.update's `cold` argument.
+  coat: string | null = null;
 
   // Charges left in a held watering can, out of WATERING_CAN_MAX_CHARGES —
   // spent one per Game.handleWater, refilled to full in one tick by wading
@@ -161,6 +177,7 @@ export class ServerPlayer {
     this.torch = null;
     this.torchRemaining = 0;
     this.backpack = null;
+    this.coat = null;
     this.wateringCanCharges = WATERING_CAN_MAX_CHARGES;
     this.x = MAP_SIZE * (0.3 + Math.random() * 0.4);
     this.y = MAP_SIZE * (0.3 + Math.random() * 0.4);
@@ -174,6 +191,7 @@ export class ServerPlayer {
     inWater = false,
     thirstMultiplier = 1,
     maxTemperature = 100,
+    cold: PlayerColdEnv = NO_EXTRA_COLD,
   ): void {
     // ── Movement ────────────────────────────────────────────────────────────
     let dx = 0;
@@ -213,10 +231,18 @@ export class ServerPlayer {
     // overrides the day/night swing entirely. A lit torch only blunts that
     // swing (see TORCH_WARMTH_RATE's own comment) — night still wins, just
     // more slowly, so a torch is no substitute for an actual fire.
+    //
+    // The frozen tundra (see cold.tundra) makes the day cold too, and the
+    // night colder; a worn fur coat (cold.protection) blunts every drop.
+    const keepOut = 1 - cold.protection;
     if (nearFire) {
       this.temperature = Math.min(100, this.temperature + CAMPFIRE_WARMTH_RATE * dt);
     } else if (!isDay) {
-      const decay = TEMP_DECAY_RATE - (this.torch ? TORCH_WARMTH_RATE : 0);
+      const nightRate = TEMP_DECAY_RATE * (cold.tundra ? TUNDRA_NIGHT_COLD_MULTIPLIER : 1);
+      const decay = Math.max(0, nightRate * keepOut - (this.torch ? TORCH_WARMTH_RATE : 0));
+      this.temperature = Math.max(0, this.temperature - decay * dt);
+    } else if (cold.tundra) {
+      const decay = Math.max(0, TUNDRA_DAY_COLD_RATE * keepOut - (this.torch ? TORCH_WARMTH_RATE : 0));
       this.temperature = Math.max(0, this.temperature - decay * dt);
     } else {
       this.temperature = Math.min(100, this.temperature + TEMP_REGEN_RATE * dt);
@@ -225,7 +251,7 @@ export class ServerPlayer {
     // lowers maxTemperature when it's raining here and there's no fire to
     // shelter by. Above the cap you cool off at the night rate, not instantly.
     if (!nearFire && this.temperature > maxTemperature) {
-      this.temperature = Math.max(maxTemperature, this.temperature - TEMP_DECAY_RATE * dt);
+      this.temperature = Math.max(maxTemperature, this.temperature - TEMP_DECAY_RATE * keepOut * dt);
     }
 
     // Health regen when comfortable — but only for the living. Damage lands
@@ -277,6 +303,7 @@ export class ServerPlayer {
     armor: string | null = null,
     torch: string | null = null,
     backpack: string | null = null,
+    coat: string | null = null,
   ): PlayerState {
     return {
       id: this.id,
@@ -301,6 +328,7 @@ export class ServerPlayer {
       armor,
       torch,
       backpack,
+      coat,
       chat: this.chat,
       look: this.look,
       isMe,
