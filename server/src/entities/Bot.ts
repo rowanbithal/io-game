@@ -29,7 +29,18 @@ export class ServerBot {
   targetX = 0;
   targetY = 0;
 
-  /** Open water a fishing trip is aiming its cast at (target* is the dry spot to stand on). */
+  /**
+   * What a fully-geared bot is favouring right now — see Game.botResourcePriority.
+   * Re-rolled every BOT_FARM_FOCUS_TIME seconds so a maxed-out bot works its
+   * way round every kind of resource instead of parking on one.
+   */
+  farmFocus: string | null = null;
+  farmFocusTimer = 0;
+
+  /** How long the bot has been holding a swing because a player is in the arc. */
+  swingBlockedTimer = 0;
+
+  /** Open water a fishing trip (or a drink) is aiming at (target* is the dry spot to stand on). */
   castX = 0;
   castY = 0;
 
@@ -104,6 +115,9 @@ export class ServerBot {
     this.decisionTimer = 0;
     this.escapeTimer = 0;
     this.stuckTimer = 0;
+    this.swingBlockedTimer = 0;
+    this.farmFocus = null;
+    this.farmFocusTimer = 0;
     this.unreachable.clear();
     this.lastX = this.player.x;
     this.lastY = this.player.y;

@@ -417,6 +417,13 @@ export class World {
   private readonly navBlockCount = new Uint16Array(NAV_COLS * NAV_ROWS);
   /** Each solid resource's precomputed footprint cells, so death/respawn can toggle navBlockCount without rescanning. */
   private readonly navFootprint = new Map<string, number[]>();
+  /**
+   * 1 for every nav cell whose centre is lake or sea water (see isInWater).
+   * Baked once after generation — water never moves — and only consulted by
+   * searches that ask to avoid water (the bots: see Game.botSteer). Foxes
+   * ignore it and keep wading straight through, same as before.
+   */
+  private readonly navWater = new Uint8Array(NAV_COLS * NAV_ROWS);
 
   // ── Generation ─────────────────────────────────────────────────────────────
 
@@ -427,6 +434,7 @@ export class World {
     this.generateIslands();
     this.generateClusters(margin);
     this.buildNavGrid();
+    this.buildWaterMask();
 
     const area = MAP_SIZE * MAP_SIZE;
     // Dark-forest-confined scatter types are seeded over just the biome's own
@@ -690,6 +698,15 @@ export class World {
 
   // ── Fox navigation ─────────────────────────────────────────────────────────
 
+  /** Fills navWater — see its doc comment. */
+  private buildWaterMask(): void {
+    for (let cy = 0; cy < NAV_ROWS; cy++) {
+      for (let cx = 0; cx < NAV_COLS; cx++) {
+        if (this.isInWater((cx + 0.5) * NAV_CELL, (cy + 0.5) * NAV_CELL)) this.navWater[cy * NAV_COLS + cx] = 1;
+      }
+    }
+  }
+
   /** Stamps every solid resource's footprint into navBlockCount, inflated by FOX_MOVE_RADIUS. */
   private buildNavGrid(): void {
     for (const r of this.resources.values()) {
@@ -777,17 +794,21 @@ export class World {
     this.navFootprint.delete(id);
   }
 
-  /** True if the given flattened nav cell is solid. */
-  private cellBlocked(cell: number): boolean {
-    return this.navBlockCount[cell] > 0;
+  /**
+   * True if the given flattened nav cell is solid — or, with `avoidWater`,
+   * water too (see navWater). A player can wade, but only for MAX_AIR seconds
+   * before drowning, so a bot routed straight across a lake dies in it.
+   */
+  private cellBlocked(cell: number, avoidWater = false): boolean {
+    return this.navBlockCount[cell] > 0 || (avoidWater && this.navWater[cell] === 1);
   }
 
   /** True if (x, y) sits in a blocked nav cell, or off the map entirely. */
-  isNavBlocked(x: number, y: number): boolean {
+  isNavBlocked(x: number, y: number, avoidWater = false): boolean {
     const cx = Math.floor(x / NAV_CELL);
     const cy = Math.floor(y / NAV_CELL);
     if (cx < 0 || cy < 0 || cx >= NAV_COLS || cy >= NAV_ROWS) return true;
-    return this.cellBlocked(cy * NAV_COLS + cx);
+    return this.cellBlocked(cy * NAV_COLS + cx, avoidWater);
   }
 
   /**
@@ -795,13 +816,13 @@ export class World {
    * ground. Sampled at half-cell steps against the same grid paths are traced
    * through, so "clear" here means exactly what "free cell" means there.
    */
-  hasClearPath(x0: number, y0: number, x1: number, y1: number): boolean {
+  hasClearPath(x0: number, y0: number, x1: number, y1: number, avoidWater = false): boolean {
     const dx = x1 - x0;
     const dy = y1 - y0;
     const steps = Math.ceil(Math.hypot(dx, dy) / (NAV_CELL / 2));
     for (let i = 0; i <= steps; i++) {
       const t = steps === 0 ? 0 : i / steps;
-      if (this.isNavBlocked(x0 + dx * t, y0 + dy * t)) return false;
+      if (this.isNavBlocked(x0 + dx * t, y0 + dy * t, avoidWater)) return false;
     }
     return true;
   }
@@ -822,8 +843,43 @@ export class World {
     return free ? { x: (free.cx + 0.5) * NAV_CELL, y: (free.cy + 0.5) * NAV_CELL } : null;
   }
 
+  /**
+   * Nearest walkable dry-land point to (x, y), searched ring by ring out to
+   * `maxRadius` world units — the way back to shore for a bot that has ended
+   * up wading (see Game.botLeaveWater). Null if nothing within reach is dry.
+   */
+  nearestDryPoint(x: number, y: number, maxRadius = 600): { x: number; y: number } | null {
+    const cx = Math.floor(x / NAV_CELL);
+    const cy = Math.floor(y / NAV_CELL);
+    const maxR = Math.ceil(maxRadius / NAV_CELL);
+    let bestCx = -1;
+    let bestCy = -1;
+    let bestDist = Infinity;
+    for (let r = 1; r <= maxR; r++) {
+      // Rings are square, so the first hit isn't necessarily the closest —
+      // finish the ring and keep the genuinely nearest dry cell on it.
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= NAV_COLS || ny >= NAV_ROWS) continue;
+          if (this.cellBlocked(ny * NAV_COLS + nx, true)) continue;
+          const d = dx * dx + dy * dy;
+          if (d < bestDist) {
+            bestDist = d;
+            bestCx = nx;
+            bestCy = ny;
+          }
+        }
+      }
+      if (bestCx >= 0) return { x: (bestCx + 0.5) * NAV_CELL, y: (bestCy + 0.5) * NAV_CELL };
+    }
+    return null;
+  }
+
   /** Nearest walkable cell to (cx, cy), searched outward ring by ring. */
-  private nearestFreeCell(cx: number, cy: number): { cx: number; cy: number } | null {
+  private nearestFreeCell(cx: number, cy: number, avoidWater = false): { cx: number; cy: number } | null {
     for (let r = 1; r <= NAV_GOAL_SEARCH_RADIUS; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
@@ -831,7 +887,7 @@ export class World {
           const nx = cx + dx;
           const ny = cy + dy;
           if (nx < 0 || ny < 0 || nx >= NAV_COLS || ny >= NAV_ROWS) continue;
-          if (!this.cellBlocked(ny * NAV_COLS + nx)) return { cx: nx, cy: ny };
+          if (!this.cellBlocked(ny * NAV_COLS + nx, avoidWater)) return { cx: nx, cy: ny };
         }
       }
     }
@@ -850,7 +906,13 @@ export class World {
    * waypoint whose neighbours can already see each other, so a fox runs a few
    * long diagonals instead of stair-stepping cell by cell.
    */
-  findPath(fromX: number, fromY: number, toX: number, toY: number): { x: number; y: number }[] | null {
+  findPath(
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    avoidWater = false,
+  ): { x: number; y: number }[] | null {
     const startCx = Math.floor(fromX / NAV_CELL);
     const startCy = Math.floor(fromY / NAV_CELL);
     if (startCx < 0 || startCy < 0 || startCx >= NAV_COLS || startCy >= NAV_ROWS) return null;
@@ -860,8 +922,8 @@ export class World {
     if (goalCx < 0 || goalCy < 0 || goalCx >= NAV_COLS || goalCy >= NAV_ROWS) return null;
 
     let goalRelocated = false;
-    if (this.cellBlocked(goalCy * NAV_COLS + goalCx)) {
-      const free = this.nearestFreeCell(goalCx, goalCy);
+    if (this.cellBlocked(goalCy * NAV_COLS + goalCx, avoidWater)) {
+      const free = this.nearestFreeCell(goalCx, goalCy, avoidWater);
       if (!free) return null;
       goalCx = free.cx;
       goalCy = free.cy;
@@ -909,13 +971,13 @@ export class World {
           if (nx < 0 || ny < 0 || nx >= NAV_COLS || ny >= NAV_ROWS) continue;
 
           const neighbor = ny * NAV_COLS + nx;
-          if (this.cellBlocked(neighbor)) continue;
+          if (this.cellBlocked(neighbor, avoidWater)) continue;
 
           // Don't cut a diagonal past the corner of an obstacle — that would
           // thread a fox through a gap it can't physically fit through.
           if (dx !== 0 && dy !== 0) {
-            if (this.cellBlocked(cy * NAV_COLS + nx)) continue;
-            if (this.cellBlocked(ny * NAV_COLS + cx)) continue;
+            if (this.cellBlocked(cy * NAV_COLS + nx, avoidWater)) continue;
+            if (this.cellBlocked(ny * NAV_COLS + cx, avoidWater)) continue;
           }
 
           const tentative = baseG + (dx !== 0 && dy !== 0 ? SQRT2 : 1);
@@ -948,7 +1010,7 @@ export class World {
       points[points.length - 1] = { x: toX, y: toY };
     }
 
-    return this.simplifyPath(fromX, fromY, points);
+    return this.simplifyPath(fromX, fromY, points, avoidWater);
   }
 
   /** Greedy string-pull: keep a waypoint only when the previous one can't already see past it. */
@@ -956,6 +1018,7 @@ export class World {
     fromX: number,
     fromY: number,
     points: { x: number; y: number }[],
+    avoidWater = false,
   ): { x: number; y: number }[] {
     const out: { x: number; y: number }[] = [];
     let anchorX = fromX;
@@ -963,7 +1026,7 @@ export class World {
 
     for (let i = 0; i < points.length; i++) {
       const isLast = i === points.length - 1;
-      if (isLast || !this.hasClearPath(anchorX, anchorY, points[i + 1].x, points[i + 1].y)) {
+      if (isLast || !this.hasClearPath(anchorX, anchorY, points[i + 1].x, points[i + 1].y, avoidWater)) {
         out.push(points[i]);
         anchorX = points[i].x;
         anchorY = points[i].y;
