@@ -77,8 +77,10 @@ export class ServerResource {
   readonly type: ResourceType;
   readonly x: number;
   readonly y: number;
-  /** 1 for an ordinary resource, >1 for the oversized dark forest variants. */
+  /** 1 for an ordinary resource, >1 for the oversized dark forest variants and a quarry's big rocks, <1 for its small ones. */
   readonly sizeScale: number;
+  /** True when sizeScale was picked by world generation rather than derived from position — sent to clients (ResourceState.scale). */
+  private readonly pickedScale: boolean;
 
   hp: number;
   readonly maxHp: number;
@@ -100,12 +102,13 @@ export class ServerResource {
   /** Fraction of this resource's total yield already handed out, 0..1. */
   private paidFraction = 0;
 
-  constructor(type: ResourceType, x: number, y: number) {
+  constructor(type: ResourceType, x: number, y: number, sizeScale?: number) {
     this.id = `r${nextId++}`;
     this.type = type;
     this.x = x;
     this.y = y;
-    this.sizeScale = resourceSizeScale(type, x, y);
+    this.pickedScale = sizeScale !== undefined;
+    this.sizeScale = sizeScale ?? resourceSizeScale(type, x, y);
     this.maxHp = scaledHp(type, this.sizeScale);
     this.hp = this.maxHp;
   }
@@ -193,6 +196,7 @@ export class ServerResource {
     // Flagged for a moment after a respawn so clients can pop it back in,
     // rather than having it simply reappear.
     if (Date.now() - this.respawnedAt < FRESH_MS) state.fresh = true;
+    if (this.pickedScale) state.scale = this.sizeScale;
     return state;
   }
 }

@@ -16,6 +16,13 @@ export interface ResourceState {
   maxHp: number;
   /** Set for about a second after it respawns — the client plays its "pop" back in (see Renderer's pop animation). */
   fresh?: true;
+  /**
+   * Size relative to the type's ordinary one, when the world picked it at
+   * generation rather than it following from position — a quarry's big or
+   * small rocks (see BIG_ROCK_SCALE). Absent means "work it out from where
+   * it stands" (resourceSizeScale), as before.
+   */
+  scale?: number;
 }
 
 // ── Farming ──────────────────────────────────────────────────────────────────

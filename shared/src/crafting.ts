@@ -213,7 +213,7 @@ export const RECIPES: Recipe[] = [
     name: 'Wooden Wall',
     icon: '🧱',
     cost: { wood: 25 },
-    craftTime: 5,
+    craftTime: 2,
     placeAs: WALL_ID,
   },
   {

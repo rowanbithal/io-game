@@ -75,7 +75,11 @@ const NIGHT_MULTIPLY = [62, 82, 142];
 const GOLDEN = [255, 170, 70];
 const DUSK = [200, 80, 150];
 const DAWN = [255, 150, 120];
-const RAIN_MULTIPLY = [150, 162, 180];
+const RAIN_MULTIPLY = [128, 146, 176];
+/** Soft-lit over the rain's multiply to deepen shadows — contrast, not murk. */
+const RAIN_DEPTH = [28, 40, 72];
+/** How much colour full rain takes out. Kept small: the multiply already does the mood. */
+const RAIN_DESATURATE = 0.1;
 
 export class Atmosphere {
   /** Current eased rain strength 0..1 — read by the grade, clouds, vignette and HUD. */
@@ -440,12 +444,21 @@ export class Atmosphere {
       ctx.fillRect(0, 0, W, H);
     }
     if (this.rain > 0.01) {
+      // Rain darkens and cools the scene rather than greying it out: a
+      // multiply toward slate blue keeps every hue (wet grass still reads
+      // green, wet sand still gold), then a soft-light pass toward a deep
+      // blue deepens the shadows so the scene gains contrast instead of
+      // going flat. Only a touch of desaturation is left on top — this used
+      // to wash a third of the colour out, which is what made storms look
+      // milky and washed out.
       ctx.globalCompositeOperation = 'multiply';
-      ctx.fillStyle = rgba(RAIN_MULTIPLY, this.rain * 0.45);
+      ctx.fillStyle = rgba(RAIN_MULTIPLY, this.rain * 0.5);
       ctx.fillRect(0, 0, W, H);
-      // Wash some saturation out — rainy light is flat and grey.
+      ctx.globalCompositeOperation = 'soft-light';
+      ctx.fillStyle = rgba(RAIN_DEPTH, this.rain * 0.35);
+      ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'saturation';
-      ctx.fillStyle = `rgba(128,128,128,${(this.rain * 0.35).toFixed(3)})`;
+      ctx.fillStyle = `rgba(128,128,128,${(this.rain * RAIN_DESATURATE).toFixed(3)})`;
       ctx.fillRect(0, 0, W, H);
     }
     ctx.restore();
