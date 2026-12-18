@@ -1,10 +1,10 @@
-import { MAP_SIZE } from './constants';
+import { MAP_SIZE, DARK_FOREST_BAND, SEA_BAND, SEA_SAND_WIDTH } from './constants';
 import { RECIPES } from './crafting';
 import { FISH_SPECIES, FishRarity } from './fish';
 
 // ── Central marketplace ──────────────────────────────────────────────────────
-// A fixed plaza dead in the middle of the map (always plains — the dark
-// forest, desert, tundra and sea all sit around the edges). Like the dark
+// A fixed clearing in the middle of the plains — halfway between the dark
+// forest's edge and the top of the beach, centred left to right. Like the dark
 // forest band it is a pure function of MAP_SIZE, so the server (safe zone,
 // collision, selling) and the client (drawing the plaza, stands, shops and
 // NPCs) agree on every position without anything crossing the network.
@@ -19,23 +19,23 @@ import { FISH_SPECIES, FishRarity } from './fish';
 // MarketStand.buys and Game.handleMarketSell).
 
 export const MARKET_X = MAP_SIZE / 2;
-export const MARKET_Y = MAP_SIZE / 2;
-/** The safe zone and the paved plaza's radius. */
-export const MARKET_RADIUS = 420;
+export const MARKET_Y = Math.round((DARK_FOREST_BAND + SEA_BAND - SEA_SAND_WIDTH) / 2);
+/** The safe zone's radius — marked on the ground by a ring of fence posts. */
+export const MARKET_RADIUS = 320;
 /** Extra margin kept clear of trees/rocks/lakes around the plaza, so its edge isn't crowded. */
 export const MARKET_CLEARING_MARGIN = 60;
-/** Ring the eight stands sit on. */
-export const MARKET_STAND_RING = 235;
-/** Ring the four shop buildings sit on, between the stands. */
-export const MARKET_SHOP_RING = 355;
+/** Ring the stands sit on. */
+export const MARKET_STAND_RING = 180;
+/** Ring the two shop buildings sit on, between the stands. */
+export const MARKET_SHOP_RING = 258;
 /** How close (to a stand's centre) a player must be to trade with its merchant. */
 export const STAND_USE_RADIUS = 110;
 /** Solid radius of a stand, for players and pathing. */
 export const STAND_COLLISION_RADIUS = 36;
 /** Solid radius of a shop building. */
 export const SHOP_COLLISION_RADIUS = 46;
-/** The central fountain's solid radius. */
-export const FOUNTAIN_RADIUS = 42;
+/** The central well's solid radius. */
+export const FOUNTAIN_RADIUS = 24;
 
 /** Which way a stand's counter (and its merchant) faces — the side toward the plaza's centre. */
 export type Facing = 'up' | 'down' | 'left' | 'right';
@@ -135,8 +135,7 @@ interface StandDef extends Omit<MarketStand, 'x' | 'y' | 'facing' | 'buys'> {
   goods: string[];
 }
 
-// Clockwise from north. Each lands on one of eight evenly spaced slots on
-// MARKET_STAND_RING; the gaps between them are the plaza's ways in.
+// Clockwise from north, evenly spaced on MARKET_STAND_RING.
 const STAND_DEFS: StandDef[] = [
   {
     id: 'lumber',
@@ -144,7 +143,7 @@ const STAND_DEFS: StandDef[] = [
     blurb: 'Wood and anything made of wood',
     awning: ['#c0392b', '#f5e6c8'],
     look: { hair: 2, skin: 2, hat: 2 },
-    shouts: ['Timber! Buying timber!', 'Old axes? I\'ll take them!', 'Walls, benches, chests — all wanted!'],
+    shouts: ['Timber! Buying timber!', 'Old axes? I\'ll take them!'],
     goods: [
       'wood', 'wooden_axe', 'wooden_pickaxe', 'wooden_sword', 'wooden_armor', 'wall', 'campfire',
       'crafting_bench', 'chest', 'torch', 'wooden_hoe', 'fishing_rod',
@@ -156,64 +155,44 @@ const STAND_DEFS: StandDef[] = [
     blurb: 'Stone and stone gear',
     awning: ['#7f8c8d', '#ecf0f1'],
     look: { hair: 5, skin: 1, hat: 1 },
-    shouts: ['Solid stone, solid prices!', 'Bring me your rocks!', 'Stone tools bought here!'],
+    shouts: ['Bring me your rocks!', 'Stone tools bought here!'],
     goods: ['stone', 'stone_axe', 'stone_pickaxe', 'stone_sword', 'stone_armor', 'watering_can'],
   },
   {
-    id: 'goldsmith',
-    name: 'Goldsmith',
-    blurb: 'Gold and golden gear',
+    id: 'jeweller',
+    name: 'Jeweller',
+    blurb: 'Gold, diamonds and precious gear',
     awning: ['#f1c40f', '#8e44ad'],
     look: { hair: 1, skin: 3, hat: 3 },
-    shouts: ['Gold! Glittering gold!', 'Top score for golden tools!', 'Shiny things wanted!'],
-    goods: ['gold', 'gold_axe', 'gold_pickaxe', 'gold_sword', 'gold_armor'],
-  },
-  {
-    id: 'gems',
-    name: 'Gem Dealer',
-    blurb: 'Diamonds and diamond gear',
-    awning: ['#2ecc71', '#16a085'],
-    look: { hair: 6, skin: 0, hat: 3 },
-    shouts: ['Diamonds are forever!', 'Rare gems, rare rewards!', 'Psst... got any diamonds?'],
-    goods: ['diamond', 'diamond_axe', 'diamond_pickaxe', 'diamond_sword', 'diamond_armor'],
-  },
-  {
-    id: 'grocer',
-    name: 'Greengrocer',
-    blurb: 'Berries, wheat, mushrooms and baked goods',
-    awning: ['#27ae60', '#f9e79f'],
-    look: { hair: 3, skin: 1, hat: 4 },
-    shouts: ['Fresh berries wanted!', 'Wheat and bread, bought daily!', 'Mushrooms! Any mushrooms?'],
+    shouts: ['Gold and diamonds wanted!', 'Top score for shiny things!'],
     goods: [
-      'berry', 'mushroom', 'wheat', 'berry_seed', 'wheat_seed', 'bread', 'mushroom_stew',
+      'gold', 'gold_axe', 'gold_pickaxe', 'gold_sword', 'gold_armor',
+      'diamond', 'diamond_axe', 'diamond_pickaxe', 'diamond_sword', 'diamond_armor',
     ],
   },
   {
-    id: 'fish',
-    name: 'Fishmonger',
-    blurb: 'Every fish that swims',
-    awning: ['#2980b9', '#ecf0f1'],
-    look: { hair: 4, skin: 0, hat: 2 },
-    shouts: ['Fresh fish! Fresh fish!', 'Golden carp? Name your price!', 'Ice-cold catches wanted!'],
-    goods: FISH_SPECIES.map((f) => f.id),
-  },
-  {
-    id: 'tanner',
-    name: 'Tanner & Furrier',
-    blurb: 'Hides, furs, string and meat',
-    awning: ['#a0522d', '#f0d9b5'],
-    look: { hair: 2, skin: 4, hat: 0 },
-    shouts: ['Leather and furs!', 'Spider silk, good price!', 'Meat for the stew pot!'],
-    goods: ['leather', 'fur', 'string', 'meat', 'cooked_meat', 'backpack', 'bandage', 'fur_coat', 'bedroll'],
+    id: 'provisions',
+    name: 'Grocer & Fishmonger',
+    blurb: 'Food, crops and fish',
+    awning: ['#27ae60', '#f9e79f'],
+    look: { hair: 3, skin: 1, hat: 4 },
+    shouts: ['Fresh fish! Fresh berries!', 'Wheat and bread bought daily!'],
+    goods: [
+      'berry', 'mushroom', 'wheat', 'berry_seed', 'wheat_seed', 'bread', 'mushroom_stew', 'cooked_meat',
+      ...FISH_SPECIES.map((f) => f.id),
+    ],
   },
   {
     id: 'curios',
-    name: 'Desert & Frost Curios',
-    blurb: 'Cactus, ice and exotic wares',
+    name: 'Hides & Curios',
+    blurb: 'Cactus, ice, hides and furs',
     awning: ['#e67e22', '#5dade2'],
-    look: { hair: 7, skin: 3, hat: 4 },
-    shouts: ['Cactus! Top score for cactus!', 'Ice from the far north!', 'Exotic goods wanted!'],
-    goods: ['cactus', 'ice', 'ice_pack', 'water_flask'],
+    look: { hair: 7, skin: 3, hat: 2 },
+    shouts: ['Cactus! Top score for cactus!', 'Furs and leather wanted!'],
+    goods: [
+      'cactus', 'ice', 'ice_pack', 'water_flask', 'leather', 'fur', 'string', 'meat',
+      'backpack', 'bandage', 'fur_coat', 'bedroll',
+    ],
   },
 ];
 
@@ -243,16 +222,22 @@ export const MARKET_STANDS_BY_ID: Record<string, MarketStand> = Object.fromEntri
   MARKET_STANDS.map((s) => [s.id, s]),
 );
 
-const SHOP_DEFS: Omit<MarketShop, 'x' | 'y' | 'facing'>[] = [
-  { id: 'bakery', name: 'Bakery', roof: '#c0392b' },
-  { id: 'tavern', name: 'Tavern', roof: '#2c3e50' },
-  { id: 'tailor', name: 'Tailor', roof: '#8e44ad' },
-  { id: 'smithy', name: 'Smithy', roof: '#d35400' },
+/** Angle (radians, 0 = east) halfway between stand `i` and the next one. */
+export function marketGapAngle(i: number): number {
+  return -Math.PI / 2 + ((i + 0.5) / STAND_DEFS.length) * Math.PI * 2;
+}
+
+const SHOP_DEFS: (Omit<MarketShop, 'x' | 'y' | 'facing'> & { gap: number })[] = [
+  { id: 'bakery', name: 'Bakery', roof: '#c0392b', gap: 0 },
+  { id: 'tavern', name: 'Tavern', roof: '#2c3e50', gap: 3 },
 ];
 
-/** Decorative wooden shop buildings, on the diagonals between stands. */
-export const MARKET_SHOPS: MarketShop[] = SHOP_DEFS.map((def, i) => {
-  const angle = -Math.PI / 4 + (i / SHOP_DEFS.length) * Math.PI * 2 + Math.PI / 8;
+/** Gaps between stands that lead out of the market (the others have a shop in them). */
+export const MARKET_ENTRANCE_GAPS: number[] = STAND_DEFS.map((_, i) => i).filter((i) => !SHOP_DEFS.some((d) => d.gap === i));
+
+/** Decorative wooden shop buildings, in two of the gaps between stands. */
+export const MARKET_SHOPS: MarketShop[] = SHOP_DEFS.map(({ gap, ...def }) => {
+  const angle = marketGapAngle(gap);
   return {
     ...def,
     x: Math.round(MARKET_X + Math.cos(angle) * MARKET_SHOP_RING),

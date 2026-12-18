@@ -6,21 +6,20 @@ import {
   MARKET_STANDS,
   MARKET_SHOPS,
   MARKET_STAND_RING,
+  MARKET_ENTRANCE_GAPS,
+  marketGapAngle,
   MarketStand,
   MarketShop,
   Facing,
   FOUNTAIN_RADIUS,
   mulberry32,
-  HAIR_COLORS,
-  SKIN_COLORS,
-  HATS,
 } from '@io-game/shared';
 import type { Camera } from '../Camera';
 
 // ── The central marketplace, drawn ───────────────────────────────────────────
-// Everything here is cosmetic and client-only: the plaza's cobbles, the
-// fountain, the eight merchant stands, four shops, barrels/crates/planters,
-// bunting, lanterns, and the NPCs who keep the place busy. Positions come
+// Everything here is cosmetic and client-only: the dirt paths, the well,
+// the merchant stands, two shops, a few crates and barrels, lanterns, the
+// fence marking the edge, and a handful of NPCs. Positions come
 // from shared/market.ts (the server uses the same ones for collision and
 // selling); NPC motion is a pure function of the clock, so it costs no
 // network traffic at all.
@@ -73,61 +72,59 @@ function shade(hex: string, amt: number): string {
   return `rgb(${r},${g},${b})`;
 }
 
-// ── Plaza ground ─────────────────────────────────────────────────────────────
+// ── Ground: dirt paths through the grass ─────────────────────────────────────
+// No paving — just trodden earth: a clearing round the well, a path ringing
+// past every stand, spokes from the well out to each stand, and the ways in.
+// Everything else stays grass (transparent here, so the world's own grass
+// shows through).
 
-const COBBLES = ['#b9a98b', '#ad9c7c', '#c4b597', '#a39274', '#bcae92'];
-const MORTAR = '#857761';
-const ROSETTE = ['#8e9aa5', '#a3adb6', '#7d8893'];
-const TERRACOTTA = ['#b8643c', '#c97a4e', '#a65532'];
+const DIRT = ['#9b7653', '#8f6c4a', '#a7815d', '#94704d'];
 
-function buildPlaza(): HTMLCanvasElement {
-  const R = Math.ceil(MARKET_RADIUS / B) + 4; // a few blocks of jagged fringe
+/** Distance from point p to segment ab, in the same units. */
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const k = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - (ax + dx * k), py - (ay + dy * k));
+}
+
+function buildGround(): HTMLCanvasElement {
+  const R = Math.ceil((MARKET_RADIUS + 40) / B);
   const size = R * 2;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const rim = MARKET_RADIUS / B;
-  const standR = MARKET_STAND_RING / B;
+  const ring = MARKET_STAND_RING / B;
+  // Path segments, in blocks relative to the centre.
+  const segs: [number, number, number, number, number][] = [];
+  for (const st of MARKET_STANDS) segs.push([0, 0, (st.x - MARKET_X) / B, (st.y - MARKET_Y) / B, 2.6]);
+  for (const g of MARKET_ENTRANCE_GAPS) {
+    const a = marketGapAngle(g);
+    segs.push([Math.cos(a) * (ring - 4), Math.sin(a) * (ring - 4), Math.cos(a) * R, Math.sin(a) * R, 3.4]);
+  }
+  for (const sh of MARKET_SHOPS) {
+    const a = Math.atan2(sh.y - MARKET_Y, sh.x - MARKET_X);
+    segs.push([Math.cos(a) * (ring - 4), Math.sin(a) * (ring - 4), Math.cos(a) * (MARKET_RADIUS / B - 12), Math.sin(a) * (MARKET_RADIUS / B - 12), 2.4]);
+  }
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const gx = x - R + 0.5;
       const gy = y - R + 0.5;
       const r = Math.hypot(gx, gy);
-      // Jagged rim: cobbles thin out into the grass over the last few blocks.
-      const fringe = rim - 2 + hash2(Math.round(Math.atan2(gy, gx) * 40), 7) * 4;
-      if (r > fringe) continue;
-
-      let color: string;
-      if (r > fringe - 1.6) {
-        // Darker kerb stones right at the edge.
-        color = hash2(x, y, 3) < 0.5 ? '#8c7d64' : '#97876c';
-      } else if (r < FOUNTAIN_RADIUS / B + 5) {
-        // Fan of blue-grey setts around the fountain.
-        const ring = Math.floor(r / 1.6);
-        const seg = Math.floor(((Math.atan2(gy, gx) + Math.PI) / (Math.PI * 2)) * (8 + ring * 4));
-        const edge = r % 1.6 < 0.35;
-        color = edge ? '#6c7782' : ROSETTE[(ring + seg) % ROSETTE.length];
-      } else if (Math.abs(r - (FOUNTAIN_RADIUS / B + 7)) < 1 || Math.abs(r - (standR - 11)) < 0.8) {
-        // Terracotta bands — one around the fountain, one inside the stands.
-        color = TERRACOTTA[Math.floor(hash2(x, y, 5) * TERRACOTTA.length)];
-      } else {
-        // Running-bond cobbles: rows two blocks tall, stones three wide.
-        const row = Math.floor(y / 2);
-        const off = row % 2 ? 1 : 0;
-        const col = Math.floor((x + off) / 3);
-        const inRowY = y % 2;
-        const inColX = (x + off) % 3;
-        if (inColX === 2 && inRowY === 1) color = MORTAR;
-        else {
-          const base = COBBLES[Math.floor(hash2(col, row, 1) * COBBLES.length)];
-          // Low-frequency wear so the paving isn't one flat tone.
-          const wear = hash2(Math.floor(x / 9), Math.floor(y / 9), 9) * 0.12 - 0.06;
-          color = shade(base, inColX === 0 && inRowY === 0 ? 0.12 + wear : inRowY === 1 ? -0.08 + wear : wear);
-        }
-      }
-      ctx.fillStyle = color;
+      // How far inside a path this block is (>0 = dirt), with a ragged edge.
+      const wobble = (hash2(x, y, 2) - 0.5) * 1.3;
+      let depth = 8 - r; // clearing round the well
+      depth = Math.max(depth, 3.6 - Math.abs(r - ring) * 1); // ring path past the stands
+      for (const [ax, ay, bx, by, w] of segs) depth = Math.max(depth, w - segDist(gx, gy, ax, ay, bx, by));
+      depth += wobble;
+      if (depth <= 0) continue;
+      let c = DIRT[Math.floor(hash2(x, y, 4) * DIRT.length)];
+      if (depth < 0.9) c = shade(c, 0.1); // dusty, lighter edge
+      else if (hash2(x, y, 8) < 0.06) c = '#7a5a3c'; // ruts
+      else if (hash2(x, y, 9) < 0.035) c = '#b9a48a'; // pebbles
+      ctx.fillStyle = c;
       ctx.fillRect(x, y, 1, 1);
     }
   }
@@ -184,111 +181,71 @@ function smooth(u: number): number {
   return u * u * (3 - 2 * u);
 }
 
-const NPC_NAMES = [
-  'Villager', 'Shopper', 'Farmer', 'Traveller', 'Townsfolk', 'Merchant\'s Aide', 'Wanderer', 'Pilgrim',
-];
-
 function buildWalkers(): Walker[] {
-  const rng = mulberry32(0x6d61726b);
-  const look = (): Walker['look'] => ({
-    hair: Math.floor(rng() * HAIR_COLORS.length),
-    skin: Math.floor(rng() * SKIN_COLORS.length),
-    hat: Math.floor(rng() * HATS.length),
-  });
-  const walkers: Walker[] = [];
-  const name = (): string => NPC_NAMES[Math.floor(rng() * NPC_NAMES.length)];
-
-  // Strollers circling the fountain at different radii, speeds and directions,
-  // with the odd pause to admire it.
-  for (let i = 0; i < 6; i++) {
-    const r0 = 95 + rng() * 60;
-    const dir = rng() < 0.5 ? 1 : -1;
-    const speed = (28 + rng() * 18) / r0; // rad/s
-    const phase = rng() * Math.PI * 2;
-    const wobble = rng() * Math.PI * 2;
-    const P = 9 + rng() * 6; // pause rhythm
-    walkers.push({
-      id: `npc:stroll${i}`,
-      name: name(),
-      look: look(),
-      at(t) {
-        // a(t) = w(t - P/2π·sin(2πt/P)) — speed dips to zero once per P.
-        const a = phase + dir * speed * (t - (P / (Math.PI * 2)) * Math.sin((Math.PI * 2 * t) / P));
-        const r = r0 + 10 * Math.sin(t * 0.21 + wobble);
-        const x = MARKET_X + Math.cos(a) * r;
-        const y = MARKET_Y + Math.sin(a) * r;
-        const moving = 1 - Math.cos((Math.PI * 2 * t) / P);
-        // Facing along the path; while stopped, turn to face the fountain.
-        const along = a + dir * Math.PI / 2;
-        const inward = a + Math.PI;
-        return { x, y, angle: moving > 0.15 ? along : inward };
-      },
-    });
-  }
-
-  // Shoppers browsing from stand to stand around the inside of the ring.
-  const browseR = MARKET_STAND_RING - 62;
-  for (let i = 0; i < 5; i++) {
-    const startStand = Math.floor(rng() * MARKET_STANDS.length);
-    const dir = rng() < 0.5 ? 1 : -1;
-    const dwell = 4 + rng() * 4;
-    const walk = 3.2 + rng() * 1.2;
-    const offset = rng() * (dwell + walk);
-    const step = (Math.PI * 2) / MARKET_STANDS.length;
-    walkers.push({
-      id: `npc:browse${i}`,
+  const browseR = MARKET_STAND_RING - 55;
+  const step = (Math.PI * 2) / MARKET_STANDS.length;
+  // A shopper going stall to stall round the ring path, a villager walking
+  // in and out along one of the ways in, and one strolling round the well.
+  const entrance = marketGapAngle(MARKET_ENTRANCE_GAPS[1] ?? 0);
+  return [
+    {
+      id: 'npc:browse0',
       name: 'Shopper',
-      look: look(),
+      look: { hair: 4, skin: 1, hat: 4 },
       at(t) {
-        const tt = t + offset;
-        const leg = Math.floor(tt / (dwell + walk));
-        const u = tt - leg * (dwell + walk);
-        const base = -Math.PI / 2 + (startStand + dir * leg) * step;
+        const dwell = 6;
+        const walk = 4;
+        const leg = Math.floor(t / (dwell + walk));
+        const u = t - leg * (dwell + walk);
+        const base = -Math.PI / 2 + leg * step;
         const k = u < dwell ? 0 : smooth((u - dwell) / walk);
-        const a = base + dir * step * k;
-        const x = MARKET_X + Math.cos(a) * browseR;
-        const y = MARKET_Y + Math.sin(a) * browseR;
-        // Looking at the stall while browsing, along the ring while walking.
-        return { x, y, angle: u < dwell ? a : a + dir * Math.PI / 2 };
+        const a = base + step * k;
+        return {
+          x: MARKET_X + Math.cos(a) * browseR,
+          y: MARKET_Y + Math.sin(a) * browseR,
+          angle: u < dwell ? a : a + Math.PI / 2,
+        };
       },
-    });
-  }
-
-  // Comers and goers: walking the spokes between the stands — out to a shop
-  // door or off the plaza, and back to the fountain.
-  for (let i = 0; i < 8; i++) {
-    const a = -Math.PI / 2 + Math.PI / 8 + (i / 8) * Math.PI * 2;
-    const toShop = MARKET_SHOPS.some((s) => Math.abs(Math.atan2(s.y - MARKET_Y, s.x - MARKET_X) - a) < 0.05 || Math.abs(Math.atan2(s.y - MARKET_Y, s.x - MARKET_X) - a + Math.PI * 2) < 0.05);
-    const inner = 85 + rng() * 20;
-    const outer = toShop ? 292 : MARKET_RADIUS + 30;
-    const period = 22 + rng() * 10;
-    const offset = rng() * period;
-    const side = (rng() - 0.5) * 14;
-    walkers.push({
-      id: `npc:spoke${i}`,
-      name: name(),
-      look: look(),
+    },
+    {
+      id: 'npc:visitor0',
+      name: 'Villager',
+      look: { hair: 1, skin: 3, hat: 1 },
       at(t) {
-        const k = shuttle(t + offset, period, 0.12);
-        const prev = shuttle(t + offset - 0.05, period, 0.12);
-        const r = inner + (outer - inner) * k;
-        const px = -Math.sin(a) * side;
-        const py = Math.cos(a) * side;
-        const x = MARKET_X + Math.cos(a) * r + px;
-        const y = MARKET_Y + Math.sin(a) * r + py;
-        const out = k >= prev;
+        const k = shuttle(t, 30, 0.15);
+        const prev = shuttle(t - 0.05, 30, 0.15);
+        const r = 60 + (MARKET_RADIUS + 20 - 60) * k;
         const still = Math.abs(k - prev) < 1e-4;
-        return { x, y, angle: still ? (k > 0.5 ? a + Math.PI : a) : out ? a : a + Math.PI };
+        return {
+          x: MARKET_X + Math.cos(entrance) * r,
+          y: MARKET_Y + Math.sin(entrance) * r,
+          angle: still ? (k > 0.5 ? entrance + Math.PI : entrance) : k > prev ? entrance : entrance + Math.PI,
+        };
       },
-    });
-  }
-  return walkers;
+    },
+    {
+      id: 'npc:stroll0',
+      name: 'Villager',
+      look: { hair: 6, skin: 0, hat: 0 },
+      at(t) {
+        const r = 52;
+        const P = 12;
+        const a = 0.5 - (30 / r) * (t - (P / (Math.PI * 2)) * Math.sin((Math.PI * 2 * t) / P));
+        const moving = 1 - Math.cos((Math.PI * 2 * t) / P);
+        return {
+          x: MARKET_X + Math.cos(a) * r,
+          y: MARKET_Y + Math.sin(a) * r,
+          angle: moving > 0.15 ? a - Math.PI / 2 : a + Math.PI,
+        };
+      },
+    },
+  ];
 }
 
 // ── Scene ────────────────────────────────────────────────────────────────────
 
 interface Decor {
-  kind: 'barrel' | 'crate' | 'planter' | 'sacks' | 'hay';
+  kind: 'barrel' | 'crate' | 'sacks';
   x: number;
   y: number;
   seed: number;
@@ -296,20 +253,15 @@ interface Decor {
 
 /** Stand-specific goods shown on the counter. */
 const COUNTER_GOODS: Record<string, string[]> = {
-  lumber: ['wood', 'wooden_axe', 'wall', 'wooden_pickaxe'],
-  mason: ['stone', 'stone_pickaxe', 'stone', 'stone_sword'],
-  goldsmith: ['gold', 'gold_sword', 'gold', 'gold_armor'],
-  gems: ['diamond', 'diamond_pickaxe', 'diamond', 'diamond_sword'],
-  grocer: ['berry', 'wheat', 'mushroom', 'bread'],
-  fish: ['fish_silverfin', 'fish_koi', 'fish_bluegill', 'fish_golden_carp'],
-  tanner: ['leather', 'fur', 'string', 'meat'],
-  curios: ['cactus', 'ice', 'water_flask', 'cactus'],
+  lumber: ['wood', 'wooden_axe', 'wall'],
+  mason: ['stone', 'stone_pickaxe', 'stone'],
+  jeweller: ['gold', 'diamond', 'gold_sword'],
+  provisions: ['berry', 'fish_silverfin', 'bread'],
+  curios: ['cactus', 'ice', 'leather'],
 };
 
 const SPRITE_HALF = 70; // world units either side of a cached sprite's centre
 const SPRITE_RES = 2;
-
-const BUNTING_COLORS = ['#e74c3c', '#f1c40f', '#2ecc71', '#3498db', '#9b59b6', '#e67e22', '#ecf0f1'];
 
 export class MarketScene {
   private plaza: HTMLCanvasElement | null = null;
@@ -317,46 +269,36 @@ export class MarketScene {
   private readonly decor: Decor[] = [];
   /** Lantern posts — lit at night (see lanterns()). */
   readonly lanternPosts: { x: number; y: number }[] = [];
-  private readonly bunting: { ax: number; ay: number; bx: number; by: number; sag: number }[] = [];
+  /** Fence posts marking the edge of the market (and so the safe zone). */
+  private readonly fencePosts: { x: number; y: number }[] = [];
 
   constructor() {
-    const rng = mulberry32(0x5eed);
-    // Barrels/crates/sacks flanking each stand.
-    for (const s of MARKET_STANDS) {
+    // One barrel, crate or sack pile beside each stand.
+    const kinds: Record<string, Decor['kind']> = { lumber: 'crate', mason: 'crate', jeweller: 'barrel', provisions: 'sacks', curios: 'barrel' };
+    MARKET_STANDS.forEach((s, i) => {
+      const p = rotateLocal(s.facing, 62, -6);
+      this.decor.push({ kind: kinds[s.id] ?? 'crate', x: s.x + p.x, y: s.y + p.y, seed: i * 2 });
+    });
+    // A lantern either side of each way in.
+    for (const g of MARKET_ENTRANCE_GAPS) {
+      const a = marketGapAngle(g);
+      const r = MARKET_RADIUS - 8;
       for (const side of [-1, 1]) {
-        const kinds: Decor['kind'][] = s.id === 'grocer' ? ['sacks', 'hay'] : s.id === 'fish' ? ['barrel', 'barrel'] : ['barrel', 'crate'];
-        const kind = kinds[side < 0 ? 0 : 1];
-        const p = rotateLocal(s.facing, side * 62, -6);
-        this.decor.push({ kind, x: s.x + p.x, y: s.y + p.y, seed: Math.floor(rng() * 1e6) });
+        const off = 30 * side;
+        this.lanternPosts.push({ x: MARKET_X + Math.cos(a) * r - Math.sin(a) * off, y: MARKET_Y + Math.sin(a) * r + Math.cos(a) * off });
       }
     }
-    // Flower planters ringing the fountain.
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      this.decor.push({ kind: 'planter', x: MARKET_X + Math.cos(a) * 72, y: MARKET_Y + Math.sin(a) * 72, seed: Math.floor(rng() * 1e6) });
-    }
-    // Lanterns: four round the fountain, one beside each way in.
-    for (let i = 0; i < 4; i++) {
-      const a = Math.PI / 4 + (i / 4) * Math.PI * 2;
-      this.lanternPosts.push({ x: MARKET_X + Math.cos(a) * 118, y: MARKET_Y + Math.sin(a) * 118 });
-    }
-    for (let i = 0; i < 8; i++) {
-      const a = -Math.PI / 2 + Math.PI / 8 + (i / 8) * Math.PI * 2;
-      const r = MARKET_RADIUS - 22;
-      const off = 30;
-      this.lanternPosts.push({ x: MARKET_X + Math.cos(a) * r - Math.sin(a) * off, y: MARKET_Y + Math.sin(a) * r + Math.cos(a) * off });
-    }
-    // Bunting strung between neighbouring stands, and from each round-the-
-    // fountain lantern out to the nearest stands.
-    for (let i = 0; i < MARKET_STANDS.length; i++) {
-      const a = MARKET_STANDS[i];
-      const b = MARKET_STANDS[(i + 1) % MARKET_STANDS.length];
-      this.bunting.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y, sag: 18 });
-    }
-    for (let i = 0; i < 4; i++) {
-      const l = this.lanternPosts[i];
-      const s1 = MARKET_STANDS[(i * 2 + 3) % 8];
-      this.bunting.push({ ax: l.x, ay: l.y, bx: s1.x, by: s1.y, sag: 14 });
+    // Low fence posts round the edge, leaving the ways in open.
+    const n = 44;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const nearEntrance = MARKET_ENTRANCE_GAPS.some((g) => {
+        let d = Math.abs(a - marketGapAngle(g)) % (Math.PI * 2);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        return d * MARKET_RADIUS < 40;
+      });
+      if (nearEntrance) continue;
+      this.fencePosts.push({ x: MARKET_X + Math.cos(a) * MARKET_RADIUS, y: MARKET_Y + Math.sin(a) * MARKET_RADIUS });
     }
   }
 
@@ -396,7 +338,7 @@ export class MarketScene {
   /** The paved plaza — call after the ground/lakes, before anything stands on it. */
   drawGround(ctx: Ctx, camera: Camera, viewW: number, viewH: number): void {
     if (!this.visible(camera, viewW, viewH)) return;
-    if (!this.plaza) this.plaza = buildPlaza();
+    if (!this.plaza) this.plaza = buildGround();
     const half = (this.plaza.width / 2) * B;
     const { sx, sy } = camera.toScreen(MARKET_X - half, MARKET_Y - half);
     ctx.save();
@@ -409,20 +351,19 @@ export class MarketScene {
   drawProps(ctx: Ctx, camera: Camera, viewW: number, viewH: number, now: number, icon: IconDrawer | null): void {
     if (!this.visible(camera, viewW, viewH)) return;
     const t = now / 1000;
-    for (const d of this.decor) if (d.kind === 'planter') this.drawDecor(ctx, camera, d, t);
-    this.drawFountain(ctx, camera, t);
+    for (const f of this.fencePosts) this.drawFencePost(ctx, camera, f.x, f.y);
+    this.drawWell(ctx, camera);
     for (const s of MARKET_SHOPS) this.drawShop(ctx, camera, s, t);
     for (const s of MARKET_STANDS) this.drawStandBase(ctx, camera, s, icon);
-    for (const d of this.decor) if (d.kind !== 'planter') this.drawDecor(ctx, camera, d, t);
+    for (const d of this.decor) this.drawDecor(ctx, camera, d);
     for (const l of this.lanternPosts) this.drawLanternPost(ctx, camera, l.x, l.y);
   }
 
-  /** Awnings, bunting, signs — drawn over NPCs and players. */
+  /** Awnings, lanterns, signs — drawn over NPCs and players. */
   drawOverhead(ctx: Ctx, camera: Camera, viewW: number, viewH: number, now: number, night: number): void {
     if (!this.visible(camera, viewW, viewH)) return;
     const t = now / 1000;
     for (const s of MARKET_STANDS) this.drawAwning(ctx, camera, s);
-    for (const b of this.bunting) this.drawBunting(ctx, camera, b, t);
     for (const l of this.lanternPosts) this.drawLanternHead(ctx, camera, l.x, l.y, night, t);
     for (const s of MARKET_SHOPS) this.drawShopSign(ctx, camera, s);
   }
@@ -465,43 +406,38 @@ export class MarketScene {
 
   // ── Pieces ─────────────────────────────────────────────────────────────────
 
-  private drawFountain(ctx: Ctx, camera: Camera, t: number): void {
+  /** A simple stone well in the middle of the clearing. */
+  private drawWell(ctx: Ctx, camera: Camera): void {
     const { sx, sy } = camera.toScreen(MARKET_X, MARKET_Y);
     ctx.save();
     ctx.translate(Math.round(sx), Math.round(sy));
     const R = Math.round(FOUNTAIN_RADIUS / B);
-    // Shadow
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.beginPath();
-    ctx.ellipse(4, 6, R * B + 2, R * B, 0, 0, Math.PI * 2);
+    ctx.ellipse(4, 5, R * B + 2, R * B, 0, 0, Math.PI * 2);
     ctx.fill();
     for (let gy = -R; gy <= R; gy++) {
       for (let gx = -R; gx <= R; gx++) {
         const d = Math.hypot(gx, gy);
         if (d > R + 0.2) continue;
-        let c: string;
-        if (d > R - 1.6) {
-          // Stone rim, lit from the upper left.
-          const lit = (-gx - gy) / (R * 1.4);
-          c = shade('#a9b0b6', lit * 0.35);
-        } else if (d < 1.6) {
-          c = d < 0.8 ? '#e8eef2' : '#b9c2c9'; // pedestal
-        } else {
-          // Water: two blues with a moving shimmer.
-          const w = Math.sin(gx * 0.9 + t * 2.2) + Math.sin(gy * 1.1 - t * 1.7) + Math.sin((gx + gy) * 0.6 + t * 3.1);
-          c = w > 1.6 ? '#bfe9ff' : w > 0.2 ? '#4fa3d9' : '#3b86c0';
-        }
+        const c = d > R - 1.5 ? shade('#9aa1a7', ((-gx - gy) / (R * 1.4)) * 0.35) : d > R - 2.3 ? '#2f4f66' : '#3b6f93';
         blk(ctx, gx, gy, 1, 1, c);
       }
     }
-    // Spray: a ring of droplets arcing out of the pedestal.
-    ctx.fillStyle = 'rgba(230,248,255,0.9)';
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + t * 0.4;
-      const k = ((t * 0.9 + i * 0.37) % 1);
-      const r = 6 + k * (R - 3) * B;
-      ctx.fillRect(Math.round(Math.cos(a) * r) - 2, Math.round(Math.sin(a) * r - Math.sin(k * Math.PI) * 10) - 2, 3, 3);
-    }
+    // Wooden crossbeam and bucket.
+    blk(ctx, -R, -0.5, R * 2 + 1, 1, '#6e4827');
+    blk(ctx, -0.8, -0.8, 1.6, 1.6, '#8a5a2f');
+    ctx.restore();
+  }
+
+  private drawFencePost(ctx: Ctx, camera: Camera, x: number, y: number): void {
+    const { sx, sy } = camera.toScreen(x, y);
+    ctx.save();
+    ctx.translate(Math.round(sx), Math.round(sy));
+    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+    ctx.fillRect(-2, 1, 9, 5);
+    blk(ctx, -0.8, -0.8, 1.6, 1.6, '#6e4827');
+    blk(ctx, -0.8, -0.8, 1.6, 0.6, '#8a5a2f');
     ctx.restore();
   }
 
@@ -660,7 +596,7 @@ export class MarketScene {
     ctx.restore();
   }
 
-  private drawDecor(ctx: Ctx, camera: Camera, d: Decor, t: number): void {
+  private drawDecor(ctx: Ctx, camera: Camera, d: Decor): void {
     const { sx, sy } = camera.toScreen(d.x, d.y);
     ctx.save();
     ctx.translate(Math.round(sx), Math.round(sy));
@@ -696,27 +632,6 @@ export class MarketScene {
         }
         break;
       }
-      case 'hay': {
-        blk(ctx, -2.5, -1.5, 5, 3, '#d9b84a');
-        blk(ctx, -2.5, -1.5, 5, 1, '#ead070');
-        blk(ctx, -2.5, 1, 5, 0.5, '#b09030');
-        blk(ctx, -1, -1.5, 0.4, 3, '#9c7a2a');
-        blk(ctx, 1, -1.5, 0.4, 3, '#9c7a2a');
-        break;
-      }
-      case 'planter': {
-        blk(ctx, -2, -1, 4, 2, '#8a5a2f');
-        blk(ctx, -2, -1, 4, 0.6, '#a8733f');
-        const colors = ['#e74c3c', '#f1c40f', '#ff7eb6', '#9b59b6', '#ffffff'];
-        const rng = mulberry32(d.seed);
-        for (let i = 0; i < 6; i++) {
-          const fx = -1.8 + rng() * 3.2;
-          const fy = -2 + rng() * 1.6 + Math.sin(t * 1.5 + i) * 0.08;
-          blk(ctx, fx, fy, 0.8, 0.8, '#2f8f3a');
-          blk(ctx, fx + 0.1, fy - 0.3, 0.6, 0.6, colors[Math.floor(rng() * colors.length)]);
-        }
-        break;
-      }
     }
     ctx.restore();
   }
@@ -745,40 +660,6 @@ export class MarketScene {
       ctx.globalAlpha = Math.min(1, night) * 0.35 * flick;
       ctx.fillStyle = '#ffcf6b';
       ctx.fillRect(-12, -12, 24, 24);
-    }
-    ctx.restore();
-  }
-
-  private drawBunting(ctx: Ctx, camera: Camera, b: { ax: number; ay: number; bx: number; by: number; sag: number }, t: number): void {
-    const a = camera.toScreen(b.ax, b.ay - 34);
-    const c = camera.toScreen(b.bx, b.by - 34);
-    const len = Math.hypot(c.sx - a.sx, c.sy - a.sy);
-    const n = Math.max(2, Math.floor(len / 14));
-    const point = (k: number): { x: number; y: number } => ({
-      x: a.sx + (c.sx - a.sx) * k,
-      y: a.sy + (c.sy - a.sy) * k + Math.sin(k * Math.PI) * b.sag,
-    });
-    ctx.save();
-    ctx.strokeStyle = 'rgba(60,40,25,0.8)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let i = 0; i <= 20; i++) {
-      const p = point(i / 20);
-      if (i === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    }
-    ctx.stroke();
-    for (let i = 1; i < n; i++) {
-      const k = i / n;
-      const p = point(k);
-      const sway = Math.sin(t * 2.4 + i * 0.9 + b.ax * 0.01) * 1.5;
-      ctx.fillStyle = BUNTING_COLORS[(i + Math.floor(b.ax + b.ay)) % BUNTING_COLORS.length];
-      ctx.beginPath();
-      ctx.moveTo(p.x - 4, p.y);
-      ctx.lineTo(p.x + 4, p.y);
-      ctx.lineTo(p.x + sway, p.y + 8);
-      ctx.closePath();
-      ctx.fill();
     }
     ctx.restore();
   }
