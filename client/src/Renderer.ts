@@ -1143,17 +1143,17 @@ function rockShapeCells(seed: number, n: number): RockShape {
   const center = (n - 1) / 2;
   const small = n < 11; // a small stone: simpler shape, no seams — at that size they'd only read as noise
   const maxR = center * (small ? 0.95 + rng() * 0.08 : 0.8 + rng() * 0.15);
-  const stretch = (small ? 0.8 : 0.72) + rng() * 0.25; // squash along a random axis
+  const stretch = (small ? 0.86 : 0.82) + rng() * 0.16; // squash a little along a random axis
   const turn = rng() * Math.PI;
   const cosT = Math.cos(turn);
   const sinT = Math.sin(turn);
 
   // Polygon corners (angle, radius), sorted by angle.
-  const cornerCount = 6 + Math.floor(rng() * 4);
+  const cornerCount = 8 + Math.floor(rng() * 4);
   const corners: { a: number; r: number }[] = [];
   for (let i = 0; i < cornerCount; i++) {
     const a = ((i + (rng() - 0.5) * 0.7) / cornerCount) * Math.PI * 2;
-    corners.push({ a: (a + Math.PI * 2) % (Math.PI * 2), r: 0.78 + rng() * 0.26 });
+    corners.push({ a: (a + Math.PI * 2) % (Math.PI * 2), r: 0.86 + rng() * 0.16 });
   }
   corners.sort((p, q) => p.a - q.a);
   /** Polygon radius (fraction of maxR) at angle `a` — straight edges between corners. */
@@ -1203,7 +1203,10 @@ function rockShapeCells(seed: number, n: number): RockShape {
     const u = dx * cosT + dy * sinT;
     const v = (-dx * sinT + dy * cosT) / stretch;
     const d = Math.hypot(u, v);
-    if (d <= maxR * polyR(Math.atan2(v, u)) + 0.25) return true;
+    // Mostly round, with just enough of the polygon's flat sides to look
+    // like stone rather than a pebble-smooth disc.
+    const edge = 0.6 + 0.4 * polyR(Math.atan2(v, u));
+    if (d <= maxR * edge + 0.25) return true;
     return !!lobe && Math.hypot(dx - lobeX, dy - lobeY) <= lobe.r;
   };
 
