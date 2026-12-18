@@ -1192,19 +1192,11 @@ export class Game {
     }
 
     if (cmd === 'help') {
-      this.sendSystem(player, 'Commands:');
-      for (const line of [
-        '/help — show this list',
-        '/day — make it morning for everyone',
-        '/night — make it nightfall for everyone',
-        '/rain — start or stop the rain',
-        '/spectate <name> — watch another player (/unspectate to stop)',
-        '/camera — toggle the full map view',
-      ]) this.sendSystem(player, line);
-      if (process.env.DEV_COMMANDS === '1') {
-        this.sendSystem(player, '/tp <x> <y> — teleport (dev)');
-        this.sendSystem(player, '/give <item> [amount] — get items (dev)');
-      }
+      // Kept to three short lines at most: the chat box only shows its
+      // last five, and the heading shouldn't scroll away.
+      this.sendSystem(player, 'Commands: /help, /day, /night, /rain, /camera');
+      this.sendSystem(player, '/spectate <name>, /unspectate');
+      if (process.env.DEV_COMMANDS === '1') this.sendSystem(player, 'Dev: /tp <x> <y>, /give <item> [amount]');
       return;
     }
 
