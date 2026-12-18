@@ -11,6 +11,7 @@ import {
   DiedPayload,
   PlayerLook,
   JoinRequest,
+  ResourceState,
 } from '@io-game/shared';
 
 type Listener<T> = (data: T) => void;
@@ -130,6 +131,11 @@ export class Network {
 
   equip(itemId: string): void {
     this.socket.emit('equip', { itemId });
+  }
+
+  /** Asks for every resource on the map (see Game.mapResources) — used to get the M map ready ahead of time. */
+  requestMapResources(cb: (resources: ResourceState[]) => void): void {
+    this.socket.emit('mapResources', cb);
   }
 
   chat(text: string): void {

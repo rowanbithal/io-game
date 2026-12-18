@@ -1,4 +1,4 @@
-import { TICK_RATE, seaCoastAt, isInDesert, forestFactor, DiedPayload, RECIPES_BY_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, BERRY_SEED_ID, WHEAT_SEED_ID, PreviewState, ResourceState } from '@io-game/shared';
+import { TICK_RATE, seaCoastAt, isInDesert, forestFactor, DiedPayload, RECIPES_BY_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, BERRY_SEED_ID, WHEAT_SEED_ID, PreviewState, ResourceState, GameState } from '@io-game/shared';
 import { Network } from './Network';
 import { Input } from './Input';
 import { Camera } from './Camera';
@@ -12,6 +12,13 @@ import { autoTune, toggleQuality } from './fx/quality';
 import { sound } from './fx/Sound';
 
 const INPUT_INTERVAL_MS = 1000 / TICK_RATE;
+// How long M's instant open/close waits for the server to agree before
+// going back to whatever the server says (see ClientGame.isMapOpen).
+const MAP_PREDICTION_TIMEOUT_MS = 2000;
+// After joining, how long before the map starts getting ready ahead of
+// time, and how often its resource list is refreshed while it's closed.
+const MAP_PREFETCH_DELAY_MS = 1500;
+const MAP_PREFETCH_INTERVAL_MS = 20000;
 
 class ClientGame {
   private readonly canvas: HTMLCanvasElement;
@@ -41,6 +48,15 @@ class ClientGame {
   // this holds the last one actually received so the inset keeps drawing
   // something instead of flashing empty on the ticks it's omitted.
   private cachedCameraResources: ResourceState[] = [];
+  // M shows (or hides) the map straight away rather than after the server
+  // confirms it (see isMapOpen) — this is that prediction until a snapshot
+  // agrees with it, or it times out.
+  private mapPredicted: boolean | null = null;
+  private mapPredictedAt = 0;
+  // When the full resource list was last fetched for the map while it's
+  // closed (see prefetchMap), and when this life in the world started.
+  private lastMapPrefetch = 0;
+  private joinedAt = 0;
 
   // Cinematic presentation state (see fx/).
   private readonly death = new DeathCinematic();
@@ -106,6 +122,8 @@ class ClientGame {
       this.hideMenu();
       this.daysLived = 1;
       this.titleCardPending = true;
+      this.joinedAt = performance.now();
+      this.lastMapPrefetch = 0;
       this.running = true;
       // The loop's already running (see the constructor) — no need to kick
       // off a second requestAnimationFrame chain, just switch what it draws.
@@ -269,7 +287,7 @@ class ClientGame {
       // handleSlashCommand), so there's no separate on/off branch to pick
       // between the way Escape below has to.
       if (e.code === 'KeyM') {
-        this.network.chat('/camera');
+        this.toggleMap();
         return;
       }
       // C opens the storage chest in reach (or closes the open one), or
@@ -304,8 +322,8 @@ class ClientGame {
           this.closeChest();
           return;
         }
-        if (this.state.interpolated()?.cameraMode) {
-          this.network.chat('/camera');
+        if (this.isMapOpen(this.state.interpolated())) {
+          this.toggleMap();
           return;
         }
         if (this.state.interpolated()?.spectating) {
@@ -516,7 +534,8 @@ class ClientGame {
     // The full-map view draws as an inset over the normal frame (see
     // renderCameraOverview) rather than replacing this.camera outright, so
     // the ordinary view above still needs framing even while it's on.
-    if (snapshot.cameraMode) {
+    const mapOpen = this.isMapOpen(snapshot);
+    if (mapOpen) {
       const size = this.renderer.getCameraOverviewSize();
       this.overviewCamera.frameMap(this.mapSize, size, size);
     }
@@ -573,11 +592,60 @@ class ClientGame {
     }
     this.renderer.setOpenChest(this.hud.getOpenChestId());
     this.renderer.render(snapshot, this.mapSize);
-    if (snapshot.cameraMode) {
-      this.renderer.renderCameraOverview(snapshot, this.cachedCameraResources, this.mapSize, this.overviewCamera);
+    if (mapOpen) {
+      // Before any full list has arrived at all, the nearby resources are
+      // better than an empty map.
+      const resources = this.cachedCameraResources.length > 0 ? this.cachedCameraResources : snapshot.resources;
+      this.renderer.renderCameraOverview(snapshot, resources, this.mapSize, this.overviewCamera);
+    } else {
+      this.prefetchMap(timestamp);
     }
     this.hud.setPointer(this.input.mouseX, this.input.mouseY);
     this.hud.render(snapshot);
+  }
+
+  /**
+   * Whether the full-map view is showing: the server's say (cameraMode),
+   * unless M was pressed since and the server hasn't caught up yet — see
+   * toggleMap.
+   */
+  private isMapOpen(snapshot: GameState | null | undefined): boolean {
+    const server = !!snapshot?.cameraMode;
+    if (this.mapPredicted === null) return server;
+    if (server === this.mapPredicted || performance.now() - this.mapPredictedAt > MAP_PREDICTION_TIMEOUT_MS) {
+      this.mapPredicted = null;
+      return server;
+    }
+    return this.mapPredicted;
+  }
+
+  /** Opens or closes the full-map view at once, telling the server (see Game's "/camera"). */
+  private toggleMap(): void {
+    this.mapPredicted = !this.isMapOpen(this.state.interpolated());
+    this.mapPredictedAt = performance.now();
+    this.network.chat('/camera');
+  }
+
+  /**
+   * While the map's closed, keeps it ready to open instantly: fetches the
+   * full resource list now and then (see Game.mapResources) and lets the
+   * renderer draw the map ahead of time a tile at a time (see
+   * Renderer.prewarmOverview). Waits a moment after joining so it never
+   * competes with the world first appearing.
+   */
+  private prefetchMap(now: number): void {
+    if (now - this.joinedAt < MAP_PREFETCH_DELAY_MS) return;
+    if (this.lastMapPrefetch === 0 || now - this.lastMapPrefetch > MAP_PREFETCH_INTERVAL_MS) {
+      this.lastMapPrefetch = now;
+      this.network.requestMapResources((resources) => {
+        if (!Array.isArray(resources)) return;
+        // The live list (see the 'state' handler) is fresher while the map's open.
+        if (!this.isMapOpen(this.state.interpolated())) this.cachedCameraResources = resources;
+      });
+    }
+    if (this.cachedCameraResources.length > 0) {
+      this.renderer.prewarmOverview(this.cachedCameraResources, this.mapSize, this.overviewCamera);
+    }
   }
 
   /**

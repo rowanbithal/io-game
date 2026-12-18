@@ -1321,20 +1321,29 @@ function islandShoreCells(
 }
 
 function drawShoreShape(ctx: CanvasRenderingContext2D, cells: ShoreCell[], sand: Palette3, pebbleColor: string, block: number): void {
-  const paths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
-  const pebblePath = new Path2D();
-  for (const { gx, gy, shade, pebble } of cells) {
-    const rectX = gx * block - block / 2;
-    const rectY = gy * block - block / 2;
-    (pebble ? pebblePath : paths[shade]).rect(rectX, rectY, block, block);
+  // Shores never change once built (see setLakes/setIslands), so their
+  // paths are built once and kept, the same way drawBlockShape's are.
+  let cached = shoreShapeCache.get(cells);
+  if (!cached || cached.block !== block) {
+    const paths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
+    const pebbles = new Path2D();
+    for (const { gx, gy, shade, pebble } of cells) {
+      const rectX = gx * block - block / 2;
+      const rectY = gy * block - block / 2;
+      (pebble ? pebbles : paths[shade]).rect(rectX, rectY, block, block);
+    }
+    cached = { block, paths, pebbles };
+    shoreShapeCache.set(cells, cached);
   }
   for (const shade of ['dark', 'base', 'light'] as const) {
     ctx.fillStyle = sand[shade];
-    ctx.fill(paths[shade]);
+    ctx.fill(cached.paths[shade]);
   }
   ctx.fillStyle = pebbleColor;
-  ctx.fill(pebblePath);
+  ctx.fill(cached.pebbles);
 }
+
+const shoreShapeCache = new WeakMap<ShoreCell[], { block: number; paths: Record<Shade, Path2D>; pebbles: Path2D }>();
 
 const WATER_PALETTE: Palette3 = { light: P.waterLight, base: P.water, dark: P.waterDark };
 const SAND_PALETTE: Palette3 = { light: P.sandLight, base: P.sand, dark: P.sandDark };
@@ -2175,21 +2184,45 @@ function drawSwayedShape(ctx: CanvasRenderingContext2D, cells: Cell[], palette: 
     drawBlockShape(ctx, cells, palette, block);
     return;
   }
+  // Every cell in a row shifts by the same amount, so it's one fill pass
+  // per row. The row groups only depend on the shape, so they're split once
+  // and kept (see swayGroups) — which also keeps each group the same array
+  // every frame, so drawBlockShape's path cache hits for them too.
+  for (const group of swayGroups(cells, rowsFrom)) {
+    const shift = lean * group.t;
+    // Each row remembers its paths for the last block size it was drawn
+    // at — a field of wheat is hundreds of rows a frame, so even the
+    // shared cache's lookups add up.
+    if (group.block !== block || !group.paths) {
+      group.block = block;
+      group.paths = blockShapePaths(group.cells, block);
+    }
+    fillShadePaths(ctx, group.paths, palette, shift * block * WIND_DIR_X, shift * block * WIND_DIR_Y);
+  }
+}
+
+interface SwayGroup { t: number; cells: Cell[]; block?: number; paths?: ShadePaths }
+const swayGroupCache = new WeakMap<Cell[], SwayGroup[]>();
+
+/** `cells` split into rows, each with its share (0 rooted … 1 top) of the lean — see drawSwayedShape. */
+function swayGroups(cells: Cell[], rowsFrom: Cell[]): SwayGroup[] {
+  const cacheable = rowsFrom === cells;
+  if (cacheable) {
+    const hit = swayGroupCache.get(cells);
+    if (hit) return hit;
+  }
   const { min, max } = shapeRows(rowsFrom);
   const span = Math.max(1, max - min);
-  // Group cells by row — every cell in a row shifts by the same amount, so
-  // it's one fill pass per row.
-  const groups = new Map<number, Cell[]>();
+  const byT = new Map<number, Cell[]>();
   for (const c of cells) {
     const t = (max - c.gy) / span; // 0 on the bottom (rooted) row, 1 on the top
-    const shift = lean * t;
-    let g = groups.get(shift);
-    if (!g) groups.set(shift, (g = []));
+    let g = byT.get(t);
+    if (!g) byT.set(t, (g = []));
     g.push(c);
   }
-  for (const [shift, group] of groups) {
-    drawBlockShape(ctx, group, palette, block, shift * block * WIND_DIR_X, shift * block * WIND_DIR_Y);
-  }
+  const groups = [...byT].map(([t, group]) => ({ t, cells: group }));
+  if (cacheable) swayGroupCache.set(cells, groups);
+  return groups;
 }
 
 // Low bushes/fungi that everything else (trees, rocks, wheat, gold) should
@@ -2255,6 +2288,13 @@ const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wa
 // Cell rects sharing a color are batched into one Path2D + one fill() call —
 // filling adjoining rects individually can leave hairline anti-aliasing
 // seams between them; filling them as one path does not.
+//
+// Every shape here is drawn again every frame (often hundreds of times —
+// one per tree, rock, mob…), but its cells almost never change, so the
+// paths are built once per (cells array, block size) and kept (see
+// blockShapePaths). Rebuilding them each frame was one of the biggest
+// costs of a frame. Offsets go through a translate instead of being baked
+// into the rects, so one cached path serves every offset.
 function drawBlockShape(
   ctx: CanvasRenderingContext2D,
   cells: Cell[],
@@ -2263,14 +2303,48 @@ function drawBlockShape(
   offsetX = 0,
   offsetY = 0,
 ): void {
-  const paths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
-  for (const { gx, gy, shade } of cells) {
-    paths[shade].rect(offsetX + gx * block - block / 2, offsetY + gy * block - block / 2, block, block);
-  }
-  for (const shade of ['dark', 'base', 'light'] as const) {
+  if (cells.length === 0) return;
+  fillShadePaths(ctx, blockShapePaths(cells, block), palette, offsetX, offsetY);
+}
+
+function fillShadePaths(ctx: CanvasRenderingContext2D, paths: ShadePaths, palette: Palette3, offsetX: number, offsetY: number): void {
+  const shifted = offsetX !== 0 || offsetY !== 0;
+  if (shifted) ctx.translate(offsetX, offsetY);
+  for (const shade of SHADE_FILL_ORDER) {
+    const path = paths[shade];
+    if (!path) continue;
     ctx.fillStyle = palette[shade];
-    ctx.fill(paths[shade]);
+    ctx.fill(path);
   }
+  if (shifted) ctx.translate(-offsetX, -offsetY);
+}
+
+const SHADE_FILL_ORDER = ['dark', 'base', 'light'] as const;
+type ShadePaths = Partial<Record<Shade, Path2D>>;
+
+// Per cells array, its paths at the few block sizes it's actually drawn at.
+// Capped, since a handful of shapes are drawn at a continuously changing
+// size (a growing crop, a drifting sand wisp) and would otherwise collect
+// one entry per frame.
+const blockShapeCache = new WeakMap<Cell[], Map<number, ShadePaths>>();
+const BLOCK_SHAPE_SIZES_KEPT = 8;
+
+function blockShapePaths(cells: Cell[], block: number): ShadePaths {
+  let bySize = blockShapeCache.get(cells);
+  if (!bySize) {
+    bySize = new Map();
+    blockShapeCache.set(cells, bySize);
+  }
+  let paths = bySize.get(block);
+  if (!paths) {
+    paths = {};
+    for (const { gx, gy, shade } of cells) {
+      (paths[shade] ??= new Path2D()).rect(gx * block - block / 2, gy * block - block / 2, block, block);
+    }
+    if (bySize.size >= BLOCK_SHAPE_SIZES_KEPT) bySize.delete(bySize.keys().next().value!);
+    bySize.set(block, paths);
+  }
+  return paths;
 }
 
 // ── Fixed sprite shapes (built once) ────────────────────────────────────────
@@ -3705,6 +3779,8 @@ export const BEETLE_PORTRAIT_HALF_BLOCKS = 5.5;
 // Warm light cast by a campfire, drawn as concentric blocky bands rather than
 // a smooth radial gradient so the glow stays as pixelated as everything else.
 const GLOW_BLOCK = BLOCK * 2; // chunkier than sprites — light reads as soft, not detailed
+// Most light sources' glow bands kept at once (see Renderer.glowBands).
+const GLOW_BAND_CACHE_SIZE = 48;
 const GLOW_BANDS = 5;
 
 // Arm/tool swing timing.
@@ -4134,6 +4210,46 @@ const BOBBER_PALETTE: Palette3 = { light: P.bobberRed, base: P.bobberRed, dark: 
 // 1000+ resources from every animation frame down to a sixth of them.
 const OVERVIEW_REDRAW_INTERVAL_MS = 66;
 
+// The overview's map is cut into this many tiles a side, so a change to the
+// resources in one corner only redraws that corner (see renderCameraOverview).
+const OVERVIEW_TILES = 4;
+// How far (world units) past a tile's edge a resource can still draw into it.
+const OVERVIEW_TILE_REACH = 150;
+// Most tiles whose resources changed that get redrawn in one frame while the map's open.
+const OVERVIEW_TILE_REBUILDS_PER_FRAME = 3;
+// While the map's closed, the gap between drawing one tile of it ahead of time and the next.
+const OVERVIEW_PREWARM_STEP_MS = 120;
+
+interface OverviewTile {
+  /** Where the tile sits in the inset, and its size, in screen px. */
+  px: number;
+  py: number;
+  w: number;
+  h: number;
+  /** The overview camera, shifted to this tile's corner. */
+  camera: Camera;
+  /** The ground alone — static, drawn once. */
+  ground: HTMLCanvasElement | null;
+  /** Ground plus resources. */
+  canvas: HTMLCanvasElement | null;
+  /** The resource list `canvas` was last checked against, and what it drew from it. */
+  resources: ResourceState[] | null;
+  sig: string;
+}
+
+interface OverviewCache {
+  size: number;
+  mapSize: number;
+  tiles: OverviewTile[];
+  composed: HTMLCanvasElement | null;
+  composedAt: number;
+  composedMargin: number;
+  /** A tile changed since `composed` was built. */
+  dirty: boolean;
+  dynamic: HTMLCanvasElement | null;
+  dynamicAt: number;
+}
+
 // Till/plant are mouse-aimed at a specific world point; watering isn't — it
 // waters every farm plot within swing range at once (see Game.handleWater),
 // so there's no single point to carry. See setFarmActionTarget/
@@ -4164,6 +4280,34 @@ function inSwingRange(me: PlayerState, x: number, y: number, radius: number): bo
   }
 
   return true;
+}
+
+// ── Terrain chunk cache ──────────────────────────────────────────────────────
+// The forest floor, the sea and the desert are pure functions of world
+// position, so their per-block work is done once per chunk of this many
+// world units (see Renderer.visibleChunks) instead of every frame.
+const TERRAIN_CHUNK = 64 * BLOCK;
+
+interface ForestFloorChunk { ramp: (Path2D | undefined)[]; dirt: Path2D | undefined }
+interface SeaChunk { sand: Partial<Record<Shade, Path2D>>; water: Partial<Record<Shade, Path2D>>; foam: Cell[] }
+
+/** One path holding every given path (null if none), so they fill as one shape with no seams between them. */
+function mergePaths(paths: (Path2D | undefined)[]): Path2D | null {
+  let merged: Path2D | null = null;
+  let only: Path2D | null = null;
+  for (const p of paths) {
+    if (!p) continue;
+    if (!only) {
+      only = p;
+      continue;
+    }
+    if (!merged) {
+      merged = new Path2D();
+      merged.addPath(only);
+    }
+    merged.addPath(p);
+  }
+  return merged ?? only;
 }
 
 export class Renderer {
@@ -4454,6 +4598,7 @@ export class Renderer {
   setLakes(lakes: LakeState[]): void {
     this.lakes = lakes;
     this.lakeShapes.clear();
+    this.lakeReachCache.clear();
     this.lakeFish.clear();
     this.lakeRipples.clear();
     for (const lake of lakes) {
@@ -4948,17 +5093,8 @@ export class Renderer {
     return Math.min(this.canvas.width, this.canvas.height) * 0.8;
   }
 
-  // Offscreen buffer the /camera overview draws into — see
-  // renderCameraOverview's own doc comment for why this exists.
-  private overviewBitmap: HTMLCanvasElement | null = null;
-  private overviewBitmapCtx: CanvasRenderingContext2D | null = null;
-  // The fully-styled parchment (tear, shadow, tint, edge blend) baked from
-  // overviewBitmap — see renderCameraOverview's `stale` block. Kept
-  // separate so every ordinary frame can just blit this instead of
-  // replaying the path fills/clips/strokes that build it.
-  private overviewComposed: HTMLCanvasElement | null = null;
-  private overviewComposedCtx: CanvasRenderingContext2D | null = null;
-  private lastOverviewDrawTime = 0;
+  // The /camera overview's layers — see renderCameraOverview.
+  private overview: OverviewCache | null = null;
   // The overview's ripped-parchment silhouette (see tatteredMapPath),
   // cached by size — regenerating it every frame would make the tear
   // pattern crawl instead of reading as one physical sheet of paper.
@@ -5148,24 +5284,24 @@ export class Renderer {
    * The rest of the screen dims rather than going blank, so the ordinary
    * view stays visible (if muted) behind it instead of framing dead space.
    *
-   * The actual scene (1000+ resources when the whole map's in view, plus
-   * structures/mobs/players) only gets redrawn into an offscreen bitmap at
-   * most every OVERVIEW_REDRAW_INTERVAL_MS — every other call just re-blits
-   * that bitmap, which costs one drawImage instead of the full draw. A
-   * full-map overview doesn't need 60fps redraws of content that's mostly
-   * static tree-and-rock scenery to begin with; capping it here is what
-   * keeps this inset from being the expensive part of every single frame.
+   * Drawing the whole map (every block of ground, 1000+ resources) is far
+   * too slow to do while it's open, so it's kept in layers that are each
+   * redrawn only when they change:
+   *  - the ground, cut into OVERVIEW_TILES² tiles, drawn once ever — and
+   *    usually before the map is first opened at all (see prewarmOverview);
+   *  - the resources on top of each tile, redrawn only for a tile whose
+   *    resources actually changed (a tree felled, a rock respawned);
+   *  - the parchment styling composed around those (see composeOverview),
+   *    redone only after a tile changes;
+   *  - structures, mobs, farm plots and players, the only things that move,
+   *    on their own small layer redrawn every OVERVIEW_REDRAW_INTERVAL_MS.
+   * An ordinary frame with the map open is then just two blits.
    */
   renderCameraOverview(state: GameState, resources: ResourceState[], mapSize: number, overviewCamera: Camera): void {
     const { ctx, canvas } = this;
     const size = Math.round(this.getCameraOverviewSize());
     const x = Math.round((canvas.width - size) / 2);
     const y = Math.round((canvas.height - size) / 2);
-    // overviewComposed (below) has to be padded by this much on every side
-    // — otherwise the tear's outward bulge (see tatteredMapPath) gets cut
-    // off flat by that bitmap's own edge, which is exactly what turns the
-    // torn silhouette back into a plain square.
-    const composedMargin = Renderer.tearMargin(size) + 8;
 
     // Punched to `size`, not the wider footprint the tear's outward bulge
     // (see tatteredMapPath) can reach — the parchment is free to cover or
@@ -5178,132 +5314,328 @@ export class Renderer {
     ctx.fill('evenodd');
     ctx.restore();
 
+    const ov = this.overviewFor(size, mapSize, overviewCamera);
     const now = performance.now();
-    const stale = !this.overviewBitmap
-      || this.overviewBitmap.width !== size
-      || now - this.lastOverviewDrawTime >= OVERVIEW_REDRAW_INTERVAL_MS;
+    // Every tile's ground has to be there before the map can show; resource
+    // changes, though, are spread over a few frames so a burst of them
+    // (the first full list arriving) can't stall one frame.
+    this.updateOverviewTiles(ov, resources, Infinity, OVERVIEW_TILE_REBUILDS_PER_FRAME);
+    if (ov.dirty && (!ov.composed || now - ov.composedAt >= OVERVIEW_REDRAW_INTERVAL_MS)) this.composeOverview(ov);
 
-    if (stale) {
-      if (!this.overviewBitmap || this.overviewBitmap.width !== size) {
-        this.overviewBitmap = document.createElement('canvas');
-        this.overviewBitmap.width = size;
-        this.overviewBitmap.height = size;
-        this.overviewBitmapCtx = this.overviewBitmap.getContext('2d')!;
-        this.overviewBitmapCtx.imageSmoothingEnabled = false;
-
-        this.overviewComposed = document.createElement('canvas');
-        this.overviewComposed.width = size + composedMargin * 2;
-        this.overviewComposed.height = size + composedMargin * 2;
-        this.overviewComposedCtx = this.overviewComposed.getContext('2d')!;
-        this.overviewComposedCtx.imageSmoothingEnabled = false;
-      }
-      this.lastOverviewDrawTime = now;
-
-      // Redirect every draw call at the offscreen buffer instead of the
-      // real canvas — see the constructor's note on why `ctx` isn't
-      // readonly. Nothing downstream needs to know this is happening.
-      const mainCtx = this.ctx;
-      const mainCamera = this.camera;
-      const mainSunHeight = this.sunHeight;
-      const mainSunAngle = this.sunAngle;
-      this.ctx = this.overviewBitmapCtx!;
-      this.camera = overviewCamera;
-      this.simplifyOverview = true;
-      // Pinned to noon regardless of the real game clock (updateAnimations
-      // sets these from state.dayTime for the normal view — see render())
-      // so the overview always reads as broad daylight: no night tint (see
-      // drawLightingOverlay), forest fog, or fireflies (see the nightness
-      // getter, which they all key off), all of which key off sunHeight.
-      this.sunHeight = 1;
-      this.sunAngle = 0;
-      // hideChrome: name tags/HP bars/chat bubbles are already on screen in
-      // the normal view this sits on top of — repeating them at inset
-      // scale would just be illegible clutter.
-      this.drawWorld(state, resources, mapSize, true, size, size);
-      this.sunHeight = mainSunHeight;
-      this.sunAngle = mainSunAngle;
-
-      // The parchment styling itself — tear silhouette, drop shadow, sepia
-      // tint, edge blend — also only gets rebuilt on this same throttled
-      // cadence, baked into its own bitmap (below) rather than replayed
-      // every frame. Filling/clipping/stroking a several-hundred-point
-      // torn-edge path (see tatteredMapPath) is real rasterization work
-      // every time it's called regardless of whether the Path2D itself is
-      // cached, and doing that at 60fps was the other half of what made
-      // this inset expensive — the underlying map render was the first.
-      this.ctx = this.overviewComposedCtx!;
-      this.ctx.clearRect(0, 0, this.overviewComposed!.width, this.overviewComposed!.height);
-      this.ctx.save();
-      // Shifts local (0,0)..(size,size) — what the tear path and everything
-      // clipped to it are built in — away from this bitmap's own edge, so
-      // the outward bulge (see composedMargin above) has room to render
-      // instead of being cut off flat by the canvas bounds.
-      this.ctx.translate(composedMargin, composedMargin);
-      const path = this.tatteredMapPath(size);
-
-      // Cast from the torn silhouette itself (not a rectangle) — a flat,
-      // hard-edged offset silhouette rather than a blurred drop shadow,
-      // same pixelated-not-soft treatment as every other shadow in this
-      // game (see drawShadow).
-      this.ctx.save();
-      this.ctx.translate(4, 8);
-      this.ctx.fillStyle = 'rgba(0,0,0,0.4)';
-      this.ctx.fill(path);
-      this.ctx.restore();
-
-      this.ctx.fillStyle = '#f2e7c8'; // light cream parchment
-      this.ctx.fill(path);
-
-      // The map render itself, clipped to the torn edge and warmed toward
-      // a light cream parchment palette — on its own it's full-color grass
-      // and water, nothing like aged paper. Bare parchment (the fill
-      // above) shows through wherever the tear's jitter pokes outside the
-      // image's own bounds, reading as though the ink never reached the
-      // torn edge.
-      this.ctx.save();
-      this.ctx.clip(path);
-      this.ctx.drawImage(this.overviewBitmap!, 0, 0, size, size);
-
-      this.ctx.globalCompositeOperation = 'multiply';
-      this.ctx.fillStyle = 'rgba(236,224,188,0.3)';
-      this.ctx.fillRect(0, 0, size, size);
-      // Blotchy, uneven staining on top of that flat base tint — see
-      // getParchmentStain's own doc comment for why a flat tint alone
-      // reads as a uniform color filter rather than aged paper.
-      this.ctx.drawImage(this.getParchmentStain(size), 0, 0);
-      this.ctx.globalCompositeOperation = 'overlay';
-      this.ctx.fillStyle = 'rgba(255,250,230,0.2)';
-      this.ctx.fillRect(0, 0, size, size);
-      this.ctx.globalCompositeOperation = 'source-over';
-
-      // Solid parchment along the inside of the tear, thinning into a
-      // speckled fringe toward the interior (see parchmentEdgeBlend) — the
-      // same organic, blockRandom-driven blend every biome edge in this
-      // game already uses. Painted over the map render's own outer rim
-      // rather than just bordering it from outside, so the torn parchment
-      // reads as sitting on top of the view, partly covering it, rather
-      // than merely framing it.
-      this.ctx.drawImage(this.parchmentEdgeBlend(size), 0, 0);
-
-      // A thin darker fiber right at the tear itself, on top of that band
-      // — reads as the frayed edge of the paper rather than a hard cut.
-      this.ctx.lineWidth = size * 0.012;
-      this.ctx.strokeStyle = 'rgba(150,120,70,0.4)';
-      this.ctx.stroke(path);
-      this.ctx.restore();
-      this.ctx.restore(); // matches the composedMargin translate save() above
-
-      this.ctx = mainCtx;
-      this.camera = mainCamera;
-      this.simplifyOverview = false;
+    if (!ov.dynamic || now - ov.dynamicAt >= OVERVIEW_REDRAW_INTERVAL_MS) {
+      ov.dynamicAt = now;
+      this.drawOverviewDynamic(ov, state, overviewCamera);
     }
 
-    // Every frame, regardless of whether the bitmaps above were just
-    // rebuilt: one blit of the fully-composed parchment — see the `stale`
-    // block for everything that's actually baked into it. Offset back by
-    // composedMargin since (x, y) is where the tear's logical (0,0) belongs
-    // on screen, not this padded bitmap's own top-left corner.
-    ctx.drawImage(this.overviewComposed!, x - composedMargin, y - composedMargin);
+    const margin = ov.composedMargin;
+    if (ov.composed) ctx.drawImage(ov.composed, x - margin, y - margin);
+    if (ov.dynamic) ctx.drawImage(ov.dynamic, x, y);
+  }
+
+  /**
+   * Builds the full-map view's layers a little at a time while it's closed
+   * — called every frame by main.ts until it reports done — so the first
+   * press of M shows the map at once instead of drawing it all then. Does
+   * at most one tile per call, and nothing until OVERVIEW_PREWARM_STEP_MS
+   * has passed since the last one, so play never stutters for it.
+   */
+  prewarmOverview(resources: ResourceState[], mapSize: number, overviewCamera: Camera): void {
+    const now = performance.now();
+    if (now - this.overviewPrewarmAt < OVERVIEW_PREWARM_STEP_MS) return;
+    const size = Math.round(this.getCameraOverviewSize());
+    if (size < 16) return;
+    overviewCamera.frameMap(mapSize, size, size);
+    const ov = this.overviewFor(size, mapSize, overviewCamera);
+    if (this.updateOverviewTiles(ov, resources, 1, 1) > 0) {
+      this.overviewPrewarmAt = now;
+      return;
+    }
+    if (ov.dirty) {
+      this.overviewPrewarmAt = now;
+      this.composeOverview(ov);
+    }
+  }
+  private overviewPrewarmAt = 0;
+
+  /** The overview's layers for this size of inset, started afresh whenever the size or map changes. */
+  private overviewFor(size: number, mapSize: number, overviewCamera: Camera): OverviewCache {
+    const ov = this.overview;
+    if (ov && ov.size === size && ov.mapSize === mapSize) return ov;
+    const tilePx = Math.ceil(size / OVERVIEW_TILES);
+    const tiles: OverviewTile[] = [];
+    for (let ty = 0; ty < OVERVIEW_TILES; ty++) {
+      for (let tx = 0; tx < OVERVIEW_TILES; tx++) {
+        const px = tx * tilePx;
+        const py = ty * tilePx;
+        const w = Math.min(tilePx, size - px);
+        const h = Math.min(tilePx, size - py);
+        if (w <= 0 || h <= 0) continue;
+        const camera = new Camera();
+        camera.zoom = overviewCamera.zoom;
+        camera.x = overviewCamera.x + px / overviewCamera.zoom;
+        camera.y = overviewCamera.y + py / overviewCamera.zoom;
+        tiles.push({ px, py, w, h, camera, ground: null, canvas: null, resources: null, sig: '' });
+      }
+    }
+    this.overview = {
+      size,
+      mapSize,
+      tiles,
+      composed: null,
+      composedAt: 0,
+      composedMargin: Renderer.tearMargin(size) + 8,
+      dirty: true,
+      dynamic: null,
+      dynamicAt: 0,
+    };
+    return this.overview;
+  }
+
+  /**
+   * Brings up to `maxGround` tiles' ground and `maxRebuilds` tiles'
+   * resources up to date with `resources`. Returns how many tiles it
+   * (re)drew; marks the overview for recomposing when that's any.
+   */
+  private updateOverviewTiles(ov: OverviewCache, resources: ResourceState[], maxGround: number, maxRebuilds: number): number {
+    let grounds = 0;
+    for (const tile of ov.tiles) {
+      if (tile.ground) continue;
+      if (grounds >= maxGround) return grounds;
+      tile.ground = this.withOverviewView(tile.w, tile.h, tile.camera, () => this.drawOverviewGround(tile.w, tile.h, ov.mapSize));
+      grounds++;
+      ov.dirty = true;
+    }
+
+    let rebuilds = 0;
+    for (const tile of ov.tiles) {
+      if (tile.canvas && tile.resources === resources) continue;
+      // Only what could reach into this tile — a tree's crown spills past
+      // its own center, and a branch bridges to the next tree over.
+      const reach = OVERVIEW_TILE_REACH;
+      const x0 = tile.camera.x - reach;
+      const y0 = tile.camera.y - reach;
+      const x1 = tile.camera.x + tile.w / tile.camera.zoom + reach;
+      const y1 = tile.camera.y + tile.h / tile.camera.zoom + reach;
+      const mine = resources.filter((r) => r.x >= x0 && r.x <= x1 && r.y >= y0 && r.y <= y1);
+      // Only the details that show at this zoom: which resources, and how
+      // damaged (cracks, chips). Anything else changing isn't worth a redraw.
+      let sig = '';
+      for (const r of mine) sig += `${r.id}:${damageStage(r.hp, r.maxHp)};`;
+      tile.resources = resources;
+      if (tile.canvas && sig === tile.sig) continue;
+      if (rebuilds >= maxRebuilds) {
+        tile.resources = null; // still stale — picked up again next call
+        continue;
+      }
+      tile.sig = sig;
+      const ground = tile.ground!;
+      tile.canvas = this.withOverviewView(tile.w, tile.h, tile.camera, () => {
+        this.ctx.drawImage(ground, 0, 0);
+        this.drawOverviewResources(mine);
+      }, tile.canvas);
+      rebuilds++;
+      ov.dirty = true;
+    }
+    return grounds + rebuilds;
+  }
+
+  /**
+   * Runs `draw` against a w×h offscreen canvas (`into`, cleared, if given)
+   * as seen through `camera`, in the overview's simplified, noon-lit mode —
+   * every draw method reads this.ctx/this.camera, so they're pointed there
+   * for the duration and put back after.
+   */
+  private withOverviewView(w: number, h: number, camera: Camera, draw: () => void, into: HTMLCanvasElement | null = null): HTMLCanvasElement {
+    let target = into;
+    if (!target || target.width !== w || target.height !== h) {
+      target = document.createElement('canvas');
+      target.width = w;
+      target.height = h;
+    }
+    const tctx = target.getContext('2d')!;
+    tctx.clearRect(0, 0, w, h);
+    tctx.imageSmoothingEnabled = false;
+
+    const mainCtx = this.ctx;
+    const mainCamera = this.camera;
+    const mainSunHeight = this.sunHeight;
+    const mainSunAngle = this.sunAngle;
+    const mainSimplify = this.simplifyOverview;
+    this.ctx = tctx;
+    this.camera = camera;
+    this.simplifyOverview = true;
+    // Pinned to noon regardless of the real game clock, so the overview
+    // always reads as broad daylight: no night tint, forest fog or
+    // fireflies, all of which key off sunHeight (see the nightness getter).
+    this.sunHeight = 1;
+    this.sunAngle = 0;
+    try {
+      draw();
+    } finally {
+      this.ctx = mainCtx;
+      this.camera = mainCamera;
+      this.sunHeight = mainSunHeight;
+      this.sunAngle = mainSunAngle;
+      this.simplifyOverview = mainSimplify;
+    }
+    return target;
+  }
+
+  /** The map's ground — everything drawWorld puts down before any resource. */
+  private drawOverviewGround(W: number, H: number, mapSize: number): void {
+    const { ctx } = this;
+    const { zoom } = this.camera;
+    ctx.save();
+    ctx.scale(zoom, zoom);
+    const w = W / zoom;
+    const h = H / zoom;
+    this.drawGround(w, h);
+    this.drawGroundClutter(w, h);
+    this.drawForestFloor(w, h);
+    this.drawSea(w, h);
+    this.drawIslands();
+    this.drawBeachClutter(w, h);
+    this.drawDesertGround(w, h);
+    this.drawDesertClutter(w, h);
+    this.drawLakes(w, h);
+    this.drawMapBorder(mapSize);
+    ctx.restore();
+  }
+
+  /** Resources and the tree branches/leaf litter that go with them, as drawWorld draws them. */
+  private drawOverviewResources(resources: ResourceState[]): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.scale(this.camera.zoom, this.camera.zoom);
+    this.drawTreeBranches(resources);
+    this.drawTreeLeafLitter(resources);
+    const sorted = [...resources].sort(resourceDrawOrder);
+    for (const r of sorted) this.drawResource(r, 'all');
+    ctx.restore();
+  }
+
+  /**
+   * Everything that moves — farm plots, structures, mobs, players and the
+   * campfires' glow — on a transparent layer over the composed map, with
+   * the parchment's edge (see parchmentEdgeBlend) cut back out of it so
+   * nothing draws over the paper.
+   */
+  private drawOverviewDynamic(ov: OverviewCache, state: GameState, overviewCamera: Camera): void {
+    const size = ov.size;
+    ov.dynamic = this.withOverviewView(size, size, overviewCamera, () => {
+      const { ctx } = this;
+      const { zoom } = this.camera;
+      ctx.save();
+      ctx.scale(zoom, zoom);
+      for (const p of state.farmPlots) this.drawFarmPlot(p);
+      for (const s of state.structures) this.drawStructure(s, 0);
+      for (const s of state.spiders) this.withFlash(s.id, () => this.drawSpider(this.fx.held(s)));
+      for (const f of state.foxes) this.withFlash(f.id, () => this.drawFox(this.fx.held(f)));
+      for (const b of state.beetles) this.withFlash(b.id, () => this.drawBeetle(this.fx.held(b)));
+      this.drawMobCorpses();
+      // Plain dots instead of full sprites — same self-blue/others-red
+      // convention as the minimap (see HUD.drawMinimap) rather than
+      // character sprites that would render as a couple of illegible
+      // pixels at full-map zoom. Sized in world units scaled by 1/zoom so
+      // they come out a fixed, legible size on screen regardless of how
+      // zoomed out the overview's camera is.
+      for (const p of state.players) {
+        const { sx, sy } = this.camera.toScreen(p.x, p.y);
+        ctx.fillStyle = p.isMe ? '#56c9ff' : '#ff6b6b';
+        ctx.beginPath();
+        ctx.arc(sx, sy, (p.isMe ? 6 : 2.5) / zoom, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Firelight without the flicker, as before (`now` frozen at 0).
+      for (const s of state.structures) if (s.type === 'campfire') this.drawCampfireLight(s, 0);
+      for (const p of state.players) if (p.torch) this.drawTorchLight(p, 0);
+      ctx.restore();
+
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.drawImage(this.parchmentEdgeBlend(size), 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+    }, ov.dynamic);
+  }
+
+  /**
+   * The parchment: tear silhouette, drop shadow, sepia tint and edge blend,
+   * around the tiles' map — baked into one bitmap, since filling, clipping
+   * and stroking a several-hundred-point torn-edge path is real work.
+   */
+  private composeOverview(ov: OverviewCache): void {
+    const { size, composedMargin } = ov;
+    ov.dirty = false;
+    ov.composedAt = performance.now();
+    if (!ov.composed) {
+      ov.composed = document.createElement('canvas');
+      ov.composed.width = size + composedMargin * 2;
+      ov.composed.height = size + composedMargin * 2;
+    }
+    const c = ov.composed.getContext('2d')!;
+    c.imageSmoothingEnabled = false;
+    c.clearRect(0, 0, ov.composed.width, ov.composed.height);
+    c.save();
+    // Shifts local (0,0)..(size,size) — what the tear path and everything
+    // clipped to it are built in — away from this bitmap's own edge, so
+    // the outward bulge (see composedMargin) has room to render instead
+    // of being cut off flat by the canvas bounds.
+    c.translate(composedMargin, composedMargin);
+    const path = this.tatteredMapPath(size);
+
+    // Cast from the torn silhouette itself (not a rectangle) — a flat,
+    // hard-edged offset silhouette rather than a blurred drop shadow,
+    // same pixelated-not-soft treatment as every other shadow in this
+    // game (see drawShadow).
+    c.save();
+    c.translate(4, 8);
+    c.fillStyle = 'rgba(0,0,0,0.4)';
+    c.fill(path);
+    c.restore();
+
+    c.fillStyle = '#f2e7c8'; // light cream parchment
+    c.fill(path);
+
+    // The map render itself, clipped to the torn edge and warmed toward
+    // a light cream parchment palette — on its own it's full-color grass
+    // and water, nothing like aged paper. Bare parchment (the fill
+    // above) shows through wherever the tear's jitter pokes outside the
+    // image's own bounds, reading as though the ink never reached the
+    // torn edge.
+    c.save();
+    c.clip(path);
+    for (const tile of ov.tiles) {
+      const img = tile.canvas ?? tile.ground;
+      if (img) c.drawImage(img, tile.px, tile.py);
+    }
+
+    c.globalCompositeOperation = 'multiply';
+    c.fillStyle = 'rgba(236,224,188,0.3)';
+    c.fillRect(0, 0, size, size);
+    // Blotchy, uneven staining on top of that flat base tint — see
+    // getParchmentStain's own doc comment for why a flat tint alone
+    // reads as a uniform color filter rather than aged paper.
+    c.drawImage(this.getParchmentStain(size), 0, 0);
+    c.globalCompositeOperation = 'overlay';
+    c.fillStyle = 'rgba(255,250,230,0.2)';
+    c.fillRect(0, 0, size, size);
+    c.globalCompositeOperation = 'source-over';
+
+    // Solid parchment along the inside of the tear, thinning into a
+    // speckled fringe toward the interior (see parchmentEdgeBlend) — the
+    // same organic, blockRandom-driven blend every biome edge in this
+    // game already uses. Painted over the map render's own outer rim
+    // rather than just bordering it from outside, so the torn parchment
+    // reads as sitting on top of the view, partly covering it, rather
+    // than merely framing it.
+    c.drawImage(this.parchmentEdgeBlend(size), 0, 0);
+
+    // A thin darker fiber right at the tear itself, on top of that band
+    // — reads as the frayed edge of the paper rather than a hard cut.
+    c.lineWidth = size * 0.012;
+    c.strokeStyle = 'rgba(150,120,70,0.4)';
+    c.stroke(path);
+    c.restore();
+    c.restore();
   }
 
   /**
@@ -5380,7 +5712,7 @@ export class Renderer {
     this.drawBeachClutter(W / zoom, H / zoom);
     this.drawDesertGround(W / zoom, H / zoom);
     this.drawDesertClutter(W / zoom, H / zoom);
-    this.drawLakes();
+    this.drawLakes(W / zoom, H / zoom);
     // Ripples and fish are both skipped in the overview inset (see
     // simplifyOverview) — individually animated small-scale motion that
     // isn't worth showing (or paying for, redrawn across every lake) at
@@ -5641,32 +5973,49 @@ export class Renderer {
     const { ctx, camera } = this;
     if (!this.dirtGroundPattern) return;
 
-    const size = this.groundTileBlocks * BLOCK;
-    const topWorldY = Math.floor(camera.y / BLOCK) * BLOCK;
     // Nothing to do once the camera is south of even the grass darkening,
     // however far the wavy edge might currently be pushing it out.
     const maxReach = DARK_FOREST_BAND + DARK_FOREST_EDGE_AMPLITUDE + Math.max(DARK_FOREST_TRANSITION, FOREST_GRASS_REACH);
-    if (topWorldY > maxReach) return;
+    if (camera.y > maxReach) return;
 
-    const leftWorldX = Math.floor(camera.x / BLOCK) * BLOCK;
-    const rightWorldX = camera.x + W + BLOCK;
-    const bottomWorldY = camera.y + H + BLOCK;
+    // The floor never changes, so it's worked out once per TERRAIN_CHUNK of
+    // the world (see visibleChunks) and only filled each frame. The chunks'
+    // paths are merged per color before filling, so the chunk seams can't
+    // show as hairline anti-aliasing gaps.
+    const chunks = this.visibleChunks(this.forestFloorChunks, W, H, -Infinity, maxReach, (x0, y0) => this.buildForestFloorChunk(x0, y0));
+    if (chunks.length === 0) return;
 
-    // Built in the same translated space drawGround uses, so one translate
-    // below lands the blocks on screen *and* lines the dirt texture up with
-    // the grass underneath it (a pattern is positioned by the transform in
-    // effect when it's filled, so every layer has to move together).
-    const phaseX = camera.x % size;
-    const phaseY = camera.y % size;
+    // Built in world space, so one translate lands the blocks on screen *and*
+    // lines the dirt texture up with the grass underneath it the same way
+    // drawGround does (a pattern is positioned by the transform in effect
+    // when it's filled, and both tile from a multiple of the tile size).
+    ctx.save();
+    ctx.translate(-camera.x, -camera.y);
+    for (let i = 0; i < FOREST_GRASS_RAMP.length; i++) {
+      const path = mergePaths(chunks.map((c) => c.ramp[i]));
+      if (!path) continue;
+      ctx.fillStyle = FOREST_GRASS_RAMP[i];
+      ctx.fill(path);
+    }
+    const dirt = mergePaths(chunks.map((c) => c.dirt));
+    if (dirt) {
+      ctx.fillStyle = this.dirtGroundPattern;
+      ctx.fill(dirt);
+    }
+    ctx.restore();
+  }
 
-    const dirtPath = new Path2D();
-    const ramp: [string, Path2D][] = FOREST_GRASS_RAMP.map((color) => [color, new Path2D()]);
+  private readonly forestFloorChunks = new Map<number, ForestFloorChunk>();
 
-    for (let wy = topWorldY; wy < bottomWorldY; wy += BLOCK) {
+  /** One TERRAIN_CHUNK of drawForestFloor's blocks, in world coordinates. */
+  private buildForestFloorChunk(x0: number, y0: number): ForestFloorChunk {
+    let dirtPath: Path2D | undefined;
+    const ramp: (Path2D | undefined)[] = FOREST_GRASS_RAMP.map(() => undefined);
+
+    for (let wy = y0; wy < y0 + TERRAIN_CHUNK; wy += BLOCK) {
       const gy = Math.round(wy / BLOCK);
-      const py = wy - camera.y + phaseY;
 
-      for (let wx = leftWorldX; wx < rightWorldX; wx += BLOCK) {
+      for (let wx = x0; wx < x0 + TERRAIN_CHUNK; wx += BLOCK) {
         const gx = Math.round(wx / BLOCK);
         const bandY = darkForestBandAt(wx);
         const wobbledY = wy + forestEdgeWobble(gx, gy);
@@ -5693,32 +6042,57 @@ export class Renderer {
         const darkening = forestGrassDarkening(bandY, wobbledY);
         if (depth <= 0 && darkening <= 0.01) continue;
 
-        const px = wx - camera.x + phaseX;
         if (depth >= 1) {
-          dirtPath.rect(px, py, BLOCK, BLOCK);
+          (dirtPath ??= new Path2D()).rect(wx, wy, BLOCK, BLOCK);
           continue;
         }
         if (depth > 0 && isForestFloorBlock(depth, gx, gy)) {
-          dirtPath.rect(px, py, BLOCK, BLOCK);
+          (dirtPath ??= new Path2D()).rect(wx, wy, BLOCK, BLOCK);
           continue; // dirt is opaque and painted on top anyway — no need to also test this block below
         }
 
         const shade = this.sampleGrassShade(gx, gy);
         const position = forestRampPosition(shade, darkening);
         const index = pickRampIndex(position, gx, gy);
-        ramp[index][1].rect(px, py, BLOCK, BLOCK);
+        (ramp[index] ??= new Path2D()).rect(wx, wy, BLOCK, BLOCK);
       }
     }
+    return { ramp, dirt: dirtPath };
+  }
 
-    ctx.save();
-    ctx.translate(-phaseX, -phaseY);
-    for (const [color, path] of ramp) {
-      ctx.fillStyle = color;
-      ctx.fill(path);
+  /**
+   * The cached chunks (see TERRAIN_CHUNK) covering the current W×H view,
+   * building any not seen before. Chunks entirely outside [minY, maxY] or
+   * [minX, maxX] are never built — the layer has nothing there.
+   */
+  private visibleChunks<T>(
+    cache: Map<number, T>,
+    W: number,
+    H: number,
+    minY: number,
+    maxY: number,
+    build: (x0: number, y0: number) => T,
+    minX = -Infinity,
+    maxX = Infinity,
+  ): T[] {
+    const { camera } = this;
+    const out: T[] = [];
+    const cx0 = Math.floor(Math.max(camera.x, minX - TERRAIN_CHUNK) / TERRAIN_CHUNK);
+    const cx1 = Math.floor(Math.min(camera.x + W + BLOCK, maxX + TERRAIN_CHUNK) / TERRAIN_CHUNK);
+    const cy0 = Math.floor(Math.max(camera.y, minY - TERRAIN_CHUNK) / TERRAIN_CHUNK);
+    const cy1 = Math.floor(Math.min(camera.y + H + BLOCK, maxY + TERRAIN_CHUNK) / TERRAIN_CHUNK);
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const key = cx * 65536 + cy;
+        let chunk = cache.get(key);
+        if (chunk === undefined) {
+          chunk = build(cx * TERRAIN_CHUNK, cy * TERRAIN_CHUNK);
+          cache.set(key, chunk);
+        }
+        out.push(chunk);
+      }
     }
-    ctx.fillStyle = this.dirtGroundPattern;
-    ctx.fill(dirtPath);
-    ctx.restore();
+    return out;
   }
 
   /**
@@ -5864,70 +6238,111 @@ export class Renderer {
   private drawSea(W: number, H: number): void {
     const { ctx, camera } = this;
 
-    const bottomWorldY = camera.y + H + BLOCK;
     // Worst-case (furthest north) the coastline, its sand, and every fringe
     // around them could possibly reach — nothing to do above that regardless
     // of where the wandering coastline actually sits at this x.
     const minReach = SEA_BAND - SEA_EDGE_AMPLITUDE - SEA_SAND_WIDTH - Renderer.SEA_SAND_BLEND - SEA_FINE_WOBBLE_RANGE;
-    if (bottomWorldY < minReach) return;
+    if (camera.y + H + BLOCK < minReach) return;
 
-    const topWorldY = Math.max(Math.floor(camera.y / BLOCK) * BLOCK, Math.floor(minReach / BLOCK) * BLOCK);
-    const leftWorldX = Math.floor(camera.x / BLOCK) * BLOCK;
-    const rightWorldX = camera.x + W + BLOCK;
+    // Static, so worked out once per chunk and only filled each frame — see
+    // drawForestFloor.
+    const chunks = this.visibleChunks(this.seaChunks, W, H, minReach, Infinity, (x0, y0) => this.buildSeaChunk(x0, y0, minReach));
+    if (chunks.length === 0) return;
 
-    const sandPaths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
-    const waterPaths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
+    ctx.save();
+    ctx.translate(-camera.x, -camera.y);
+    for (const shade of ['dark', 'base', 'light'] as const) {
+      const path = mergePaths(chunks.map((c) => c.sand[shade]));
+      if (!path) continue;
+      ctx.fillStyle = SAND_PALETTE[shade];
+      ctx.fill(path);
+    }
+    for (const shade of ['dark', 'base', 'light'] as const) {
+      const path = mergePaths(chunks.map((c) => c.water[shade]));
+      if (!path) continue;
+      ctx.fillStyle = WATER_PALETTE[shade];
+      ctx.fill(path);
+    }
+    ctx.restore();
+    if (!this.simplifyOverview) {
+      // Only the foam cells actually on screen — the chunks reach past it.
+      const foam: Cell[] = [];
+      const gx0 = (camera.x - BLOCK) / BLOCK;
+      const gx1 = (camera.x + W + BLOCK) / BLOCK;
+      const gy0 = (camera.y - BLOCK) / BLOCK;
+      const gy1 = (camera.y + H + BLOCK) / BLOCK;
+      for (const c of chunks) {
+        for (const cell of c.foam) {
+          if (cell.gx >= gx0 && cell.gx <= gx1 && cell.gy >= gy0 && cell.gy <= gy1) foam.push(cell);
+        }
+      }
+      this.drawFoam(foam, BLOCK / 2 - camera.x, BLOCK / 2 - camera.y, performance.now());
+    }
+  }
+
+  private readonly seaChunks = new Map<number, SeaChunk>();
+
+  /** One TERRAIN_CHUNK of drawSea's blocks, in world coordinates. */
+  private buildSeaChunk(x0: number, y0: number, minReach: number): SeaChunk {
+    const sand: Partial<Record<Shade, Path2D>> = {};
+    const water: Partial<Record<Shade, Path2D>> = {};
     // Shoreline foam: a water cell is on the waterline if the cell above it
     // wasn't water (the coast), or it touches an island's footprint.
     const foam: Cell[] = [];
-    const wetAbove: boolean[] = [];
     const nearIsland = (wx: number, wy: number): boolean =>
       this.islands.some((island) => {
         const shapes = this.islandShapes.get(island.id);
         return !!shapes && Math.hypot(wx - island.x, wy - island.y) < shapes.holeReach + BLOCK * 2;
       });
-
-    for (let wy = topWorldY; wy < bottomWorldY; wy += BLOCK) {
+    const isWater = (wx: number, wy: number): boolean => {
+      const gx = Math.round(wx / BLOCK);
       const gy = Math.round(wy / BLOCK);
-      const py = wy - camera.y;
+      return wy + seaEdgeWobble(gx, gy) >= seaCoastAt(wx) && !this.isInIslandHole(gx, gy, wx, wy);
+    };
 
-      for (let wx = leftWorldX, col = 0; wx < rightWorldX; wx += BLOCK, col++) {
-        const gx = Math.round(wx / BLOCK);
-        const wasWet = wetAbove[col] ?? false;
-        wetAbove[col] = false;
-        const coast = seaCoastAt(wx);
+    const top = Math.max(y0, Math.floor(minReach / BLOCK) * BLOCK);
+    const bottom = y0 + TERRAIN_CHUNK;
+    if (top >= bottom) return { sand, water, foam };
+
+    for (let wx = x0; wx < x0 + TERRAIN_CHUNK; wx += BLOCK) {
+      const gx = Math.round(wx / BLOCK);
+      const coast = seaCoastAt(wx);
+      const sandStart = seaSandStartAt(wx);
+      // Whether the cell just above the chunk's first row is water, so the
+      // coastline's foam is found the same at a chunk's top edge as inside it.
+      let wasWet = isWater(wx, top - BLOCK);
+
+      for (let wy = top; wy < bottom; wy += BLOCK) {
+        const gy = Math.round(wy / BLOCK);
+        const wetAbove = wasWet;
+        wasWet = false;
         const wobbledY = wy + seaEdgeWobble(gx, gy);
-        const sandStart = seaSandStartAt(wx);
         if (wobbledY < sandStart - Renderer.SEA_SAND_BLEND) continue; // still plain grass here
-
-        const px = wx - camera.x;
 
         if (wobbledY >= coast) {
           // An island's own footprint — leave it unpainted so drawIslands'
           // land/shore fill (drawn afterward) shows through instead of open
           // water covering it. See setIslands' `hole`.
           if (this.isInIslandHole(gx, gy, wx, wy)) continue;
-          wetAbove[col] = true;
-          if (!this.simplifyOverview) {
-            const onShore =
-              (!wasWet && wy > topWorldY) ||
-              (nearIsland(wx, wy) &&
-                (this.isInIslandHole(gx + 1, gy, wx + BLOCK, wy) ||
-                  this.isInIslandHole(gx - 1, gy, wx - BLOCK, wy) ||
-                  this.isInIslandHole(gx, gy + 1, wx, wy + BLOCK) ||
-                  this.isInIslandHole(gx, gy - 1, wx, wy - BLOCK)));
-            // In world blocks, so the foam's travelling pulse is anchored to
-            // the shore rather than the screen. drawFoam centers cells on
-            // gx*BLOCK while these rects are left-aligned — the half-block
-            // offset passed below lines the two back up.
-            if (onShore) foam.push({ gx: wx / BLOCK, gy: wy / BLOCK, shade: 'base' });
-          }
+          wasWet = true;
+          const onShore =
+            !wetAbove ||
+            (nearIsland(wx, wy) &&
+              (this.isInIslandHole(gx + 1, gy, wx + BLOCK, wy) ||
+                this.isInIslandHole(gx - 1, gy, wx - BLOCK, wy) ||
+                this.isInIslandHole(gx, gy + 1, wx, wy + BLOCK) ||
+                this.isInIslandHole(gx, gy - 1, wx, wy - BLOCK)));
+          // In world blocks, so the foam's travelling pulse is anchored to
+          // the shore rather than the screen. drawFoam centers cells on
+          // gx*BLOCK while these rects are left-aligned — the half-block
+          // offset drawSea passes lines the two back up.
+          if (onShore) foam.push({ gx: wx / BLOCK, gy: wy / BLOCK, shade: 'base' });
 
           // Water, shading from shallow (light) near the coastline to deep
           // (dark) further out — same three-band idea lakeWaterCells uses.
           const depth = clamp01((wobbledY - coast) / Renderer.SEA_DEPTH_SHADE_RANGE);
           const shade: Shade = depth < 0.35 ? 'light' : depth < 0.75 ? 'base' : 'dark';
-          waterPaths[shade].rect(px, py, BLOCK, BLOCK);
+          (water[shade] ??= new Path2D()).rect(wx, wy, BLOCK, BLOCK);
           continue;
         }
 
@@ -5936,7 +6351,7 @@ export class Renderer {
           // further up the beach — the same shading lakeShoreCells uses.
           const fromWater = coast - wobbledY;
           const shade: Shade = fromWater < SEA_SAND_WIDTH * 0.35 ? 'dark' : fromWater > SEA_SAND_WIDTH * 0.75 ? 'light' : 'base';
-          sandPaths[shade].rect(px, py, BLOCK, BLOCK);
+          (sand[shade] ??= new Path2D()).rect(wx, wy, BLOCK, BLOCK);
           continue;
         }
 
@@ -5944,19 +6359,10 @@ export class Renderer {
         // grass, exactly the fade lakeShoreCells uses beyond its own ring.
         const t = (sandStart - wobbledY) / Renderer.SEA_SAND_BLEND;
         if (t > 1 || blockRandom(gx, gy, 174) >= (1 - t) * Renderer.SEA_BLEND_MAX) continue;
-        sandPaths.light.rect(px, py, BLOCK, BLOCK);
+        (sand.light ??= new Path2D()).rect(wx, wy, BLOCK, BLOCK);
       }
     }
-
-    for (const shade of ['dark', 'base', 'light'] as const) {
-      ctx.fillStyle = SAND_PALETTE[shade];
-      ctx.fill(sandPaths[shade]);
-    }
-    for (const shade of ['dark', 'base', 'light'] as const) {
-      ctx.fillStyle = WATER_PALETTE[shade];
-      ctx.fill(waterPaths[shade]);
-    }
-    this.drawFoam(foam, BLOCK / 2 - camera.x, BLOCK / 2 - camera.y, performance.now());
+    return { sand, water, foam };
   }
 
   /**
@@ -6013,12 +6419,11 @@ export class Renderer {
   private drawDesertGround(W: number, H: number): void {
     const { ctx, camera } = this;
 
-    const rightWorldX = camera.x + W + BLOCK;
     // Worst-case (furthest west) the west border, and every fringe around
     // it, could possibly reach — nothing to do east of the camera's view if
     // even that falls short of it.
     const minReachX = DESERT_BAND - DESERT_EDGE_AMPLITUDE - DESERT_TRANSITION - DESERT_FINE_WOBBLE_RANGE;
-    if (rightWorldX < minReachX) return;
+    if (camera.x + W + BLOCK < minReachX) return;
 
     // Same idea for the south border (the same darkForestBandAt line the
     // dark forest's own floor uses) — nothing to do once the camera is
@@ -6026,18 +6431,35 @@ export class Renderer {
     const maxReachY = DARK_FOREST_BAND + DARK_FOREST_EDGE_AMPLITUDE + DESERT_TRANSITION + FOREST_FINE_WOBBLE_RANGE;
     if (camera.y > maxReachY) return;
 
-    const leftWorldX = Math.max(Math.floor(camera.x / BLOCK) * BLOCK, Math.floor(minReachX / BLOCK) * BLOCK);
-    const topWorldY = Math.floor(camera.y / BLOCK) * BLOCK;
-    const bottomWorldY = Math.min(camera.y + H + BLOCK, Math.ceil(maxReachY / BLOCK) * BLOCK);
+    // Static, so worked out once per chunk and only filled each frame — see
+    // drawForestFloor.
+    const chunks = this.visibleChunks(this.desertChunks, W, H, -Infinity, maxReachY, (x0, y0) => this.buildDesertChunk(x0, y0, minReachX, maxReachY), minReachX);
+    if (chunks.length === 0) return;
 
-    const sandPaths: Record<Shade, Path2D> = { light: new Path2D(), base: new Path2D(), dark: new Path2D() };
+    ctx.save();
+    ctx.translate(-camera.x, -camera.y);
+    for (const shade of ['dark', 'base', 'light'] as const) {
+      const path = mergePaths(chunks.map((c) => c[shade]));
+      if (!path) continue;
+      ctx.fillStyle = DESERT_SAND_PALETTE[shade];
+      ctx.fill(path);
+    }
+    ctx.restore();
+  }
 
-    for (let wy = topWorldY; wy < bottomWorldY; wy += BLOCK) {
+  private readonly desertChunks = new Map<number, Partial<Record<Shade, Path2D>>>();
+
+  /** One TERRAIN_CHUNK of drawDesertGround's blocks, in world coordinates. */
+  private buildDesertChunk(x0: number, y0: number, minReachX: number, maxReachY: number): Partial<Record<Shade, Path2D>> {
+    const sandPaths: Partial<Record<Shade, Path2D>> = {};
+    const left = Math.max(x0, Math.floor(minReachX / BLOCK) * BLOCK);
+    const bottom = Math.min(y0 + TERRAIN_CHUNK, Math.ceil(maxReachY / BLOCK) * BLOCK);
+
+    for (let wy = y0; wy < bottom; wy += BLOCK) {
       const gy = Math.round(wy / BLOCK);
-      const py = wy - camera.y;
       const bandX = desertBandAt(wy);
 
-      for (let wx = leftWorldX; wx < rightWorldX; wx += BLOCK) {
+      for (let wx = left; wx < x0 + TERRAIN_CHUNK; wx += BLOCK) {
         const gx = Math.round(wx / BLOCK);
 
         // Two borders bound the corner: west of its own wandering vertical
@@ -6055,8 +6477,6 @@ export class Renderer {
         const distY = darkForestBandAt(wx) - wobbledY;
         const inside = Math.min(distX, distY);
         if (inside < -DESERT_TRANSITION) continue;
-
-        const px = wx - camera.x;
 
         // Sand dunes: a couple of summed sine waves running diagonally
         // across the ground, snapped to the same three flat tones every
@@ -6078,19 +6498,12 @@ export class Renderer {
           // DESERT_TRANSITION past it.
           const t = -inside / DESERT_TRANSITION;
           if (blockRandom(gx, gy, 617) >= (1 - t) * DESERT_BLEND_MAX) continue;
-          sandPaths[shade].rect(px, py, BLOCK, BLOCK);
-          continue;
         }
 
-        // Solid desert.
-        sandPaths[shade].rect(px, py, BLOCK, BLOCK);
+        (sandPaths[shade] ??= new Path2D()).rect(wx, wy, BLOCK, BLOCK);
       }
     }
-
-    for (const shade of ['dark', 'base', 'light'] as const) {
-      ctx.fillStyle = DESERT_SAND_PALETTE[shade];
-      ctx.fill(sandPaths[shade]);
-    }
+    return sandPaths;
   }
 
   /**
@@ -6182,11 +6595,15 @@ export class Renderer {
 
   // ── Lakes ──────────────────────────────────────────────────────────────────
 
-  private drawLakes(): void {
+  private drawLakes(W = Infinity, H = Infinity): void {
     const { ctx, camera } = this;
     for (const lake of this.lakes) {
       const shapes = this.lakeShapes.get(lake.id);
       if (!shapes) continue;
+      // Off-screen lakes are skipped outright — every lake on the map used
+      // to be drawn every frame, wherever the camera was.
+      const reach = this.lakeReach(lake, shapes.shore);
+      if (lake.x + reach < camera.x || lake.x - reach > camera.x + W || lake.y + reach < camera.y || lake.y - reach > camera.y + H) continue;
 
       // The desert's one lake — told apart from an ordinary one purely by
       // position (see World.ts's generateLakes, which places it explicitly
@@ -6214,6 +6631,25 @@ export class Renderer {
       ctx.restore();
     }
   }
+
+  /**
+   * How far (world units) anything drawLakes paints for `lake` can reach
+   * from its center — shore, the oasis's stretch and the growth spilling
+   * past its shore included — for culling. Measured once per lake.
+   */
+  private lakeReach(lake: LakeState, shore: ShoreCell[]): number {
+    let reach = this.lakeReachCache.get(lake.id);
+    if (reach === undefined) {
+      let blocks = 0;
+      for (const c of shore) blocks = Math.max(blocks, Math.abs(c.gx), Math.abs(c.gy));
+      // Generous margin: oasis plants sit up to ~1.15 shore widths out and
+      // stand a few blocks tall, and the oasis is stretched vertically.
+      reach = (blocks + 12) * BLOCK * Math.max(1, OASIS_VERTICAL_STRETCH) + lake.shoreWidth;
+      this.lakeReachCache.set(lake.id, reach);
+    }
+    return reach;
+  }
+  private readonly lakeReachCache = new Map<string, number>();
 
   /**
    * Shoreline foam: a line of white cells along the water's edge, pulsing
@@ -6670,7 +7106,8 @@ export class Renderer {
    * resource (and every tree in the overview inset) uses.
    */
   private drawResource(r: ResourceState, part: ResourcePart = 'all'): void {
-    const { ox, oy } = this.recoilOffset(r.id);
+    // No recoil in the overview, whose tiles are cached (see renderCameraOverview).
+    const { ox, oy } = this.simplifyOverview ? { ox: 0, oy: 0 } : this.recoilOffset(r.id);
     if (r.type === 'tree' || r.type === 'rock' || r.type === 'wheat' || r.type === 'gold' || r.type === 'diamond') {
       this.drawGridResource(r, r.type, ox, oy, part);
       return;
@@ -7012,13 +7449,24 @@ export class Renderer {
   /**
    * A light source's reach, quantized into concentric bands on the world
    * block grid — the same "keep it on the grid" approach the shadows use, so
-   * the light never turns into a smooth gradient. Returned in pre-zoom
-   * screen space; index 0 is the band at the source itself. Shared by
+   * the light never turns into a smooth gradient. Returned in world space
+   * (callers translate by the camera); index 0 is the band at the source itself. Shared by
    * campfires (campfireGlowBands) and worn torches (torchGlowBands) — both
    * are just a center point and a radius as far as this is concerned.
    */
   private glowBands(cx: number, cy: number, radius: number): Path2D[] {
-    const { camera } = this;
+    // In world space, and kept: a campfire's bands never change, and each
+    // is filled twice a frame (the night layer's hole and the glow itself),
+    // so they were being rebuilt over and over. Callers translate by the
+    // camera. A moving torch-bearer still gets fresh bands as they move.
+    const key = `${cx},${cy},${radius}`;
+    const hit = this.glowBandCache.get(key);
+    if (hit) {
+      // Re-insert so the cap below evicts whatever went unused longest.
+      this.glowBandCache.delete(key);
+      this.glowBandCache.set(key, hit);
+      return hit;
+    }
 
     // Snap the glow's block lattice to world coordinates so the lit pixels
     // stay put as the camera moves, instead of crawling with it.
@@ -7038,12 +7486,15 @@ export class Renderer {
 
         // 0 at the source, GLOW_BANDS-1 at the edge of the light.
         const band = Math.min(GLOW_BANDS - 1, Math.floor((d / radius) * GLOW_BANDS));
-        bands[band].rect(wx - camera.x, wy - camera.y, GLOW_BLOCK, GLOW_BLOCK);
+        bands[band].rect(wx, wy, GLOW_BLOCK, GLOW_BLOCK);
       }
     }
 
+    if (this.glowBandCache.size >= GLOW_BAND_CACHE_SIZE) this.glowBandCache.delete(this.glowBandCache.keys().next().value!);
+    this.glowBandCache.set(key, bands);
     return bands;
   }
+  private readonly glowBandCache = new Map<string, Path2D[]>();
 
   private campfireGlowBands(s: StructureState): Path2D[] {
     return this.glowBands(s.x, s.y, CAMPFIRE_LIGHT_RADIUS);
@@ -7101,6 +7552,7 @@ export class Renderer {
     const bands = this.campfireGlowBands(s);
 
     ctx.save();
+    ctx.translate(-this.camera.x, -this.camera.y);
     ctx.globalCompositeOperation = 'overlay';
     for (let band = 0; band < GLOW_BANDS; band++) {
       const alpha = Renderer.bandIntensity(band) * flicker;
@@ -7187,6 +7639,7 @@ export class Renderer {
     const bands = this.torchGlowBands(p);
 
     ctx.save();
+    ctx.translate(-this.camera.x, -this.camera.y);
     ctx.globalCompositeOperation = 'overlay';
     for (let band = 0; band < GLOW_BANDS; band++) {
       const alpha = Renderer.bandIntensity(band) * flicker;
@@ -8215,6 +8668,7 @@ export class Renderer {
 
     lctx.save();
     lctx.scale(this.camera.zoom, this.camera.zoom);
+    lctx.translate(-this.camera.x, -this.camera.y);
     lctx.globalCompositeOperation = 'destination-out';
     for (const s of fires) {
       const bands = this.campfireGlowBands(s);
@@ -8270,9 +8724,29 @@ export class Renderer {
     const strength = smoothstep(clamp01((this.sunHeight + 0.3) / 0.6));
     if (strength > 0.01) {
       const lenFactor = clamp01(1 - this.sunHeight);
-      this.drawShadowShape(ctx, width, length, this.sunAngle, lenFactor, `rgba(10,18,12,${((0.22 + lenFactor * 0.1) * strength).toFixed(3)})`);
+      // Every tree (rock, bush…) of a kind casts the exact same sun shadow
+      // in a frame, so its path is built once per frame and reused —
+      // rebuilding it per object was a large share of the frame.
+      if (this.sunShadowAngle !== this.sunAngle || this.sunShadowLen !== lenFactor) {
+        this.sunShadowAngle = this.sunAngle;
+        this.sunShadowLen = lenFactor;
+        this.sunShadowPaths.clear();
+      }
+      const key = width * 4096 + length;
+      let path = this.sunShadowPaths.get(key);
+      if (!path) {
+        path = this.shadowShapePath(width, length, this.sunAngle, lenFactor);
+        this.sunShadowPaths.set(key, path);
+      }
+      ctx.fillStyle = `rgba(10,18,12,${((0.22 + lenFactor * 0.1) * strength).toFixed(3)})`;
+      ctx.fill(path);
     }
   }
+
+  // This frame's sun-shadow paths, keyed by width/length — see drawShadow.
+  private readonly sunShadowPaths = new Map<number, Path2D>();
+  private sunShadowAngle = NaN;
+  private sunShadowLen = NaN;
 
   /** 0 at night, 1 in full daylight — gates the birds and their shadows. */
   private get daylight(): number {
@@ -8303,6 +8777,9 @@ export class Renderer {
    * — an ease-out-back curve. A no-op once the pop is done.
    */
   private applyPop(id: string): void {
+    // The overview bakes resources into cached tiles — caught mid-pop, one
+    // would stay shrunk there.
+    if (this.simplifyOverview) return;
     const t0 = this.pops.get(id);
     if (t0 === undefined) return;
     const u = (performance.now() - t0) / POP_MS;
@@ -8441,6 +8918,12 @@ export class Renderer {
    * any angle.
    */
   private drawShadowShape(ctx: CanvasRenderingContext2D, width: number, length: number, angle: number, lenFactor: number, color: string): void {
+    ctx.fillStyle = color;
+    ctx.fill(this.shadowShapePath(width, length, angle, lenFactor));
+  }
+
+  /** The path drawShadowShape fills, at the object's own origin. */
+  private shadowShapePath(width: number, length: number, angle: number, lenFactor: number): Path2D {
     // The shadow should sit almost entirely on the far side of the object
     // from the light — only a small "anchor" radius pokes out on the near
     // side, where the object's own base would touch the ground. An ellipse
@@ -8485,9 +8968,7 @@ export class Renderer {
         path.rect(lx - BLOCK / 2, ly - BLOCK / 2, BLOCK, BLOCK);
       }
     }
-
-    ctx.fillStyle = color;
-    ctx.fill(path);
+    return path;
   }
 
 }
