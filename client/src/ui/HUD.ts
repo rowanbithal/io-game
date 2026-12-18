@@ -78,6 +78,12 @@ import {
   MUSHROOM_STEW_ID,
   BANDAGE_ID,
   BEDROLL_ID,
+  MarketStand,
+  MARKET_STANDS_BY_ID,
+  MARKET_X,
+  MARKET_Y,
+  MARKET_RADIUS,
+  nearestStand,
 } from '@io-game/shared';
 import {
   drawCampfireSprite,
@@ -152,6 +158,7 @@ import {
 import {
   WOOD,
   woodTile,
+  woodPanel,
   pixelRoundRect,
   drawCarvedBook,
   drawCarvedPaw,
@@ -186,7 +193,7 @@ interface HotbarSlotAction {
 }
 
 /** What letting go of a hotbar drag should do: a plain click's action, or a drop onto the ground. */
-type HotbarDragResult = HotbarSlotAction | { action: 'drop'; itemId: string };
+type HotbarDragResult = HotbarSlotAction | { action: 'drop'; itemId: string } | { action: 'stage'; itemId: string };
 
 // How far (screen px) the pointer has to travel from where a hotbar press
 // started before it counts as a drag rather than a click — so a click on food
@@ -497,6 +504,13 @@ export class HUD {
   // chest the player is close enough to use with C, if any (see render).
   private chest: ChestPayload | null = null;
   private nearChest: StructureState | null = null;
+  // The marketplace stand whose merchant is in reach (see shared/market.ts),
+  // and the one whose sell panel is open, if any.
+  private nearStand: MarketStand | null = null;
+  private openStandId: string | null = null;
+  // Items dragged into the open merchant's basket, waiting for Sell — they
+  // stay in the inventory until the sale goes through (see stageForSale).
+  private staged = new Map<string, number>();
   // Out in the rain right now (and not by a fire) — the temperature bar
   // shows the cap it imposes (see RAIN_MAX_TEMPERATURE).
   private rainCapped = false;
@@ -695,6 +709,8 @@ export class HUD {
       return null;
     }
     if (this.isNearHotbar(x, y)) return null;
+    // Let go over an open merchant's panel: it goes into their basket instead of onto the ground.
+    if (this.isOverMarket(x, y)) return { action: 'stage', itemId: item };
     return { action: 'drop', itemId: item };
   }
 
@@ -743,7 +759,8 @@ export class HUD {
     ctx.fillText(`${count}`, x + 16, y + 14);
 
     if (dropping) {
-      const label = this.dropOneHeld && count > 1 ? 'Drop 1' : 'Drop';
+      const over = this.isOverMarket(x, y);
+      const label = over ? (this.dropOneHeld && count > 1 ? 'Add 1' : 'Add') : this.dropOneHeld && count > 1 ? 'Drop 1' : 'Drop';
       ctx.font = 'bold 11px "Courier New"';
       ctx.strokeText(label, x, y + 32);
       ctx.fillStyle = '#f1c40f';
@@ -850,6 +867,9 @@ export class HUD {
     if (state.spectating) this.drawSpectateBanner(me, W);
 
     this.nearChest = this.findNearChest(state, me);
+    this.nearStand = me && !state.spectating ? nearestStand(me.x, me.y) : null;
+    // Walking away from the merchant closes their panel.
+    if (this.openStandId && this.nearStand?.id !== this.openStandId) this.openStandId = null;
     const raining = state.rainOverride ?? naturalRainAt(state.tick / TICK_RATE) > RAINING_THRESHOLD;
     this.rainCapped = !!me && raining && !isInDesert(me.x, me.y) && !isInTundra(me.x, me.y) && !this.nearFire;
 
@@ -858,6 +878,7 @@ export class HUD {
     this.drawHotbar(state.spectating ? me?.held ?? null : undefined, me?.armor ?? null, me?.torch ?? null, me?.backpack ?? null, me?.coat ?? null);
     this.drawPickups();
     this.drawChestPanel(W, H);
+    this.drawMarketPanel(W, H);
     this.drawInteractPrompt(W, H);
     this.drawCrafting(H);
     this.drawBookTile(W);
@@ -1353,6 +1374,10 @@ export class HUD {
   /** "Press C to …" over the hotbar while a chest is in reach. */
   private drawInteractPrompt(W: number, H: number): void {
     const c = this.nearChest;
+    if (!c && this.nearStand && !this.openStandId && !this.chest) {
+      this.drawPromptPill(W, H, `Press C to sell to the ${this.nearStand.name}`, '#ffd77a');
+      return;
+    }
     if (!c || this.chest) return;
     const text = c.type === 'treasure_chest'
       ? c.opened ? 'Treasure chest — looted, refilling…' : 'Press C to loot the treasure chest'
@@ -1369,6 +1394,232 @@ export class HUD {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = c.type === 'treasure_chest' && !c.opened ? '#f1c40f' : '#ffffff';
     ctx.fillText(text, W / 2, y + 13);
+  }
+
+  private drawPromptPill(W: number, H: number, text: string, color: string): void {
+    const { ctx } = this;
+    ctx.font = 'bold 13px "Courier New"';
+    const w = ctx.measureText(text).width + 24;
+    const x = (W - w) / 2;
+    const y = H - 78 - 16 - 22 - 16 - 30;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    this.pill(x, y, w, 26, 8);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(text, W / 2, y + 13);
+  }
+
+  // ── Marketplace ────────────────────────────────────────────────────────────
+
+  /** The stand C would open right now, or null — see main.ts's interact key. */
+  getNearStand(): MarketStand | null {
+    return this.nearStand;
+  }
+
+  getOpenStandId(): string | null {
+    return this.openStandId;
+  }
+
+  openStand(id: string): void {
+    this.openStandId = id;
+    this.staged.clear();
+  }
+
+  closeStand(): void {
+    this.openStandId = null;
+    this.staged.clear();
+  }
+
+  /** Adds `count` of an item to the open merchant's basket (capped at what you own). */
+  stageForSale(itemId: string, count: number): void {
+    if (!this.openStandId) return;
+    const have = this.inventory[itemId] ?? 0;
+    const next = Math.min(have, (this.staged.get(itemId) ?? 0) + count);
+    if (next > 0) this.staged.set(itemId, next);
+  }
+
+  /** The basket's contents, clamped to what's still in the inventory. */
+  private basket(): [string, number][] {
+    for (const [item, n] of this.staged) {
+      const have = this.inventory[item] ?? 0;
+      if (have <= 0) this.staged.delete(item);
+      else if (n > have) this.staged.set(item, have);
+    }
+    return [...this.staged.entries()];
+  }
+
+  private marketLayout(W: number, H: number): { panel: Rect; close: Rect; sell: Rect; slots: Rect[] } | null {
+    if (!this.openStandId || !MARKET_STANDS_BY_ID[this.openStandId]) return null;
+    const cols = 6;
+    const rows = 2;
+    const slot = 48;
+    const gap = 6;
+    const pad = 14;
+    const head = 54;
+    const foot = 76;
+    const w = cols * slot + (cols - 1) * gap + pad * 2;
+    const h = head + rows * slot + (rows - 1) * gap + foot;
+    // Just above the stat bars, like the chest panel, so it's a short drag from the hotbar.
+    const panel = { x: Math.round((W - w) / 2), y: Math.max(10, H - 78 - 16 - 22 - 16 - h), w, h };
+    const close = { x: panel.x + w - 30, y: panel.y + 10, w: 22, h: 22 };
+    const slots: Rect[] = [];
+    for (let i = 0; i < cols * rows; i++) {
+      slots.push({ x: panel.x + pad + (i % cols) * (slot + gap), y: panel.y + head + Math.floor(i / cols) * (slot + gap), w: slot, h: slot });
+    }
+    const sell = { x: panel.x + pad, y: panel.y + h - 40, w: w - pad * 2, h: 30 };
+    return { panel, close, sell, slots };
+  }
+
+  /** True anywhere over the open merchant's panel. */
+  isOverMarket(x: number, y: number): boolean {
+    const layout = this.marketLayout(this.canvas.width, this.canvas.height);
+    return !!layout && rectHas(layout.panel, x, y);
+  }
+
+  /** What the basket is worth, and the first item in it this merchant won't buy (if any). */
+  private basketVerdict(stand: MarketStand): { total: number; refused: string | null } {
+    let total = 0;
+    let refused: string | null = null;
+    for (const [item, n] of this.basket()) {
+      const price = stand.buys[item];
+      if (price === undefined) refused ??= item;
+      else total += price * n;
+    }
+    return { total, refused };
+  }
+
+  private drawMarketPanel(W: number, H: number): void {
+    const layout = this.marketLayout(W, H);
+    const stand = this.openStandId ? MARKET_STANDS_BY_ID[this.openStandId] : null;
+    if (!layout || !stand) return;
+    const { ctx } = this;
+    const { panel, close, sell, slots } = layout;
+
+    woodPanel(ctx, panel.x, panel.y, panel.w, panel.h, { seed: 77 });
+    for (let i = 0; i * 14 < panel.w - 8; i++) {
+      ctx.fillStyle = stand.awning[i % 2];
+      ctx.fillRect(panel.x + 4 + i * 14, panel.y + 4, Math.min(14, panel.w - 8 - i * 14), 6);
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 15px "Courier New"';
+    ctx.fillStyle = '#ffe7b0';
+    ctx.fillText(stand.name, panel.x + 14, panel.y + 24);
+    ctx.font = '11px "Courier New"';
+    ctx.fillStyle = 'rgba(255,240,210,0.7)';
+    ctx.fillText('Drag items here from your hotbar, then Sell', panel.x + 14, panel.y + 41);
+
+    const closeHover = rectHas(close, this.pointerX, this.pointerY);
+    ctx.fillStyle = closeHover ? 'rgba(255,120,100,0.9)' : 'rgba(0,0,0,0.35)';
+    this.pill(close.x, close.y, close.w, close.h, 5);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px "Courier New"';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('×', close.x + close.w / 2, close.y + close.h / 2 + 1);
+
+    const items = this.basket();
+    const carrying = this.draggingIndex !== null && this.dragMoved && rectHas(panel, this.pointerX, this.pointerY);
+    slots.forEach((r, i) => {
+      ctx.fillStyle = carrying && !items[i] ? 'rgba(241,196,15,0.18)' : 'rgba(0,0,0,0.4)';
+      this.pill(r.x, r.y, r.w, r.h, 6);
+      ctx.fill();
+      const entry = items[i];
+      if (!entry) return;
+      const [item, count] = entry;
+      const bought = stand.buys[item] !== undefined;
+      if (!bought) {
+        ctx.strokeStyle = '#e74c3c';
+        ctx.lineWidth = 2;
+        this.pill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 5);
+        ctx.stroke();
+      } else if (rectHas(r, this.pointerX, this.pointerY)) {
+        ctx.strokeStyle = '#f1c40f';
+        ctx.lineWidth = 2;
+        this.pill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 5);
+        ctx.stroke();
+      }
+      this.drawItemIcon(item, r.x + r.w / 2, r.y + r.h / 2 - 5, 30);
+      ctx.font = 'bold 11px "Courier New"';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e0e0e0';
+      ctx.fillText(`${count}`, r.x + r.w / 2, r.y + r.h - 8);
+    });
+
+    const { total, refused } = this.basketVerdict(stand);
+    const canSell = items.length > 0 && !refused;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 11px "Courier New"';
+    let note: string;
+    let noteColor: string;
+    if (refused) {
+      note = `The ${stand.name} doesn't buy ${itemDisplayName(refused)}. Click it to take it back.`;
+      noteColor = '#ff8a7a';
+    } else if (items.length === 0) {
+      note = 'Click an item in the basket to take it back · Shift-drag adds 1';
+      noteColor = 'rgba(255,240,210,0.55)';
+    } else {
+      note = `They'll pay ${total} score for this`;
+      noteColor = '#9fe08a';
+    }
+    ctx.fillStyle = noteColor;
+    ctx.fillText(note, panel.x + panel.w / 2, sell.y - 14, panel.w - 20);
+    this.drawSellButton(sell, canSell ? `Sell  (+${total} score)` : 'Sell', canSell, true);
+  }
+
+  private drawSellButton(r: Rect, label: string, enabled: boolean, big = false): void {
+    const { ctx } = this;
+    const hover = enabled && rectHas(r, this.pointerX, this.pointerY);
+    ctx.fillStyle = !enabled ? 'rgba(0,0,0,0.25)' : hover ? '#f5c542' : big ? '#d9a531' : '#b8862b';
+    this.pill(r.x, r.y, r.w, r.h, 5);
+    ctx.fill();
+    if (enabled) {
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.fillRect(r.x + 3, r.y + 2, r.w - 6, 2);
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${big ? 13 : 10}px "Courier New"`;
+    ctx.fillStyle = enabled ? '#2b1a0a' : 'rgba(255,255,255,0.35)';
+    ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 1);
+  }
+
+  /** The basket item under (x, y), or null. */
+  private hitTestBasket(x: number, y: number): string | null {
+    const layout = this.marketLayout(this.canvas.width, this.canvas.height);
+    if (!layout) return null;
+    const items = this.basket();
+    for (let i = 0; i < layout.slots.length; i++) {
+      if (rectHas(layout.slots[i], x, y)) return items[i]?.[0] ?? null;
+    }
+    return null;
+  }
+
+  /**
+   * A click on the open merchant's panel: Sell (returns what to sell and
+   * empties the basket), take an item back out of the basket, close, or
+   * nothing — null when the click isn't on the panel at all.
+   */
+  hitTestMarket(x: number, y: number): { sell: { itemId: string; count: number }[] } | 'close' | 'panel' | null {
+    const layout = this.marketLayout(this.canvas.width, this.canvas.height);
+    const stand = this.openStandId ? MARKET_STANDS_BY_ID[this.openStandId] : null;
+    if (!layout || !stand || !rectHas(layout.panel, x, y)) return null;
+    if (rectHas(layout.close, x, y)) return 'close';
+    const taken = this.hitTestBasket(x, y);
+    if (taken) {
+      this.staged.delete(taken);
+      return 'panel';
+    }
+    if (rectHas(layout.sell, x, y)) {
+      const items = this.basket();
+      if (items.length > 0 && !this.basketVerdict(stand).refused) {
+        this.staged.clear();
+        return { sell: items.map(([itemId, count]) => ({ itemId, count })) };
+      }
+    }
+    return 'panel';
   }
 
   // ── Tooltips ───────────────────────────────────────────────────────────────
@@ -1393,6 +1644,16 @@ export class HUD {
     if (!itemId && this.chest) {
       itemId = this.hitTestChestItem(x, y);
       if (itemId) count = this.chest.items[itemId] ?? 0;
+    }
+    // Over the merchant's basket the tooltip sits beside the panel rather
+    // than above the pointer, where it would cover the merchant's name.
+    let besidePanel: Rect | null = null;
+    if (!itemId && this.openStandId) {
+      itemId = this.hitTestBasket(x, y);
+      if (itemId) {
+        count = this.staged.get(itemId) ?? 0;
+        besidePanel = this.marketLayout(W, H)?.panel ?? null;
+      }
     }
     if (!itemId) {
       const targets: (Rect & { recipe: Recipe | null; itemId?: string })[] = this.bookOpen
@@ -1442,6 +1703,11 @@ export class HUD {
     // Beside the pointer, flipped to stay on screen.
     let tx = x + 16;
     let ty = y - h - 8;
+    if (besidePanel) {
+      tx = besidePanel.x + besidePanel.w + 10;
+      ty = besidePanel.y;
+      if (tx + w > W - 8) tx = besidePanel.x - w - 10;
+    }
     if (tx + w > W - 8) tx = x - w - 16;
     if (ty < 8) ty = y + 20;
     if (ty + h > H - 8) ty = H - 8 - h;
@@ -3237,6 +3503,24 @@ export class HUD {
     ctx.fillStyle = 'rgba(16,40,16,0.45)';
     for (const r of state.resources) {
       ctx.fillRect(Math.round(toMapX(r.x)), Math.round(toMapY(r.y)), 1, 1);
+    }
+
+    // The central marketplace — always marked, so it's easy to find.
+    {
+      const cx = toMapX(MARKET_X);
+      const cy = toMapY(MARKET_Y);
+      const r = Math.max(3, (MARKET_RADIUS / MAP_SIZE) * size);
+      ctx.fillStyle = 'rgba(196,170,120,0.85)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e74c3c';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#e74c3c';
+      ctx.fillRect(Math.round(cx) - 2, Math.round(cy) - 2, 4, 2);
+      ctx.fillStyle = '#f1c40f';
+      ctx.fillRect(Math.round(cx) - 2, Math.round(cy), 4, 2);
     }
 
     // Structures you can see, in ember orange — an island treasure chest

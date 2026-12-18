@@ -4,7 +4,7 @@ import { Server } from 'socket.io';
 import path from 'path';
 import { Game, LOBBY_ROOM } from './Game';
 import { Leaderboard } from './Leaderboard';
-import { PlayerInput, CraftRequest, PlaceRequest, CastRequest, TillRequest, PlantRequest, TradeRequest, EatRequest, EquipRequest, ChatRequest, ChestOpenRequest, ChestMoveRequest, DropRequest, JoinRequest } from '@io-game/shared';
+import { PlayerInput, CraftRequest, PlaceRequest, CastRequest, TillRequest, PlantRequest, TradeRequest, EatRequest, EquipRequest, ChatRequest, ChestOpenRequest, ChestMoveRequest, DropRequest, JoinRequest, MarketSellRequest } from '@io-game/shared';
 
 const app = express();
 const httpServer = createServer(app);
@@ -101,6 +101,11 @@ io.on('connection', (socket) => {
 
   socket.on('trade', (req: TradeRequest) => {
     game.handleTrade(socket.id, req);
+  });
+
+  socket.on('marketSell', (req: MarketSellRequest) => {
+    if (!req || typeof req !== 'object') return;
+    game.handleMarketSell(socket.id, req);
   });
 
   socket.on('equip', (req: EquipRequest) => {

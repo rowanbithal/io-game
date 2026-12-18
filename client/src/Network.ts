@@ -129,6 +129,11 @@ export class Network {
     this.socket.emit('trade', { offerId, quantity });
   }
 
+  /** Sells `count` of `itemId` to a marketplace merchant for score — see Game.handleMarketSell. */
+  marketSell(standId: string, itemId: string, count: number): void {
+    this.socket.emit('marketSell', { standId, itemId, count });
+  }
+
   equip(itemId: string): void {
     this.socket.emit('equip', { itemId });
   }

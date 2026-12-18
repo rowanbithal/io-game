@@ -7,6 +7,8 @@ import { Effects } from './fx/Effects';
 import { Atmosphere } from './fx/Atmosphere';
 import { isHigh } from './fx/quality';
 import { Birds } from './fx/Birds';
+import { MarketScene } from './market/MarketScene';
+import { MARKET_STANDS, MARKET_X, MARKET_Y, MARKET_RADIUS } from '@io-game/shared';
 import { sound } from './fx/Sound';
 import { WIND_X, WIND_Y } from './fx/Atmosphere';
 
@@ -5046,6 +5048,8 @@ export class Renderer {
   readonly atmosphere = new Atmosphere();
   /** Flocks flying overhead by day — see fx/Birds. */
   private readonly birds = new Birds();
+  // The central marketplace — paths, stands and merchants (see market/MarketScene).
+  private readonly market = new MarketScene();
   /**
    * Resources and structures popping into place: id → performance.now() the
    * pop started. Triggered by the server's `fresh` flag (a respawn or a
@@ -6228,6 +6232,11 @@ export class Renderer {
     this.drawTundraGround(w, h);
     this.drawTundraClutter(w, h);
     this.drawLakes(w, h);
+    // The marketplace never changes, so it's baked into the ground tiles:
+    // its paths, plus the stands and awnings drawn frozen at `now` 0.
+    this.market.drawGround(ctx, this.camera, w, h);
+    this.market.drawProps(ctx, this.camera, w, h, 0, null);
+    this.market.drawOverhead(ctx, this.camera, w, h, 0, 0);
     this.drawMapBorder(mapSize);
     ctx.restore();
   }
@@ -6276,6 +6285,19 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(sx, sy, (p.isMe ? 6 : 2.5) / zoom, 0, Math.PI * 2);
         ctx.fill();
+      }
+      // The marketplace's name over it, so it's easy to spot on the full map.
+      {
+        const { sx, sy } = this.camera.toScreen(MARKET_X, MARKET_Y - MARKET_RADIUS - 10);
+        const fs = 13 / zoom;
+        ctx.font = `bold ${fs}px "Courier New", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 3 / zoom;
+        ctx.strokeStyle = 'rgba(40,24,10,0.85)';
+        ctx.strokeText('Market', sx, sy);
+        ctx.fillStyle = '#ffd77a';
+        ctx.fillText('Market', sx, sy);
       }
       // Firelight without the flicker, as before (`now` frozen at 0).
       for (const s of state.structures) if (s.type === 'campfire') this.drawCampfireLight(s, 0);
@@ -6446,6 +6468,7 @@ export class Renderer {
     this.drawTundraGround(W / zoom, H / zoom);
     this.drawTundraClutter(W / zoom, H / zoom);
     this.drawLakes(W / zoom, H / zoom);
+    this.market.drawGround(ctx, this.camera, W / zoom, H / zoom);
     // Ripples and fish are both skipped in the overview inset (see
     // simplifyOverview) — individually animated small-scale motion that
     // isn't worth showing (or paying for, redrawn across every lake) at
@@ -6494,6 +6517,7 @@ export class Renderer {
     for (const r of sorted) this.drawResource(r, canopy && r.type === 'tree' ? 'ground' : 'all');
 
     for (const s of state.structures) this.drawStructure(s, now);
+    this.market.drawProps(ctx, this.camera, W / zoom, H / zoom, now, this.itemIconDrawer);
     if (!this.simplifyOverview) this.drawDroppedItems(state.droppedItems ?? [], now);
 
     // Mobs and players draw through withFlash/held: a white flash and a
@@ -6525,6 +6549,8 @@ export class Renderer {
       // Other players then self on top — bodies only here; their name tags,
       // HP bars and chat bubbles wait for drawPlayerChrome below, so they
       // stay readable over the tree canopy drawn in between.
+      const npcs = this.market.npcs(now, this.camera, W / zoom, H / zoom);
+      for (const n of npcs) this.drawPlayer(n, true, now);
       for (const p of state.players) if (!p.isMe) this.withFlash(p.id, () => this.drawPlayer(this.fx.held(p), true, now));
       if (me) {
         this.drawReachGrid(me);
@@ -6535,6 +6561,8 @@ export class Renderer {
       // player underneath (see CANOPY_*). Placement/cast/farm previews come
       // after, so aiming one under a tree is never hidden by its leaves.
       this.drawTreeCanopy(sorted);
+      this.market.drawOverhead(ctx, this.camera, W / zoom, H / zoom, now, this.nightness);
+      if (!hideChrome) this.drawMarketChrome(npcs, now);
       // Birds fly over everything, treetops included.
       this.birds.draw(ctx, this.camera, W / zoom, H / zoom, this.sunAngle, this.daylight);
 
@@ -6569,7 +6597,10 @@ export class Renderer {
     ctx.restore();
 
     const fires = state.structures.filter((s) => s.type === 'campfire');
-    const torchBearers = state.players.filter((p) => p.torch);
+    // The marketplace's lanterns light up like worn torches (same glow, same
+    // hole punched in the night) — only the {x, y} of each is ever read.
+    const lanterns = this.simplifyOverview ? [] : (this.market.lanterns(this.camera, W / zoom, H / zoom) as PlayerState[]);
+    const torchBearers = [...state.players.filter((p) => p.torch), ...lanterns];
 
     // Night darkness, with the lit area around each fire and worn torch cut
     // back out of it.
@@ -9445,7 +9476,7 @@ export class Renderer {
   private prunePlayerAnim(players: PlayerState[]): void {
     const liveIds = new Set(players.map((p) => p.id));
     for (const id of this.playerAnim.keys()) {
-      if (!liveIds.has(id)) this.playerAnim.delete(id);
+      if (!liveIds.has(id) && !id.startsWith('npc:')) this.playerAnim.delete(id);
     }
   }
 
@@ -9615,6 +9646,35 @@ export class Renderer {
    * over player bodies) — drawPlayer still draws them itself unless told
    * not to via hideChrome, which is how drawWorld uses it.
    */
+  /**
+   * Name tags over the market's merchants, plus whatever they're calling out
+   * (see MarketScene.shout). The strolling NPCs go untagged — they're
+   * scenery, and a dozen labels would bury the plaza.
+   */
+  private drawMarketChrome(npcs: PlayerState[], now: number): void {
+    if (npcs.length === 0) return;
+    const { ctx, camera } = this;
+    const R = PLAYER_RADIUS * PLAYER_VISUAL_SCALE;
+    MARKET_STANDS.forEach((stand, i) => {
+      const n = npcs.find((p) => p.id === `npc:keeper:${stand.id}`);
+      if (!n) return;
+      const { sx, sy } = camera.toScreen(n.x, n.y);
+      ctx.save();
+      ctx.font = 'bold 10px "Courier New", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const w = ctx.measureText(stand.name).width + 10;
+      const ty = sy - R - 14;
+      ctx.fillStyle = 'rgba(40,24,10,0.75)';
+      ctx.fillRect(sx - w / 2, ty - 7, w, 14);
+      ctx.fillStyle = '#ffd77a';
+      ctx.fillText(stand.name, sx, ty);
+      ctx.restore();
+      const shout = this.market.shout(stand, i, now);
+      if (shout) drawChatBubble(ctx, shout, sx, ty - 12);
+    });
+  }
+
   private drawPlayerChrome(p: PlayerState): void {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(p.x, p.y);

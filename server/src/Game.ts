@@ -250,6 +250,14 @@ import {
   MAX_AIR,
   DIAMOND_FAR_X,
   DIAMOND_MAX_Y,
+  isInMarket,
+  MARKET_X,
+  MARKET_Y,
+  MARKET_RADIUS,
+  MARKET_SOLIDS,
+  MARKET_STANDS_BY_ID,
+  STAND_USE_RADIUS,
+  MarketSellRequest,
 } from '@io-game/shared';
 
 import { ServerPlayer } from './entities/Player';
@@ -883,6 +891,7 @@ export class Game {
     if (y < darkForestBandAt(x) || isInDesert(x, y)) return false;
 
     const half = FARM_PLOT_SPAN / 2;
+    if (isInMarket(x, y, half)) return false; // the marketplace is paved
     if (this.world.isBlockedByLake(x, y, half)) return false;
     if (this.world.isBlockedBySeaWater(x, y, half)) return false;
 
@@ -1173,6 +1182,36 @@ export class Game {
 
     inv.set(offer.get.type, (inv.get(offer.get.type) ?? 0) + getAmount);
     this.sendInventory(player, `Traded ${giveAmount} ${offer.give.type} for ${getAmount} ${offer.get.type}`);
+  }
+
+  /**
+   * Sells items to one of the marketplace merchants for score (see
+   * shared/market.ts). The player has to be standing at that merchant's
+   * stand, the stand has to buy that item, and they can't sell more than
+   * they own — `count` is clamped down to what's actually in the inventory.
+   */
+  handleMarketSell(id: string, { standId, itemId, count }: MarketSellRequest): void {
+    if (this.spectators.has(id)) return;
+    const player = this.players.get(id);
+    const inv = this.inventories.get(id);
+    if (!player || !inv) return;
+
+    const stand = MARKET_STANDS_BY_ID[standId];
+    if (!stand) return;
+    // A little slack over the client's own radius, for a tick of movement in flight.
+    if (Math.hypot(player.x - stand.x, player.y - stand.y) > STAND_USE_RADIUS + 30) return;
+    if (typeof itemId !== 'string' || !Object.prototype.hasOwnProperty.call(stand.buys, itemId)) return;
+    const price = stand.buys[itemId];
+
+    const owned = inv.get(itemId) ?? 0;
+    const qty = Math.min(owned, Math.max(1, Math.floor(Number(count)) || 1));
+    if (qty <= 0) return;
+
+    if (owned - qty > 0) inv.set(itemId, owned - qty);
+    else inv.delete(itemId);
+    const earned = price * qty;
+    player.score += earned;
+    this.sendInventory(player, `Sold ${qty} ${itemId.replace(/_/g, ' ')} to the ${stand.name} for ${earned} score`);
   }
 
   /**
@@ -1688,6 +1727,7 @@ export class Game {
    */
   private isPlaceable(x: number, y: number, type: StructureType): boolean {
     const half = STRUCTURE_SPAN[type] / 2;
+    if (isInMarket(x, y, half)) return false; // the marketplace's plaza is kept clear
     if (this.world.isBlockedByLake(x, y, half)) return false;
     if (this.world.isBlockedBySeaWater(x, y, half)) return false;
 
@@ -1894,7 +1934,36 @@ export class Game {
       x = clamp(x + nx * push, radius, MAP_SIZE - radius);
       y = clamp(y + ny * push, radius, MAP_SIZE - radius);
     }
+    // The marketplace's well and stands (see shared/market.ts) are
+    // just as solid — only worth checking anywhere near the plaza.
+    if (isInMarket(x, y, radius + 60)) {
+      for (const m of MARKET_SOLIDS) {
+        const minDist = radius + m.r;
+        const dx = x - m.x;
+        const dy = y - m.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist >= minDist) continue;
+        const [nx, ny] = dist > 0.001 ? [dx / dist, dy / dist] : [1, 0];
+        x = clamp(x + nx * (minDist - dist), radius, MAP_SIZE - radius);
+        y = clamp(y + ny * (minDist - dist), radius, MAP_SIZE - radius);
+      }
+    }
     return { x, y };
+  }
+
+  /**
+   * Spiders, foxes and beetles can't set foot in the marketplace — anything
+   * overlapping its circle is pushed back out to the edge, so a chase simply
+   * stops at the plaza's rim.
+   */
+  private pushOutOfMarket(p: { x: number; y: number }, radius: number): { x: number; y: number } {
+    const minDist = MARKET_RADIUS + radius;
+    const dx = p.x - MARKET_X;
+    const dy = p.y - MARKET_Y;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= minDist) return p;
+    const [nx, ny] = dist > 0.001 ? [dx / dist, dy / dist] : [1, 0];
+    return { x: MARKET_X + nx * minDist, y: MARKET_Y + ny * minDist };
   }
 
   /** Keeps players from overlapping each other — splits the separation between both. */
@@ -2004,8 +2073,11 @@ export class Game {
   /** Every other player within swing range — PvP uses the same swing as everything else. */
   private findPlayerTargets(attacker: ServerPlayer): ServerPlayer[] {
     const targets: ServerPlayer[] = [];
+    // No PvP in the marketplace — from inside it, or into it.
+    if (isInMarket(attacker.x, attacker.y)) return targets;
     for (const other of this.players.values()) {
       if (other.id === attacker.id) continue;
+      if (isInMarket(other.x, other.y)) continue;
       if (this.inSwingRange(attacker, other.x, other.y, PLAYER_RADIUS)) targets.push(other);
     }
     return targets;
@@ -2518,6 +2590,7 @@ export class Game {
       const y = margin + Math.random() * (MAP_SIZE - margin * 2);
       if (this.world.isBlockedByLake(x, y)) continue;
       if (this.world.isBlockedBySea(x, y)) continue;
+      if (isInMarket(x, y, 80)) continue; // never inside (or right at the edge of) the marketplace
       // Start on ground a spider can actually stand on, rather than inside a
       // tree it would spend its first ticks stuck being shoved back out of.
       if (this.world.isNavBlocked(x, y)) continue;
@@ -2584,6 +2657,7 @@ export class Game {
     let nearest: ServerPlayer | null = null;
     let nearestDist = SPIDER_AGGRO_RANGE;
     for (const player of this.players.values()) {
+      if (isInMarket(player.x, player.y)) continue; // safe inside the marketplace
       const d = Math.hypot(player.x - spider.x, player.y - spider.y);
       if (d < nearestDist && this.world.hasClearPath(spider.x, spider.y, player.x, player.y)) {
         nearest = player;
@@ -2616,7 +2690,7 @@ export class Game {
     }
 
     const pushed = this.pushOutOfResources(spider.x, spider.y, SPIDER_RADIUS);
-    const structPushed = this.pushOutOfStructures(pushed.x, pushed.y, SPIDER_RADIUS);
+    const structPushed = this.pushOutOfMarket(this.pushOutOfStructures(pushed.x, pushed.y, SPIDER_RADIUS), SPIDER_RADIUS);
     spider.x = structPushed.x;
     spider.y = structPushed.y;
   }
@@ -2643,6 +2717,7 @@ export class Game {
       if (this.world.isBlockedByLake(tx, ty)) continue;
       if (this.world.isBlockedBySea(tx, ty)) continue;
       if (inTerritory && !inTerritory(tx, ty)) continue;
+      if (isInMarket(tx, ty, 40)) continue; // mobs keep out of the marketplace
       return { x: tx, y: ty };
     }
     return null;
@@ -2763,7 +2838,7 @@ export class Game {
     fox.y = clamp(fox.y + (dy / dist) * speed * dt, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
 
     const pushed = this.pushOutOfResources(fox.x, fox.y, FOX_MOVE_RADIUS);
-    const structPushed = this.pushOutOfStructures(pushed.x, pushed.y, FOX_MOVE_RADIUS);
+    const structPushed = this.pushOutOfMarket(this.pushOutOfStructures(pushed.x, pushed.y, FOX_MOVE_RADIUS), FOX_MOVE_RADIUS);
     fox.x = structPushed.x;
     fox.y = structPushed.y;
   }
@@ -2841,7 +2916,7 @@ export class Game {
     fox.y = clamp(fox.y + (dy / dist) * speed * dt, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
 
     const pushed = this.pushOutOfResources(fox.x, fox.y, FOX_MOVE_RADIUS);
-    const structPushed = this.pushOutOfStructures(pushed.x, pushed.y, FOX_MOVE_RADIUS);
+    const structPushed = this.pushOutOfMarket(this.pushOutOfStructures(pushed.x, pushed.y, FOX_MOVE_RADIUS), FOX_MOVE_RADIUS);
     fox.x = structPushed.x;
     fox.y = structPushed.y;
   }
@@ -2905,7 +2980,7 @@ export class Game {
     if (fox.targetId) {
       const quarry = this.players.get(fox.targetId);
       const d = quarry ? Math.hypot(quarry.x - fox.x, quarry.y - fox.y) : Infinity;
-      if (quarry && d <= FOX_LOSE_INTEREST_RANGE) {
+      if (quarry && d <= FOX_LOSE_INTEREST_RANGE && !isInMarket(quarry.x, quarry.y)) {
         current = quarry;
         currentDist = d;
       } else {
@@ -2924,6 +2999,7 @@ export class Game {
     let nearestDist = Math.min(currentDist, FOX_AGGRO_RANGE);
     for (const player of this.players.values()) {
       if (player === current) continue;
+      if (isInMarket(player.x, player.y)) continue; // safe inside the marketplace
       const d = Math.hypot(player.x - fox.x, player.y - fox.y);
       if (d < nearestDist) {
         nearest = player;
@@ -3078,7 +3154,7 @@ export class Game {
     beetle.y = clamp(beetle.y + (dy / dist) * speed * dt, BEETLE_RADIUS, MAP_SIZE - BEETLE_RADIUS);
 
     const pushed = this.pushOutOfResources(beetle.x, beetle.y, BEETLE_RADIUS);
-    const structPushed = this.pushOutOfStructures(pushed.x, pushed.y, BEETLE_RADIUS);
+    const structPushed = this.pushOutOfMarket(this.pushOutOfStructures(pushed.x, pushed.y, BEETLE_RADIUS), BEETLE_RADIUS);
     beetle.x = structPushed.x;
     beetle.y = structPushed.y;
   }
@@ -3112,7 +3188,7 @@ export class Game {
     if (beetle.targetId) {
       const quarry = this.players.get(beetle.targetId);
       const d = quarry ? Math.hypot(quarry.x - beetle.x, quarry.y - beetle.y) : Infinity;
-      if (quarry && d <= BEETLE_LOSE_INTEREST_RANGE) {
+      if (quarry && d <= BEETLE_LOSE_INTEREST_RANGE && !isInMarket(quarry.x, quarry.y)) {
         current = quarry;
         currentDist = d;
       } else {
@@ -3124,6 +3200,7 @@ export class Game {
     let nearestDist = Math.min(currentDist, BEETLE_AGGRO_RANGE);
     for (const player of this.players.values()) {
       if (player === current) continue;
+      if (isInMarket(player.x, player.y)) continue; // safe inside the marketplace
       const d = Math.hypot(player.x - beetle.x, player.y - beetle.y);
       if (d < nearestDist) {
         nearest = player;
