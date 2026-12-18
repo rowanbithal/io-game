@@ -944,9 +944,8 @@ function pickFogStep(density: number, gx: number, gy: number): number {
 /**
  * A top-down canopy: a round crown with leaf clumps bulging out of its edge,
  * so the outline is scalloped rather than a plain circle. Shading is the
- * classic light-centre, dark-rim ramp, leaned toward the upper-left light
- * (the same light boulderCells uses), and each clump also gets a little
- * light of its own on its upper-left side, so the bunches of leaves read
+ * classic light-centre, dark-rim ramp, and each clump is domed the same
+ * way in miniature, so the bunches of leaves read
  * without breaking up the crown's overall roundness. A few stray sunlit
  * leaves keep the mid-tone from being one flat slab. Three shades on the
  * block grid, cached per seed, so it costs nothing extra to draw.
@@ -985,12 +984,13 @@ function treeCrownCells(seed: number): Cell[] {
         if (k <= best) { best = k; clump = c; }
       }
       if (!inMain && !clump) continue;
-      // Radial ramp (bright middle, dark rim), leaned toward the light...
+      // Radial ramp: bright middle, dark rim...
       const d = Math.hypot(dx, dy) / maxR;
-      const facing = (-dx - dy) * 0.707 / maxR;
-      let v = (0.55 - d) * 0.72 + facing * 0.32;
-      // ...plus each clump's own lit upper-left side and shaded underside.
-      if (clump) v += (-(dx - clump.x) - (dy - clump.y)) * 0.707 / clump.r * 0.34;
+      let v = (0.55 - d) * 0.62;
+      // ...plus each clump domed the same way (lighter in its own middle,
+      // darker round its edge), so the bunches of leaves read while the
+      // brightest part of the tree stays centred.
+      if (clump) v += (0.4 - best) * 0.38;
       let shade: Shade = v > 0.12 ? 'light' : v < -0.2 ? 'dark' : 'base';
       if (shade === 'base' && v > -0.08 && rng() < 0.08) shade = 'light';
       cells.push({ gx: dx, gy: dy, shade });
