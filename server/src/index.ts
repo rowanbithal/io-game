@@ -3,6 +3,7 @@ import { createServer } from 'http';
 import { Server } from 'socket.io';
 import path from 'path';
 import { Game, LOBBY_ROOM } from './Game';
+import { Leaderboard } from './Leaderboard';
 import { PlayerInput, CraftRequest, PlaceRequest, CastRequest, TillRequest, PlantRequest, TradeRequest, EatRequest, EquipRequest, ChatRequest, ChestOpenRequest, ChestMoveRequest, DropRequest, JoinRequest } from '@io-game/shared';
 
 const app = express();
@@ -12,6 +13,19 @@ const io = new Server(httpServer, {
   cors: { origin: '*' },
   // Use websocket transport only - faster and simpler than polling fallback
   transports: ['websocket'],
+});
+
+// ── Weekly leaderboard ─────────────────────────────────────────────────────
+// Saved to disk so a restart or deploy doesn't wipe the week. Defaults to
+// server/data/leaderboard.json (git-ignored); LEADERBOARD_FILE overrides it.
+const leaderboard = new Leaderboard(
+  process.env.LEADERBOARD_FILE ?? path.join(__dirname, '../data/leaderboard.json'),
+);
+leaderboard.start();
+
+app.get('/api/leaderboard', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(leaderboard.snapshot());
 });
 
 // ── Static serving ────────────────────────────────────────────────────────────
@@ -25,6 +39,7 @@ if (process.env.NODE_ENV === 'production') {
 
 // ── Game ──────────────────────────────────────────────────────────────────────
 const game = new Game(io);
+game.leaderboard = leaderboard;
 // Dev-only time acceleration for watching bots play out a full tool
 // progression without actually waiting for it — scales movement, hunger,
 // crafting, the day/night cycle, everything (see Game.step). Leave unset for
@@ -125,6 +140,15 @@ io.on('connection', (socket) => {
     console.log(`[Socket] Disconnected: ${socket.id}`);
   });
 });
+
+// Save the leaderboard on the way down (systemctl restart sends SIGTERM).
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    game.stop();
+    leaderboard.stop();
+    process.exit(0);
+  });
+}
 
 // ── Listen ────────────────────────────────────────────────────────────────────
 const PORT = Number(process.env.PORT) || 3000;

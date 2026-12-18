@@ -247,6 +247,7 @@ import { ServerFox } from './entities/Fox';
 import { ServerBeetle } from './entities/Beetle';
 import { ServerBot, BOT_NAMES, ALWAYS_ANGLER_NAME } from './entities/Bot';
 import { World } from './World';
+import { Leaderboard } from './Leaderboard';
 
 // Trees, rocks, and gold are solid; berries and mushrooms are walkable but
 // slow the player down instead (see SLOW_TYPES / SLOW_MULTIPLIER below).
@@ -515,6 +516,9 @@ interface BotThreat {
 export const LOBBY_ROOM = 'lobby';
 
 export class Game {
+  /** Set by index.ts; best scores feed the homepage's weekly board (see recordScore). */
+  leaderboard: Leaderboard | null = null;
+  private leaderboardTimer: NodeJS.Timeout | null = null;
   private readonly players = new Map<string, ServerPlayer>();
   private readonly inventories = new Map<string, Map<string, number>>();
   // Spectator socket id -> the id of the player they're watching (see
@@ -619,12 +623,28 @@ export class Game {
   start(speedMultiplier = 1): void {
     this.speedMultiplier = speedMultiplier;
     this.interval = setInterval(() => this.step(), 1000 / TICK_RATE);
+    // Live scores go on the weekly board as they climb, not just at death,
+    // so whoever's mid-run with a big score shows up on the homepage.
+    this.leaderboardTimer = setInterval(() => {
+      for (const player of this.players.values()) this.recordScore(player);
+    }, 5000);
     console.log(`[Game] Running at ${TICK_RATE} ticks/s`);
     if (speedMultiplier !== 1) console.log(`[Game] Time is running at ${speedMultiplier}x`);
   }
 
   stop(): void {
     if (this.interval) clearInterval(this.interval);
+    if (this.leaderboardTimer) clearInterval(this.leaderboardTimer);
+  }
+
+  /**
+   * Puts a human player's current score on the weekly leaderboard (it only
+   * keeps their best). Bots are left off — they never log out, so they'd
+   * crowd real players out of a board that's meant for them.
+   */
+  private recordScore(player: ServerPlayer): void {
+    if (!this.leaderboard || this.isBot(player.id)) return;
+    this.leaderboard.submit(player.name, player.score);
   }
 
   // ── Socket API ─────────────────────────────────────────────────────────────
@@ -644,6 +664,7 @@ export class Game {
 
   removePlayer(id: string): void {
     const player = this.players.get(id);
+    if (player) this.recordScore(player);
     this.players.delete(id);
     this.inventories.delete(id);
     this.spectators.delete(id);
@@ -2282,6 +2303,7 @@ export class Game {
   private checkDeath(player: ServerPlayer): void {
     if (player.health > 0) return;
 
+    this.recordScore(player); // before respawn() zeroes it
     // Captured before respawn() resets them, for the death screen.
     const died: DiedPayload = {
       cause: player.lastDamageCause,

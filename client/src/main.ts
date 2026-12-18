@@ -7,6 +7,7 @@ import { StateManager } from './StateManager';
 import { HUD } from './ui/HUD';
 import { ChatBox } from './ui/ChatBox';
 import { LookPicker } from './ui/LookPicker';
+import { WeeklyLeaderboard } from './ui/WeeklyLeaderboard';
 import { DeathCinematic, DEATH_CINEMATIC_MS } from './fx/DeathCinematic';
 import { autoTune, toggleQuality } from './fx/quality';
 import { sound } from './fx/Sound';
@@ -29,6 +30,7 @@ class ClientGame {
   // — see Renderer.renderCameraOverview) so it can show a completely
   // different zoom/pan than the normal follow-camera it's drawn on top of.
   private readonly overviewCamera = new Camera();
+  private leaderboard: WeeklyLeaderboard | null = null;
   private readonly renderer: Renderer;
   private readonly state: StateManager;
   // The menu-screen backdrop's own snapshot stream — kept separate from
@@ -209,6 +211,10 @@ class ClientGame {
     // Hair / skin / hat rows and their preview — remembers the pick itself.
     const picker = new LookPicker();
     if (!nameInput.value) nameInput.value = LookPicker.savedName();
+    // The weekly score board beside the menu; your own row lights up as you type.
+    this.leaderboard = new WeeklyLeaderboard();
+    this.leaderboard.setMyName(nameInput.value);
+    nameInput.addEventListener('input', () => this.leaderboard?.setMyName(nameInput.value));
 
     playBtn.addEventListener('click', () => {
       if (playBtn.hasAttribute('disabled')) return;
@@ -729,6 +735,7 @@ class ClientGame {
   // ── UI helpers ─────────────────────────────────────────────────────────────
 
   private hideMenu(): void {
+    this.leaderboard?.stop();
     const menu = document.getElementById('menu')!;
     menu.style.opacity = '0';
     menu.style.transition = 'opacity 0.5s';

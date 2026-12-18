@@ -480,6 +480,22 @@ export interface DiedPayload {
   survived: number;
 }
 
+/** One row of the weekly leaderboard: a player's best single-life score this week. */
+export interface LeaderboardEntry {
+  name: string;
+  score: number;
+}
+
+/** GET /api/leaderboard — the homepage's weekly score board. */
+export interface LeaderboardPayload {
+  /** Epoch ms of the Monday 00:00 UTC this week started. */
+  weekStart: number;
+  /** Epoch ms of the next reset. */
+  resetsAt: number;
+  /** Best first, at most 10. */
+  entries: LeaderboardEntry[];
+}
+
 /** Leaderboard entry */
 export interface LeaderEntry {
   name: string;

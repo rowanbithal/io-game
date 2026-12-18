@@ -12,6 +12,7 @@ export default defineConfig({
     host: true, // Bind to 0.0.0.0 so other devices on the LAN can connect, not just localhost
     // Proxy /socket.io requests to the game server during development
     proxy: {
+      '/api': 'http://localhost:3000',
       '/socket.io': {
         target: 'http://localhost:3000',
         ws: true,
