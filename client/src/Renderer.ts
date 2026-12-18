@@ -2107,29 +2107,6 @@ function getDamagedCrown(seed: number, crown: Cell[], stage: number): DamagedCro
   return (stages[stage] ??= damagedCrownCells(seed, crown, stage));
 }
 
-/** Warm, sunny yellow-green for the leaf glints (see drawLeafGlints). */
-const LEAF_GLINT_RGB = '236,242,150';
-/** How fast a glinting leaf flickers, in radians per second. */
-const LEAF_GLINT_SPEED = 1.7;
-const LEAF_GLINTS_PER_TREE = 7;
-
-/**
- * Which of a crown's sunlit cells can glint — a handful spread across its
- * lit side, picked once per crown (or damaged crown) array.
- */
-const leafGlintCache = new WeakMap<Cell[], Cell[]>();
-function getLeafGlints(leaves: Cell[]): Cell[] {
-  let glints = leafGlintCache.get(leaves);
-  if (!glints) {
-    const lit = leaves.filter((c) => c.shade === 'light');
-    const step = Math.max(1, Math.floor(lit.length / LEAF_GLINTS_PER_TREE));
-    glints = [];
-    for (let i = Math.floor(step / 2); i < lit.length && glints.length < LEAF_GLINTS_PER_TREE; i += step) glints.push(lit[i]);
-    leafGlintCache.set(leaves, glints);
-  }
-  return glints;
-}
-
 /** Bare branch showing through a damaged crown — plains and dark forest bark (see drawBranch). */
 const TREE_BARE_PALETTE: Palette3 = { light: P.treeBranch, base: P.treeBranch, dark: P.treeBranch };
 const FOREST_TREE_BARE_PALETTE: Palette3 = { light: P.forestTrunk, base: P.forestTrunk, dark: P.forestTrunk };
@@ -6778,7 +6755,6 @@ export class Renderer {
       const crown = getDamagedCrown(seed, cells, stage);
       if (crown.bare.length) drawBlockShape(ctx, crown.bare, forest ? FOREST_TREE_BARE_PALETTE : TREE_BARE_PALETTE, block);
       drawBlockShape(ctx, crown.leaves, palette, block);
-      if (!this.simplifyOverview && isHigh()) this.drawLeafGlints(crown.leaves, seed, block, forest);
     } else if (type === 'wheat') {
       drawSwayedShape(ctx, cells, palette, block, this.windSway(r.x, r.y, WHEAT_SWAY));
     } else {
@@ -6792,37 +6768,6 @@ export class Renderer {
     }
 
     ctx.restore();
-  }
-
-  /**
-   * High graphics only: a few sunlit leaves on a tree's bright side that
-   * catch the light and fade as the wind turns them — single warm blocks on
-   * the crown's own grid, so the canopy twinkles without losing its pixel
-   * look. Gone at night and in the rain; quieter under the dark forest's
-   * own shade.
-   */
-  private drawLeafGlints(leaves: Cell[], seed: number, block: number, forest: boolean): void {
-    const light = this.daylight * (1 - this.atmosphere.rain) * (forest ? 0.5 : 1);
-    if (light < 0.05) return;
-    const glints = getLeafGlints(leaves);
-    if (glints.length === 0) return;
-    const t = performance.now() / 1000;
-    const { ctx } = this;
-    const bright = new Path2D();
-    const soft = new Path2D();
-    let any = false;
-    for (let i = 0; i < glints.length; i++) {
-      const v = Math.sin(t * LEAF_GLINT_SPEED + (seed % 997) * 0.37 + i * 2.3);
-      if (v < 0.45) continue;
-      const { gx, gy } = glints[i];
-      (v > 0.8 ? bright : soft).rect(gx * block - block / 2, gy * block - block / 2, block, block);
-      any = true;
-    }
-    if (!any) return;
-    ctx.fillStyle = `rgba(${LEAF_GLINT_RGB},${(0.6 * light).toFixed(3)})`;
-    ctx.fill(bright);
-    ctx.fillStyle = `rgba(${LEAF_GLINT_RGB},${(0.3 * light).toFixed(3)})`;
-    ctx.fill(soft);
   }
 
   /** (ox, oy) is the harvest recoil — see drawGridResource. */
