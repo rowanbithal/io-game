@@ -49,7 +49,8 @@ import {
   SEA_SAND_WIDTH,
   seaCoastAt,
   isInDesert,
-  forestBorderIsDesert,
+  forestBorderIsReplaced,
+  isInTundra,
   hashCell,
   lakeHarmonics,
   lobeRadius,
@@ -66,6 +67,13 @@ import {
   naturalRainAt,
   RAINING_THRESHOLD,
   RAIN_MAX_TEMPERATURE,
+  ICE_ID,
+  FUR_ID,
+  FUR_COAT_ID,
+  WATER_FLASK_ID,
+  MUSHROOM_STEW_ID,
+  BANDAGE_ID,
+  BEDROLL_ID,
 } from '@io-game/shared';
 import {
   drawCampfireSprite,
@@ -118,6 +126,20 @@ import {
   BEETLE_PORTRAIT_HALF_BLOCKS,
   drawFireflyShape,
   FIREFLY_PORTRAIT_HALF_BLOCKS,
+  drawIceIcon,
+  ICE_ICON_HALF_BLOCKS,
+  drawFurIcon,
+  FUR_ICON_HALF_BLOCKS,
+  drawFurCoatIcon,
+  FUR_COAT_ICON_HALF_BLOCKS,
+  drawWaterFlaskIcon,
+  FLASK_ICON_HALF_BLOCKS,
+  drawStewIcon,
+  STEW_ICON_HALF_BLOCKS,
+  drawBandageIcon,
+  BANDAGE_ICON_HALF_BLOCKS,
+  drawBedrollSprite,
+  BEDROLL_SPRITE_HALF_BLOCKS,
 } from '../Renderer';
 import {
   WOOD,
@@ -143,8 +165,11 @@ const TORCH_ITEM_IDS = new Set([TORCH_ID]);
 /** The backpack — same worn-via-toggle shape as armor/the torch, a separate equip slot (see PlayerState.backpack). */
 const BACKPACK_ITEM_IDS = new Set([BACKPACK_ID]);
 
-/** Every item that's worn/toggled rather than held — armor, the torch, and the backpack alike (see selectSlot and friends below). */
-const EQUIP_ITEM_IDS = new Set([...ARMOR_ITEM_IDS, ...TORCH_ITEM_IDS, ...BACKPACK_ITEM_IDS]);
+/** The fur coat — another worn-via-toggle equip slot (see PlayerState.coat). */
+const COAT_ITEM_IDS = new Set([FUR_COAT_ID]);
+
+/** Every item that's worn/toggled rather than held — armor, the torch, the backpack and the coat alike (see selectSlot and friends below). */
+const EQUIP_ITEM_IDS = new Set([...ARMOR_ITEM_IDS, ...TORCH_ITEM_IDS, ...BACKPACK_ITEM_IDS, ...COAT_ITEM_IDS]);
 
 /** What clicking/selecting a hotbar slot should do, when it isn't a plain tool selection. */
 interface HotbarSlotAction {
@@ -224,13 +249,15 @@ function terrainColor(
     if (d <= coast) {
       // Deep water in the middle, shallows at the coastline.
       const depth = d / coast;
+      // The tundra's lake is frozen over (see World.ts's isFrozenLake).
+      if (isInTundra(lake.x, lake.y)) return pick(MAP_COLORS.frozenLake, depth < 0.5 ? 1 : 2);
       return pick(MAP_COLORS.water, depth < 0.5 ? 0 : depth < 0.85 ? 1 : 2);
     }
     // Sand ring, dithering out into the grass over its last stretch — mud
     // instead, for the desert's one oasis (see Renderer.ts's drawLakes,
     // which tells it apart from an ordinary lake the same way: purely by
     // position).
-    const shoreTones = isInDesert(lake.x, lake.y) ? MAP_COLORS.mud : MAP_COLORS.sand;
+    const shoreTones = isInDesert(lake.x, lake.y) ? MAP_COLORS.mud : isInTundra(lake.x, lake.y) ? MAP_COLORS.snow : MAP_COLORS.sand;
     const fromWater = d - coast;
     if (fromWater <= lake.shoreWidth) return pick(shoreTones, noise < 0.5 ? 1 : 2);
     if (fromWater <= lake.shoreWidth * 1.5 && noise < 0.45) return pick(shoreTones, 0);
@@ -273,6 +300,10 @@ function terrainColor(
   if (isInDesert(wx, wy)) {
     return pick(MAP_COLORS.desertSand, noise < 0.35 ? 0 : noise < 0.75 ? 2 : 1);
   }
+  // The frozen tundra — the forest's top-left corner, same deal as the desert.
+  if (isInTundra(wx, wy)) {
+    return pick(MAP_COLORS.snow, noise < 0.3 ? 0 : noise < 0.75 ? 1 : 2);
+  }
 
   const band = darkForestBandAt(wx);
   if (wy < band) return pick(MAP_COLORS.forest, noise < 0.4 ? 0 : noise < 0.8 ? 1 : 2);
@@ -285,7 +316,7 @@ function terrainColor(
   // isInDesert above), so bleeding a dirt seam south of it too would show
   // dark forest ground the desert doesn't actually border there.
   const belowBand = wy - band;
-  if (!forestBorderIsDesert(wx)) {
+  if (!forestBorderIsReplaced(wx)) {
     if (belowBand < DARK_FOREST_TRANSITION && noise > belowBand / DARK_FOREST_TRANSITION) {
       return pick(MAP_COLORS.forest, 1);
     }
@@ -702,11 +733,11 @@ export class HUD {
 
     this.nearChest = this.findNearChest(state, me);
     const raining = state.rainOverride ?? naturalRainAt(state.tick / TICK_RATE) > RAINING_THRESHOLD;
-    this.rainCapped = !!me && raining && !isInDesert(me.x, me.y) && !this.nearFire;
+    this.rainCapped = !!me && raining && !isInDesert(me.x, me.y) && !isInTundra(me.x, me.y) && !this.nearFire;
 
     this.drawAirBar(me, W, H);
     this.drawStatBars(me, W, H);
-    this.drawHotbar(state.spectating ? me?.held ?? null : undefined, me?.armor ?? null, me?.torch ?? null, me?.backpack ?? null);
+    this.drawHotbar(state.spectating ? me?.held ?? null : undefined, me?.armor ?? null, me?.torch ?? null, me?.backpack ?? null, me?.coat ?? null);
     this.drawPickups();
     this.drawChestPanel(W, H);
     this.drawInteractPrompt(W, H);
@@ -1340,7 +1371,7 @@ export class HUD {
    * normal" — deliberately distinct from `null`, which means "spectating,
    * and they're holding nothing" (still an override, just to no slot).
    */
-  private drawHotbar(spectatingHeld?: string | null, equippedArmor: string | null = null, equippedTorch: string | null = null, equippedBackpack: string | null = null): void {
+  private drawHotbar(spectatingHeld?: string | null, equippedArmor: string | null = null, equippedTorch: string | null = null, equippedBackpack: string | null = null, equippedCoat: string | null = null): void {
     const slots = this.hotbarOrder;
     if (slots.length === 0) return;
 
@@ -1357,7 +1388,7 @@ export class HUD {
           ? item === spectatingHeld
           : i === this.selectedIndex && !FOOD_ITEMS.has(item) && !EQUIP_ITEM_IDS.has(item);
       const isDragging = i === this.draggingIndex;
-      const isWorn = item === equippedArmor || item === equippedTorch || item === equippedBackpack;
+      const isWorn = item === equippedArmor || item === equippedTorch || item === equippedBackpack || item === equippedCoat;
       const count = this.inventory[item] ?? 0;
 
       ctx.fillStyle = isDragging ? 'rgba(255,255,255,0.4)' : isSelected || isWorn ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.45)';
@@ -2320,6 +2351,15 @@ export class HUD {
       return;
     }
 
+    if (id === 'arctic_fox') {
+      const block = Math.max(1, size / (FOX_PORTRAIT_HALF_BLOCKS * 2));
+      ctx.save();
+      ctx.translate(px, py);
+      drawFoxPortrait(ctx, block, true);
+      ctx.restore();
+      return;
+    }
+
     if (id === 'spider') {
       const block = Math.max(1, size / (SPIDER_PORTRAIT_HALF_BLOCKS * 2));
       ctx.save();
@@ -3170,6 +3210,13 @@ export class HUD {
       return;
     }
 
+    // ── Frozen tundra & survival items ──
+    const tundraIcon = TUNDRA_ITEM_ICONS[item];
+    if (tundraIcon) {
+      drawSprite(tundraIcon.halfBlocks, (block) => tundraIcon.draw(ctx, block));
+      return;
+    }
+
     if (item === WHEAT_SEED_ID) {
       drawSprite(SEED_ICON_HALF_BLOCKS, (block) => drawWheatSeedIcon(ctx, block));
       return;
@@ -3238,6 +3285,17 @@ export class HUD {
     ctx.closePath();
   }
 }
+
+/** Cell-drawn icons for the tundra's materials and the survival consumables (see Renderer.ts). */
+const TUNDRA_ITEM_ICONS: Record<string, { halfBlocks: number; draw: (ctx: CanvasRenderingContext2D, block: number) => void }> = {
+  [ICE_ID]: { halfBlocks: ICE_ICON_HALF_BLOCKS, draw: drawIceIcon },
+  [FUR_ID]: { halfBlocks: FUR_ICON_HALF_BLOCKS, draw: drawFurIcon },
+  [FUR_COAT_ID]: { halfBlocks: FUR_COAT_ICON_HALF_BLOCKS, draw: drawFurCoatIcon },
+  [WATER_FLASK_ID]: { halfBlocks: FLASK_ICON_HALF_BLOCKS, draw: drawWaterFlaskIcon },
+  [MUSHROOM_STEW_ID]: { halfBlocks: STEW_ICON_HALF_BLOCKS, draw: drawStewIcon },
+  [BANDAGE_ID]: { halfBlocks: BANDAGE_ICON_HALF_BLOCKS, draw: drawBandageIcon },
+  [BEDROLL_ID]: { halfBlocks: BEDROLL_SPRITE_HALF_BLOCKS, draw: drawBedrollSprite },
+};
 
 // The two food types' hotbar icons, each reusing the real in-world sprite
 // (see drawItemIcon above and Renderer.ts's drawBerryIcon/etc.) rather than

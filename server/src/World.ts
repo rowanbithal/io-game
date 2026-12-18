@@ -1,4 +1,4 @@
-import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, lakeHarmonics, lobeRadius } from '@io-game/shared';
+import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius } from '@io-game/shared';
 import { ServerResource } from './entities/Resource';
 
 // ── Lakes ─────────────────────────────────────────────────────────────────────
@@ -35,6 +35,15 @@ const LAKE_EDGE_SLOP = 10;
 // at once) case. Used below to keep an island's worst-case bulge from ever
 // reaching back up into the mainland's own coastline.
 const LOBE_MAX_BULGE = 1.42;
+
+// ── Frozen lake ──────────────────────────────────────────────────────────────
+// The tundra's one lake — fixed in the middle of the corner the same way the
+// desert's oasis is (see generateLakes), frozen solid (see isFrozenLake):
+// walkable, and the only place to go ice fishing.
+const FROZEN_LAKE_X = TUNDRA_BAND / 2;
+const FROZEN_LAKE_Y = DARK_FOREST_BAND / 2;
+const FROZEN_LAKE_RADIUS = 140;
+const FROZEN_LAKE_SHORE = 45;
 
 // ── Islands ──────────────────────────────────────────────────────────────────
 // Three fixed landmasses out in the sea (see generateIslands) — deliberate
@@ -164,7 +173,7 @@ interface SpawnConfig {
 const SCATTER_CONFIG: SpawnConfig[] = [
   { type: 'berry', density: 0.000014 },
   { type: 'mushroom', density: 0.000008 },
-  { type: 'purple_berry', density: 0.000018, darkForestOnly: true },
+  { type: 'purple_berry', density: 0.000011, darkForestOnly: true }, // 0.000018 before the tundra took the forest's west third
 ];
 
 // Trees, rocks, and wheat spawn as clusters on the fine GRID_CELL grid, but
@@ -202,6 +211,8 @@ interface ClusterConfig {
   desertOnly?: boolean;
   /** With desertOnly, also requires world x to be at least this far east — the desert's own "far side" (see DIAMOND_FAR_X). */
   desertMinX?: number;
+  /** desertOnly's twin for the frozen tundra corner (see isInTundra) — every other config stays out of it. */
+  tundraOnly?: boolean;
 }
 
 const CLUSTER_CONFIG: ClusterConfig[] = [
@@ -246,10 +257,13 @@ const PLAINS_TREE_CONFIG: ClusterConfig = {
 // targetCount has been walked in both directions to taste (220 -> 185 -> 160
 // -> 185 -> 165) — dense enough to read as proper forest, with enough gaps
 // left that the oversized canopies don't merge into one shapeless mass.
+//
+// Cut to 95 when the frozen tundra took over the forest's west third (see
+// isInTundra) — the same density over the ~55% of the old area that's left.
 const DARK_FOREST_TREE_BOOST: ClusterConfig = {
   type: 'tree',
   span: TREE_SPAN,
-  targetCount: 165,
+  targetCount: 95,
   minClusterSize: 1,
   maxClusterSize: 2,
   spreadRadius: 1,
@@ -283,7 +297,7 @@ const PLAINS_ROCK_CONFIG: ClusterConfig = {
 const DARK_FOREST_ROCK_CONFIG: ClusterConfig = {
   type: 'rock',
   span: ROCK_SPAN,
-  targetCount: 20,
+  targetCount: 12, // 20 before the tundra took the forest's west third
   minClusterSize: 1,
   maxClusterSize: 1,
   spreadRadius: 0,
@@ -300,7 +314,7 @@ const DARK_FOREST_ROCK_CONFIG: ClusterConfig = {
 const GOLD_CLUSTER: ClusterConfig = {
   type: 'gold',
   span: GOLD_SPAN,
-  targetCount: 28,
+  targetCount: 20, // 28 before the tundra took the forest's west third
   minClusterSize: 2,
   maxClusterSize: 4,
   spreadRadius: 2,
@@ -325,6 +339,44 @@ const DIAMOND_CLUSTER: ClusterConfig = {
   contiguous: false,
   desertOnly: true,
   desertMinX: DIAMOND_FAR_X,
+};
+
+// ── Frozen tundra ────────────────────────────────────────────────────────────
+// The tundra replaces the dark forest in the map's top-left corner, so every
+// other config stays out of it (see footprintFree) and these seed it
+// instead: a thin scatter of snow-dusted trees and lone rocks, and the
+// biome's own deposit, ice formations, in small loose veins.
+const TUNDRA_TREE_CONFIG: ClusterConfig = {
+  type: 'tree',
+  span: TREE_SPAN,
+  targetCount: 45,
+  minClusterSize: 1,
+  maxClusterSize: 2,
+  spreadRadius: 1,
+  contiguous: true,
+  tundraOnly: true,
+};
+
+const TUNDRA_ROCK_CONFIG: ClusterConfig = {
+  type: 'rock',
+  span: ROCK_SPAN,
+  targetCount: 18,
+  minClusterSize: 1,
+  maxClusterSize: 2,
+  spreadRadius: 2,
+  contiguous: false,
+  tundraOnly: true,
+};
+
+const ICE_CLUSTER: ClusterConfig = {
+  type: 'ice',
+  span: ICE_SPAN,
+  targetCount: 32,
+  minClusterSize: 2,
+  maxClusterSize: 4,
+  spreadRadius: 2,
+  contiguous: false,
+  tundraOnly: true,
 };
 
 // ── World class ───────────────────────────────────────────────────────────────
@@ -379,7 +431,7 @@ export class World {
         const y = darkForestOnly
           ? margin + Math.random() * Math.max(1, darkForestBandAt(x) - margin)
           : margin + Math.random() * (MAP_SIZE - margin * 2);
-        if (isInDesert(x, y)) continue; // the desert replaces every other biome's scatter within its own column
+        if (isInCornerBiome(x, y)) continue; // the desert and tundra replace every other biome's scatter within their corners
         if (!darkForestOnly && y >= seaSandStartAt(x)) continue; // stay off the beach/sea
         if (this.isBlockedByLake(x, y)) continue;
         this.spawnAt(type, x, y);
@@ -418,6 +470,16 @@ export class World {
       shoreWidth: OASIS_SHORE_WIDTH,
       seed: Math.floor(Math.random() * 0xffffffff),
     });
+    // The tundra's frozen lake — same fixed-landmark deal as the oasis just
+    // above, pushed before the grid for the same reason.
+    this.pushLake({
+      id: `lake${this.lakes.length}`,
+      x: FROZEN_LAKE_X,
+      y: FROZEN_LAKE_Y,
+      radius: FROZEN_LAKE_RADIUS,
+      shoreWidth: FROZEN_LAKE_SHORE,
+      seed: Math.floor(Math.random() * 0xffffffff),
+    });
 
     const cellW = MAP_SIZE / LAKE_GRID_COLS;
     const cellH = MAP_SIZE / LAKE_GRID_ROWS;
@@ -449,7 +511,7 @@ export class World {
           const x = clampNum(cellCx + (Math.random() * 2 - 1) * jitterX, footprint, MAP_SIZE - footprint);
           const y = clampNum(cellCy + (Math.random() * 2 - 1) * jitterY, footprint, MAP_SIZE - footprint);
 
-          if (isInDesert(x, y)) continue; // the desert's only water is the oasis pushed above
+          if (isInCornerBiome(x, y)) continue; // the desert's only water is the oasis pushed above, the tundra's the frozen lake
 
           const tooClose = this.lakes.some((lake) => {
             const minDist = radius + shoreWidth + lake.radius + lake.shoreWidth + LAKE_SPACING;
@@ -554,10 +616,29 @@ export class World {
     return false;
   }
 
-  /** True if (x, y) falls within any lake's water specifically (not just its shore). */
+  /**
+   * True if (x, y) falls within any lake's water specifically (not just its
+   * shore). Frozen lakes don't count — their surface is solid ice (see
+   * isOnFrozenLake), so there's nothing to wade, drink, or drown in.
+   */
   isInLakeWater(x: number, y: number): boolean {
     for (const lake of this.lakes) {
+      if (this.isFrozenLake(lake)) continue;
       if (this.lakeEdgeGap(lake, x, y, 0) < LAKE_EDGE_SLOP) return true;
+    }
+    return false;
+  }
+
+  /** A lake inside the frozen tundra is frozen solid — told apart purely by position, the same way the oasis is (the client does the same to draw it as ice). */
+  isFrozenLake(lake: LakeState): boolean {
+    return isInTundra(lake.x, lake.y);
+  }
+
+  /** True if (x, y) is on the ice of a frozen lake — walkable, and where ice fishing happens (see Game.handleCast). */
+  isOnFrozenLake(x: number, y: number): boolean {
+    for (const lake of this.lakes) {
+      if (!this.isFrozenLake(lake)) continue;
+      if (this.lakeEdgeGap(lake, x, y, 0) < 0) return true;
     }
     return false;
   }
@@ -897,6 +978,7 @@ export class World {
       spanCells: number,
       desertOnly?: boolean,
       desertMinX?: number,
+      tundraOnly = false,
     ): boolean => {
       for (let dy = 0; dy < spanCells; dy++) {
         for (let dx = 0; dx < spanCells; dx++) {
@@ -919,6 +1001,9 @@ export class World {
       } else if (inDesert) {
         return false;
       }
+      // Same deal for the tundra corner: its own configs need the inside,
+      // everyone else stays out.
+      if (tundraOnly !== isInTundra(centerX, centerY)) return false;
       return true;
     };
 
@@ -1006,7 +1091,7 @@ export class World {
         const seedGYMin = Math.max(0, Math.min(seedGYMinForX(seedGX), seedGYMax - spanCells));
         const seedGYRange = Math.max(1, seedGYMax - spanCells - seedGYMin);
         const seedGY = seedGYMin + Math.floor(Math.random() * seedGYRange);
-        if (!footprintFree(seedGX, seedGY, spanCells, cfg.desertOnly, cfg.desertMinX)) continue;
+        if (!footprintFree(seedGX, seedGY, spanCells, cfg.desertOnly, cfg.desertMinX, !!cfg.tundraOnly)) continue;
         if (cfg.type === 'tree' && cfg.maxGroupSize !== undefined
           && treeGroupSizeIfPlaced(seedGX, seedGY, spanCells) > cfg.maxGroupSize) continue;
 
@@ -1039,7 +1124,7 @@ export class World {
             ny = seedGY + jitter();
           }
 
-          if (!footprintFree(nx, ny, spanCells, cfg.desertOnly, cfg.desertMinX)) continue;
+          if (!footprintFree(nx, ny, spanCells, cfg.desertOnly, cfg.desertMinX, !!cfg.tundraOnly)) continue;
           if (cfg.type === 'tree' && cfg.maxGroupSize !== undefined
             && treeGroupSizeIfPlaced(nx, ny, spanCells) > cfg.maxGroupSize) continue;
 
@@ -1106,6 +1191,14 @@ export class World {
     // other two bounds).
     const diamondBandRowsAt = (): number => Math.max(1, Math.floor((DIAMOND_MAX_Y - margin) / GRID_CELL));
     runClusterConfig(DIAMOND_CLUSTER, () => 0, diamondBandRowsAt);
+
+    // The frozen tundra's own passes — seeded within the forest's rows, then
+    // confined to the tundra corner itself by footprintFree's tundraOnly.
+    // Seeding x is map-wide, so most seeds miss the corner and are simply
+    // retried (runClusterConfig allows 30 attempts per target).
+    runClusterConfig(ICE_CLUSTER, () => 0, forestBandRowsAt);
+    runClusterConfig(TUNDRA_TREE_CONFIG, () => 0, forestBandRowsAt);
+    runClusterConfig(TUNDRA_ROCK_CONFIG, () => 0, forestBandRowsAt);
   }
 
   private spawnAt(type: ResourceType, x: number, y: number): void {

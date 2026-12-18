@@ -5,7 +5,7 @@ export interface Vec2 {
 }
 
 // ── Resources ────────────────────────────────────────────────────────────────
-export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond';
+export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice';
 
 export interface ResourceState {
   id: string;
@@ -80,7 +80,9 @@ export interface IslandState {
 // 'chest' is a player's storage chest; 'treasure_chest' is the world's own
 // loot chest on each sea island (see Game.spawnTreasureChests) — owned by
 // nobody, never removed, refilling on a timer once looted.
-export type StructureType = 'campfire' | 'crafting_bench' | 'wall' | 'chest' | 'treasure_chest';
+// 'bedroll' is a player's respawn point (see Game.checkDeath) — like a chest
+// it survives its owner's death, since that's the whole point of it.
+export type StructureType = 'campfire' | 'crafting_bench' | 'wall' | 'chest' | 'treasure_chest' | 'bedroll';
 
 export interface StructureState {
   id: string;
@@ -137,6 +139,8 @@ export interface FoxState {
   maxHp: number;
   /** True while locked onto a player (see ServerFox.targetId) — the client uses this to show the boosted FOX_LOSE_INTEREST_RANGE leash instead of the base FOX_AGGRO_RANGE. */
   aggro: boolean;
+  /** True for the frozen tundra's white-coated arctic fox (see ARCTIC_FOX_FUR_DROP) — same AI, different coat and loot. */
+  arctic?: true;
   /** Bites landed so far — bumps by one per bite, so the client plays an attack lunge whenever it changes. Optional so older senders can leave it out. */
   attackSeq?: number;
 }
@@ -204,6 +208,10 @@ export interface PlayerState {
   // EquipRequest and Game.backpackOf) rather than simply owned: raising the
   // hotbar's capacity (see HOTBAR_BACKPACK_SLOTS) requires it actually be on.
   backpack: string | null;
+  // Fur coat worn, if any — a fifth independent worn slot (see
+  // FUR_COAT_COLD_REDUCTION and Game.coatOf). Optional so older senders can
+  // leave it out.
+  coat?: string | null;
   // What this player last said, or null. Lives on the snapshot rather than
   // being tracked client-side off the chat event so that a player who walks
   // into view mid-message still shows their bubble, and so the server owns

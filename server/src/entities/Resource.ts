@@ -14,6 +14,7 @@ const RESOURCE_HP: Record<ResourceType, number> = {
   purple_berry: 30,
   gold: 260, // Tougher than rock — bigger deposit, more work to crack open
   diamond: 340, // Tougher still — the far side of the desert, and the top tool tier to even scratch it
+  ice: 120, // A little softer than rock — it's frozen water, not stone
 };
 
 const RESOURCE_RESPAWN: Record<ResourceType, number> = {
@@ -25,6 +26,7 @@ const RESOURCE_RESPAWN: Record<ResourceType, number> = {
   purple_berry: 30,
   gold: 150, // Rare and confined to the top of the dark forest — respawns slowly
   diamond: 200, // Rarer still — respawns even slower than gold
+  ice: 80,
 };
 
 /**
@@ -45,6 +47,7 @@ export const RESOURCE_DROPS: Record<ResourceType, { type: string; count: number 
   purple_berry: [{ type: 'berry', count: 1 }], // A dark-forest bush — pools into the same berry stack as a plains one
   gold: [{ type: 'gold', count: 2 }],
   diamond: [{ type: 'diamond', count: 2 }],
+  ice: [{ type: 'ice', count: 3 }],
 };
 
 /**

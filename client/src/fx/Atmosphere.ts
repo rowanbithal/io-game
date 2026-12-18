@@ -1,4 +1,4 @@
-import { TICK_RATE, MAP_SIZE, isInDesert, clamp01, smoothstep, mulberry32, naturalRainAt, morningFogAt, lightningSlotAt, lightningInSlot, LIGHTNING_MIN_RAIN } from '@io-game/shared';
+import { TICK_RATE, MAP_SIZE, isInDesert, isInTundra, clamp01, smoothstep, mulberry32, naturalRainAt, morningFogAt, lightningSlotAt, lightningInSlot, LIGHTNING_MIN_RAIN } from '@io-game/shared';
 import { Camera } from '../Camera';
 import { Effects } from './Effects';
 import { isHigh } from './quality';
@@ -110,7 +110,8 @@ export class Atmosphere {
     // No rain over the desert — fade it out as the view moves in there.
     const cx = camera.x + viewW / 2;
     const cy = camera.y + viewH / 2;
-    const desert = isInDesert(cx, cy) ? 0 : 1;
+    // The tundra's snowfall stands in for rain there too (see Renderer.drawSnowfall).
+    const desert = isInDesert(cx, cy) || isInTundra(cx, cy) ? 0 : 1;
     this.dryness += (desert - this.dryness) * (1 - Math.exp(-dt * 1.5));
 
     const natural = rainOverride === undefined ? naturalRainAt(tick / TICK_RATE) : rainOverride ? 1 : 0;

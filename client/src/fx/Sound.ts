@@ -44,6 +44,8 @@ export interface AmbienceInput {
   fireDistance: number;
   inForest: boolean;
   inDesert: boolean;
+  /** In the frozen tundra — windswept and silent of insects, like the desert. */
+  inTundra?: boolean;
 }
 
 function loadMuted(): boolean {
@@ -319,13 +321,13 @@ class SoundEngine {
     this.waveGain.gain.setTargetAtTime(seaNear * swell * 0.3, now, ease);
 
     // Wind: always a faint bed, stronger in the open desert and the rain.
-    const wind = 0.02 + (a.inDesert ? 0.06 : 0) + a.rain * 0.025;
+    const wind = 0.02 + (a.inDesert ? 0.06 : 0) + (a.inTundra ? 0.08 : 0) + a.rain * 0.025;
     this.windGain.gain.setTargetAtTime(wind, now, 1.5);
 
     if (this.muted) return;
 
     // Crickets at night (not in the rain or the desert).
-    const crickets = a.nightness * (1 - a.rain) * (a.inDesert ? 0 : 1);
+    const crickets = a.nightness * (1 - a.rain) * (a.inDesert || a.inTundra ? 0 : 1);
     this.cricketTimer -= dt;
     if (crickets > 0.2 && this.cricketTimer <= 0) {
       this.cricketTimer = 0.25 + Math.random() * 0.9;
@@ -334,7 +336,7 @@ class SoundEngine {
     }
 
     // Birds by day — more of them in the forest.
-    const birds = (1 - a.nightness) * (1 - a.rain) * (a.inDesert ? 0.2 : 1);
+    const birds = (1 - a.nightness) * (1 - a.rain) * (a.inDesert || a.inTundra ? 0.2 : 1);
     this.birdTimer -= dt;
     if (birds > 0.3 && this.birdTimer <= 0) {
       this.birdTimer = (a.inForest ? 1.5 : 3.5) + Math.random() * 4;

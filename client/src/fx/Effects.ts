@@ -5,6 +5,7 @@ import {
   MAX_AIR,
   CAMPFIRE_BURNOUT_FADE,
   isInDesert,
+  isInTundra,
   seaCoastAt,
   seaSandStartAt,
   forestFactor,
@@ -79,6 +80,8 @@ const FOOTPRINT_STRIDE = 13;
 const FOOTPRINT_SPREAD = 4;
 const FOOTPRINT_SAND = 'rgba(95,70,38,0.7)';
 const FOOTPRINT_DIRT = 'rgba(25,16,8,0.7)';
+/** Boot prints pressed into tundra snow — a soft blue-grey shadow. */
+const FOOTPRINT_SNOW = 'rgba(120,145,170,0.6)';
 const FOOTPRINT_GRASS = 'rgba(18,34,12,0.5)';
 
 interface Footprint {
@@ -110,6 +113,7 @@ const HIT_COLORS: Record<Target, string[]> = {
   rock: ['#8d8f94', '#6f7176', '#b3b5b9'],
   gold: ['#e8c547', '#b8952a', '#8d8f94'],
   diamond: ['#7fe3f0', '#c8f6fb', '#6f7176'],
+  ice: ['#bfe6f7', '#eefaff', '#8cc3e0'],
   berry: ['#c0392b', '#2f6b2d', '#4c8f3e'],
   purple_berry: ['#8e44ad', '#2f6b2d', '#4c8f3e'],
   mushroom: ['#d9c7a7', '#b5523f', '#efe4cf'],
@@ -402,7 +406,8 @@ export class Effects {
       if (speed < 30) continue;
 
       const inWater = p.air < MAX_AIR - 0.01;
-      const onSand = isInDesert(p.x, p.y) || (p.y >= seaSandStartAt(p.x) && p.y < seaCoastAt(p.x));
+      // Snow crunches closer to sand than to grass — reuse that step sound.
+      const onSand = isInDesert(p.x, p.y) || isInTundra(p.x, p.y) || (p.y >= seaSandStartAt(p.x) && p.y < seaCoastAt(p.x));
 
       // The local player's own footsteps, on their own steady cadence.
       if (p.isMe) {
@@ -465,7 +470,9 @@ export class Effects {
       st.left = !st.left;
       if (w.inWater) continue;
 
-      const color = isInDesert(w.x, w.y) || (w.y >= seaSandStartAt(w.x) && w.y < seaCoastAt(w.x))
+      const color = isInTundra(w.x, w.y)
+        ? FOOTPRINT_SNOW
+        : isInDesert(w.x, w.y) || (w.y >= seaSandStartAt(w.x) && w.y < seaCoastAt(w.x))
         ? FOOTPRINT_SAND
         : forestFactor(w.x, w.y) > 0.6
           ? FOOTPRINT_DIRT
@@ -519,7 +526,7 @@ export class Effects {
     const { camera } = this;
     const cx = camera.x + viewW / 2;
     const cy = camera.y + viewH / 2;
-    const plains = !isInDesert(cx, cy) && forestFactor(cx, cy) < 0.35 && cy < seaSandStartAt(cx) - 40;
+    const plains = !isInDesert(cx, cy) && !isInTundra(cx, cy) && forestFactor(cx, cy) < 0.35 && cy < seaSandStartAt(cx) - 40;
     if (!plains) return;
 
     const high = isHigh();

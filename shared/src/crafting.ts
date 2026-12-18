@@ -115,6 +115,30 @@ export const WHEAT_SEED_ID = 'wheat_seed';
 // FOOD_HUNGER_RESTORE), rewarding the farming loop over foraging alone.
 export const BREAD_ID = 'bread';
 
+// ── Frozen tundra & survival consumables ────────────────────────────────────
+// Ice is mined from the tundra's ice formations; fur drops from its arctic
+// foxes (see ARCTIC_FOX_FUR_DROP). Neither has a recipe of its own.
+export const ICE_ID = 'ice';
+export const FUR_ID = 'fur';
+
+// Consumables used straight from the hotbar like food (see FOOD_ITEMS and
+// the CONSUMABLE_* restore maps in constants.ts): melted ice to drink, a hot
+// stew to warm up, and a bandage to patch up without a campfire.
+export const WATER_FLASK_ID = 'water_flask';
+export const MUSHROOM_STEW_ID = 'mushroom_stew';
+export const BANDAGE_ID = 'bandage';
+
+// A placeable respawn point (see Game.checkDeath) — sewn from fur and
+// stuffed with wheat straw. Survives its owner's death like a chest does.
+export const BEDROLL_ID = 'bedroll';
+
+// A fur-lined coat: its own worn slot (see PlayerState.coat), independent of
+// armor/torch/backpack, so it can go on over a suit of armor. Keeps the cold
+// out, blunting how fast temperature falls (see FUR_COAT_COLD_REDUCTION).
+export const FUR_COAT_ID = 'fur_coat';
+/** Fraction of every temperature drop (night, tundra, rain) a worn fur coat blocks. */
+export const FUR_COAT_COLD_REDUCTION = 0.5;
+
 /** Wood yield multiplier while an axe is the held item. */
 export const AXE_WOOD_MULTIPLIER = 1.5;
 export const STONE_AXE_WOOD_MULTIPLIER = 2;
@@ -400,6 +424,46 @@ export const RECIPES: Recipe[] = [
     cost: { wheat: 3 },
     craftTime: 4,
     requiresCampfire: true,
+  },
+  // ── Frozen tundra & survival ──────────────────────────────────────────────
+  {
+    id: WATER_FLASK_ID,
+    name: 'Flask of Water',
+    icon: '🧴',
+    cost: { [ICE_ID]: 2 },
+    craftTime: 3,
+    requiresCampfire: true,
+  },
+  {
+    id: MUSHROOM_STEW_ID,
+    name: 'Mushroom Stew',
+    icon: '🍲',
+    cost: { mushroom: 2, berry: 2 },
+    craftTime: 4,
+    requiresCampfire: true,
+  },
+  {
+    id: BANDAGE_ID,
+    name: 'Bandage',
+    icon: '🩹',
+    cost: { [LEATHER_ID]: 1, string: 2 },
+    craftTime: 4,
+  },
+  {
+    id: FUR_COAT_ID,
+    name: 'Fur Coat',
+    icon: '🧥',
+    cost: { [FUR_ID]: 6, [LEATHER_ID]: 2, string: 2 },
+    craftTime: 10,
+    requiresBench: true,
+  },
+  {
+    id: BEDROLL_ID,
+    name: 'Bedroll',
+    icon: '🛏️',
+    cost: { [FUR_ID]: 3, wheat: 10, wood: 10 },
+    craftTime: 8,
+    placeAs: BEDROLL_ID,
   },
 ];
 

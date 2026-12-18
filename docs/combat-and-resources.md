@@ -96,3 +96,41 @@ spider bites, and PvP alike, by a flat fraction:
 Same "authority is the inventory" rule as everything else held/worn: crafting
 away the currently-equipped suit (upgrading it to the next tier) silently
 strips it rather than leaving a phantom armor value applied to nothing.
+
+## 5. Frozen tundra
+
+The dark forest's west third (`TUNDRA_BAND`, the desert's mirror image in the
+top-left corner) is snow. Lakes there are frozen solid.
+
+| Effect | Value |
+|---|---|
+| Cold by day (in the tundra) | −0.9 temperature/s (`TUNDRA_DAY_COLD_RATE`) |
+| Cold by night (in the tundra) | 1.6× the normal night rate (`TUNDRA_NIGHT_COLD_MULTIPLIER`) |
+| Fur Coat (worn) | blocks 50% of every temperature drop, anywhere |
+| Torch (worn) | still subtracts 1.0/s from the drop |
+| Rain | none — it snows instead |
+
+| Resource / mob | Notes |
+|---|---|
+| Ice formation | 120 HP, 3 ice, respawns in 80 s; pickaxes multiply ice like stone |
+| Arctic fox | a fox in a white coat; same stats, stays in the tundra, also drops 2 fur |
+| Frozen lake | walkable (no wading/drowning/thirst refill); cast a rod onto it to ice fish |
+| Frost Pike / Glacier Char | rare / legendary fish caught only through the ice |
+
+## 6. Survival items
+
+| Item | Recipe | Effect |
+|---|---|---|
+| Flask of Water | 2 ice, at a campfire | +40 thirst |
+| Mushroom Stew | 2 mushroom + 2 berry, at a campfire | +10 hunger, +45 warmth |
+| Bandage | 1 leather + 2 string | +30 health |
+| Fur Coat | 6 fur + 2 leather + 2 string, at a bench | worn: blocks 50% of the cold |
+| Bedroll | 3 fur + 10 wheat + 10 wood | placeable respawn point; survives death; one per player |
+
+## 7. Chat commands
+
+Anyone can use `/help` (lists the commands), `/day` and `/night` (jump the
+shared clock to just after sunrise/sunset, announced to everyone), `/rain`,
+`/spectate <name>` / `/unspectate` and `/camera`. The testing helpers
+`/tp x y` and `/give item n` only work when the server is started with
+`DEV_COMMANDS=1`.

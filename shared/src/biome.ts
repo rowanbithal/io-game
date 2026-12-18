@@ -1,5 +1,5 @@
 import { ResourceType } from './types';
-import { DARK_FOREST_BAND, SEA_BAND, SEA_SAND_WIDTH, DESERT_BAND, TREE_SPAN, FOREST_TREE_SCALE, FOREST_ROCK_SCALE } from './constants';
+import { DARK_FOREST_BAND, SEA_BAND, SEA_SAND_WIDTH, DESERT_BAND, TUNDRA_BAND, TREE_SPAN, FOREST_TREE_SCALE, FOREST_ROCK_SCALE } from './constants';
 
 // ── Seeded RNG (Mulberry32) ──────────────────────────────────────────────────
 // Shared by both sides: the client uses it to draw a lake/island's jagged
@@ -176,6 +176,56 @@ export function forestBorderIsDesert(worldX: number): boolean {
   return isInDesert(worldX, darkForestBandAt(worldX) - 1);
 }
 
+// ── Frozen tundra (top-left corner) ─────────────────────────────────────────
+// The desert's mirror image on the west side: the dark forest's own west
+// third, bounded on its *east* by a wandering vertical border (same summed-
+// sines construction, own wavelengths/phases so it doesn't echo the
+// desert's) and on its south by darkForestBandAt — the same seam the forest
+// and desert already share.
+
+const TUNDRA_WAVE_A = 100;
+const TUNDRA_WAVE_B = 44;
+const TUNDRA_WAVE_C = 20;
+
+/** Furthest the border can push west/east of TUNDRA_BAND — the sum of the three waves' amplitudes. */
+export const TUNDRA_EDGE_AMPLITUDE = TUNDRA_WAVE_A + TUNDRA_WAVE_B + TUNDRA_WAVE_C;
+
+export function tundraEdgeOffset(worldY: number): number {
+  const a = Math.sin((worldY / 1040) * Math.PI * 2 + 0.9) * TUNDRA_WAVE_A;
+  const b = Math.sin((worldY / 430) * Math.PI * 2 + 4.2) * TUNDRA_WAVE_B;
+  const c = Math.sin((worldY / 170) * Math.PI * 2 + 2.6) * TUNDRA_WAVE_C;
+  return a + b + c;
+}
+
+/** The tundra's actual (eastern) boundary x at a given world y — TUNDRA_BAND is just its average. */
+export function tundraBandAt(worldY: number): number {
+  return TUNDRA_BAND + tundraEdgeOffset(worldY);
+}
+
+/** True inside the tundra corner: west of its own wandering eastern border and still within the dark forest's band. */
+export function isInTundra(worldX: number, worldY: number): boolean {
+  return worldX <= tundraBandAt(worldY) && worldY < darkForestBandAt(worldX);
+}
+
+/** forestBorderIsDesert's twin for the tundra corner. */
+export function forestBorderIsTundra(worldX: number): boolean {
+  return isInTundra(worldX, darkForestBandAt(worldX) - 1);
+}
+
+/**
+ * True when the dark forest at this world x has been entirely replaced by
+ * one of the two corner biomes (desert or tundra) — see forestBorderIsDesert
+ * for why every "north of the band = real forest" effect has to check this.
+ */
+export function forestBorderIsReplaced(worldX: number): boolean {
+  return forestBorderIsDesert(worldX) || forestBorderIsTundra(worldX);
+}
+
+/** True in either corner biome that replaces the dark forest — the desert or the tundra. */
+export function isInCornerBiome(worldX: number, worldY: number): boolean {
+  return isInDesert(worldX, worldY) || isInTundra(worldX, worldY);
+}
+
 // ── Forest variants ──────────────────────────────────────────────────────────
 // Dark forest trees and rocks are the same shapes drawn bigger (see
 // FOREST_TREE_SCALE / FOREST_ROCK_SCALE and the renderer's FOREST_VARIANT).
@@ -212,7 +262,7 @@ export function hashCell(gx: number, gy: number, salt: number): number {
  * same grid cell don't derive the identical seed (and therefore the identical
  * shape variation).
  */
-export const RESOURCE_SEED_SALT = { tree: 1, rock: 2, wheat: 3, gold: 4, diamond: 5 } as const;
+export const RESOURCE_SEED_SALT = { tree: 1, rock: 2, wheat: 3, gold: 4, diamond: 5, ice: 6 } as const;
 
 /** Which SPAN-sized cell (x, y) falls in, for a resource with the given footprint span. */
 export function resourceCell(x: number, y: number, span: number): { gx: number; gy: number } {
@@ -232,7 +282,10 @@ export function forestFactor(worldX: number, worldY: number): number {
   // real canopy anywhere north of here for a tree this far south to be
   // thickening toward, so it stays a plains tree regardless of how close it
   // sits to darkForestBandAt(worldX)'s own line.
-  if (forestBorderIsDesert(worldX)) return 0;
+  if (forestBorderIsReplaced(worldX)) return 0;
+  // Inside the tundra itself every tree is a snowy plains-sized one (see
+  // Renderer.ts's TUNDRA tree palette), however near the forest's line.
+  if (isInTundra(worldX, worldY)) return 0;
   const band = darkForestBandAt(worldX);
   return smoothstep(clamp01((band + FOREST_CANOPY_FEATHER - worldY) / FOREST_CANOPY_FEATHER));
 }
@@ -261,7 +314,7 @@ export function isForestTree(seed: number, worldX: number, worldY: number): bool
  */
 export function isForestRock(seed: number, worldX: number, worldY: number): boolean {
   void seed;
-  return worldY < darkForestBandAt(worldX);
+  return worldY < darkForestBandAt(worldX) && !isInTundra(worldX, worldY);
 }
 
 /**
