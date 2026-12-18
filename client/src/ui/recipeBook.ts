@@ -64,6 +64,8 @@ import {
 export interface RecipeBookCategory {
   id: string;
   name: string;
+  /** Shorter label for the category's bookmark tab, when `name` is long. */
+  short?: string;
   tagline: string;
   items: string[];
 }
@@ -117,6 +119,7 @@ export const RECIPE_BOOK_CATEGORIES: RecipeBookCategory[] = [
   {
     id: 'placeable',
     name: 'Placeable Items',
+    short: 'Placeables',
     tagline: 'Built once, then left standing in the world',
     items: ['campfire', CRAFTING_BENCH_ID, WALL_ID, CHEST_ID],
   },
@@ -148,7 +151,9 @@ export function itemDisplayName(itemId: string): string {
   if (recipe) return recipe.name;
   const fish = FISH_SPECIES_BY_ID[itemId];
   if (fish) return fish.name;
-  return ITEM_NAMES[itemId] ?? itemId;
+  // Anything else (a newer item nobody named here yet) gets its id tidied
+  // into words — "purple_berry" → "Purple Berry" — rather than shown raw.
+  return ITEM_NAMES[itemId] ?? itemId.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 /**

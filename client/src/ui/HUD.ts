@@ -122,8 +122,6 @@ import {
 import {
   WOOD,
   woodTile,
-  woodPanel,
-  woodSlot,
   pixelRoundRect,
   drawCarvedBook,
   drawCarvedPaw,
@@ -159,6 +157,11 @@ interface Notification {
   color: string;
   born: number;
   ttl: number; // ms
+  // Set on pickup popups (see notifyPickups) so a second pickup of the
+  // same item while this one is still on screen adds to its count instead
+  // of stacking another "+1 Wood" line under it.
+  item?: string;
+  count?: number;
 }
 
 interface Rect {
@@ -343,23 +346,23 @@ const CRAFT_PANEL_X = 12;
 const CRAFT_PANEL_W = 172;
 const CRAFT_PANEL_BOTTOM = 72;
 // Highest the stack of rows is allowed to reach — leaves room for the header
-// and clears the minimap in the top-left corner (12 margin + MINIMAP_SIZE).
-const CRAFT_PANEL_TOP = 176;
+// and clears the minimap in the top-left corner (12 margin + MINIMAP_SIZE)
+// plus its "Map [M]" caption underneath.
+const CRAFT_PANEL_TOP = 206;
 const CRAFT_ROW_H = 38;
 const CRAFT_ROW_GAP = 4;
-
-// Item art is built from whole blocks (see Renderer's block engine), so an
-// icon drawn much under the hotbar's size collapses its blocks to 2px and
-// stops looking like the same object. Every icon the crafting UI shows is
-// sized off these, not off whatever space happened to be left over.
-const ICON_RESULT = 38; // matches the hotbar slot icon
-const ICON_INGREDIENT = 26; // book ingredient lists
-const ICON_STATION = 22; // the bench/campfire requirement mark
 
 // The carved book tile, top-right of the screen. LEADERBOARD_W mirrors
 // drawLeaderboard's own panel width — the tile sits just left of it.
 const LEADERBOARD_W = 180;
 const BOOK_TILE = 42;
+
+/** A count short enough for a ledger cell: 1234 stays, 12345 → "12.3k", 1234567 → "1.2m". */
+function formatCount(n: number): string {
+  if (n < 10000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 100000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(1)}m`;
+}
 
 function rectHas(r: Rect, x: number, y: number): boolean {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -411,6 +414,9 @@ export class HUD {
   // RECIPE_BOOK_CATEGORIES its current spread shows.
   private bookOpen = false;
   private recipeCategoryIndex = 0;
+  // Which spread of the current category is showing, for a category with
+  // more items than fit on one (see recipeBookLayout). Clamped there.
+  private recipeSpread = 0;
   // Whether the animal compendium is open over the game, and which of
   // ANIMALS its current page shows.
   private bestiaryOpen = false;
@@ -483,9 +489,9 @@ export class HUD {
       'box-sizing:border-box',
       'text-align:center',
       'font:bold 13px "Courier New", monospace',
-      'color:#f4e4c1',
-      'background:#20140a',
-      'border:2px solid #3a2513',
+      'color:#3a2a16',
+      'background:#f1e6c6',
+      'border:2px solid #1c0f07',
       'border-radius:3px',
       'outline:none',
       'padding:0',
@@ -636,6 +642,29 @@ export class HUD {
 
   private pointerInside(x: number, y: number, w: number, h: number): boolean {
     return rectHas({ x, y, w, h }, this.pointerX, this.pointerY);
+  }
+
+  /**
+   * "+N Item" popups for what was just gathered. Drops of the same item are
+   * summed — both within one harvest (two trees felled in one swing) and
+   * across harvests that land while that item's popup is still fresh — so a
+   * burst of pickups reads as "+3 Wood" rather than three "+1 Wood" lines.
+   */
+  notifyPickups(drops: { type: string; count: number }[], color = '#f1c40f', ttl = 3000): void {
+    const totals = new Map<string, number>();
+    for (const d of drops) totals.set(d.type, (totals.get(d.type) ?? 0) + d.count);
+    const now = Date.now();
+    for (const [item, count] of totals) {
+      const live = this.notifications.find((n) => n.item === item && now - n.born < n.ttl * 0.8);
+      if (live) {
+        live.count = (live.count ?? 0) + count;
+        live.text = `+${live.count} ${itemDisplayName(item)}`;
+        live.born = now;
+        continue;
+      }
+      this.notifications.push({ text: `+${count} ${itemDisplayName(item)}`, color, born: now, ttl, item, count });
+      if (this.notifications.length > 5) this.notifications.shift();
+    }
   }
 
   notify(text: string, color = '#f1c40f', ttl = 3000): void {
@@ -1200,9 +1229,15 @@ export class HUD {
     if (!itemId) {
       const targets: (Rect & { recipe: Recipe | null; itemId?: string })[] = this.bookOpen
         ? this.recipeBookLayout(W, H).entries
-        : this.tradeOpen || this.bestiaryOpen
-          ? []
-          : this.craftRows(H);
+        : this.tradeOpen
+          ? // Only over the "you get" half, so the tooltip doesn't cover the row's own numbers.
+            this.tradeLayout(W, H).entries.map((e) => {
+              const getX = this.tradeRowColumns(e.x, e.w).getX;
+              return { x: getX, y: e.y, w: this.tradeStampRect(e).x - getX - 4, h: e.h, recipe: null, itemId: e.offer.get.type };
+            })
+          : this.bestiaryOpen
+            ? []
+            : this.craftRows(H);
       for (const t of targets) {
         if (!rectHas(t, x, y)) continue;
         itemId = t.recipe?.id ?? t.itemId ?? null;
@@ -1536,43 +1571,36 @@ export class HUD {
     woodTile(ctx, t.x, t.y, t.w, t.h, { radius: 6, seed: 23, hover: hovered, active: this.bookOpen });
     drawCarvedBook(ctx, t.x + t.w / 2, t.y + t.h / 2 - 2, t.w - 12);
 
+    this.drawTileLabel(t, 'Recipes', 'R');
+  }
+
+  /**
+   * The caption under a corner tile: what it opens, then its key in a small
+   * keycap — so a new player can tell the three tiles apart without
+   * opening each one.
+   */
+  private drawTileLabel(t: Rect, label: string, key: string): void {
+    const { ctx } = this;
+    const cx = t.x + t.w / 2;
     ctx.font = 'bold 9px "Courier New"';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.fillText('Press R', t.x + t.w / 2, t.y + t.h + 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fillText(label, cx, t.y + t.h + 3);
+    const capY = t.y + t.h + 14;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fill(pixelRoundRect(cx - 6, capY, 12, 12, 2));
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - 5.5, capY + 0.5, 11, 11);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(key, cx, capY + 6.5);
   }
 
   /** True when a recipe needs a bench/campfire the player isn't standing by. */
   private isLocationLocked(recipe: Recipe): boolean {
     return (!!recipe.requiresBench && !this.nearBench) || (!!recipe.requiresCampfire && !this.nearFire);
-  }
-
-  /**
-   * Draws a cost (a recipe's ingredients, or a trade offer's single `give`
-   * item — see drawTradePanel) across the book entry as item icons with
-   * `have/need` counts, coloured by whether the player is short. `y` is the
-   * vertical centre of the strip. Icons are drawn at ICON_INGREDIENT rather
-   * than squeezed to fit: item art is built from whole blocks, and much
-   * smaller than this they stop resembling the same objects.
-   */
-  private drawCostStrip(cost: Record<string, number>, x: number, y: number): void {
-    const { ctx } = this;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 11px "Courier New"';
-
-    let cx = x;
-    for (const [item, need] of Object.entries(cost)) {
-      const have = this.inventory[item] ?? 0;
-      this.drawItemIcon(item, cx + ICON_INGREDIENT / 2, y, ICON_INGREDIENT, '▪');
-      cx += ICON_INGREDIENT + 2;
-
-      const text = `${have}/${need}`;
-      ctx.fillStyle = have >= need ? WOOD.have : WOOD.short;
-      ctx.fillText(text, cx, y + 1);
-      cx += ctx.measureText(text).width + 8;
-    }
   }
 
   // ── Recipe book ────────────────────────────────────────────────────────────
@@ -1595,12 +1623,98 @@ export class HUD {
   }
 
   /**
-   * The book's outer panel plus its two-page spread and nav tabs, all in one
-   * place so the renderer and the click hit-tests agree (same reasoning as
-   * bestiaryLayout, whose leather chrome this mirrors). One category from
-   * RECIPE_BOOK_CATEGORIES is shown per spread: its items are listed top-to-
-   * bottom on the left page, then continuing onto the right — a recipe's
-   * cost strip if it has one, a field note (see noteFor) if it doesn't.
+   * The frame every leather book (recipe book, trading post) is laid out
+   * in: the cover panel, a two-page spread under a `headerH` band of cover
+   * text, and the close/prev/next tabs. `topTabsH` reserves room above the
+   * cover for bookmark tabs, so the whole thing stays centred on screen.
+   */
+  private bookFrame(
+    W: number,
+    H: number,
+    maxW: number,
+    maxH: number,
+    headerH: number,
+    topTabsH = 0,
+  ): { panel: Rect; close: Rect; prev: Rect; next: Rect; left: Rect; right: Rect; navY: number } {
+    const panelW = Math.min(maxW, W - 80);
+    const panelH = Math.min(maxH, H - 80 - topTabsH);
+    const px = Math.round((W - panelW) / 2);
+    const py = Math.round((H - panelH + topTabsH) / 2);
+
+    const pad = 22;
+    const gutter = 14;
+    const navH = 30;
+    const pageW = (panelW - pad * 2 - gutter) / 2;
+    const pageH = panelH - pad * 2 - headerH - navH;
+
+    const left: Rect = { x: px + pad, y: py + pad + headerH, w: pageW, h: pageH };
+    const right: Rect = { x: left.x + pageW + gutter, y: left.y, w: pageW, h: pageH };
+    const navY = py + panelH - pad - 22;
+
+    return {
+      panel: { x: px, y: py, w: panelW, h: panelH },
+      close: { x: px + panelW - pad - 22, y: py + 12, w: 22, h: 22 },
+      prev: { x: px + panelW / 2 - 66, y: navY, w: 34, h: 22 },
+      next: { x: px + panelW / 2 + 32, y: navY, w: 34, h: 22 },
+      left,
+      right,
+      navY,
+    };
+  }
+
+  /** Both cream pages plus the shadow pooling into them at the fold. */
+  private drawBookSpread(left: Rect, right: Rect, seed: number): void {
+    const { ctx } = this;
+    drawPageSheet(ctx, left.x, left.y, left.w, left.h, seed);
+    drawPageSheet(ctx, right.x, right.y, right.w, right.h, seed + 1);
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = LEATHER.spine;
+    ctx.fillRect(left.x + left.w - 5, left.y, 5, left.h);
+    ctx.fillRect(right.x, right.y, 5, right.h);
+    ctx.globalAlpha = 1;
+  }
+
+  /** A leather tab with a centred glyph or word — the books' close/prev/next/stepper controls. */
+  private drawLeatherButton(r: Rect, label: string, opts: { active?: boolean; font?: string } = {}): void {
+    const { ctx } = this;
+    const hover = this.pointerInside(r.x, r.y, r.w, r.h);
+    drawLeatherTab(ctx, r.x, r.y, r.w, r.h, { hover: hover || !!opts.active });
+    ctx.font = opts.font ?? 'bold 11px "Courier New"';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = hover || opts.active ? LEATHER.page : LEATHER.stitch;
+    ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 1);
+  }
+
+  /**
+   * The faint "how to use this" note for a book, in the nav strip's
+   * left-hand corner on the cover (wrapped to fit before `maxX`, where the
+   * centred controls start) — rather than under the cover, where it would
+   * land on the hotbar.
+   */
+  private drawBookHint(panel: Rect, navY: number, maxX: number, text: string): void {
+    const { ctx } = this;
+    const x = panel.x + 28;
+    ctx.font = '9px "Courier New"';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = LEATHER.stitchDark;
+    const lines = wrapText(ctx, text, Math.max(60, maxX - x - 12)).slice(0, 2);
+    const lineH = 11;
+    let y = navY + 11 - ((lines.length - 1) * lineH) / 2;
+    for (const line of lines) {
+      ctx.fillText(line, x, y);
+      y += lineH;
+    }
+  }
+
+  /**
+   * The recipe book: a bookmark tab per category above the cover, and that
+   * category's items as ruled rows down both pages — one row per item, with
+   * the same columns everywhere (icon, name + status line, ingredients) so
+   * the eye can run straight down a page. A category too long for one
+   * spread spills onto more (see recipeSpread), so new items never squeeze
+   * rows below a readable height. One place for both drawing and hit-tests.
    */
   private recipeBookLayout(W: number, H: number): {
     panel: Rect;
@@ -1609,219 +1723,308 @@ export class HUD {
     next: Rect;
     left: Rect;
     right: Rect;
-    entries: (Rect & { itemId: string; recipe: Recipe | null })[];
+    columnH: number;
+    tabs: (Rect & { index: number })[];
+    spread: number;
+    spreadCount: number;
+    pageNumber: number;
+    pageCount: number;
+    entries: (Rect & { itemId: string; recipe: Recipe | null; row: number })[];
   } {
-    const panelW = Math.min(860, W - 80);
-    const panelH = Math.min(600, H - 80);
-    const px = Math.round((W - panelW) / 2);
-    const py = Math.round((H - panelH) / 2);
+    const tabsH = 26;
+    const f = this.bookFrame(W, H, 900, 620, 40, tabsH);
 
-    const pad = 22;
-    const gutter = 14;
-    const titleH = 26;
-    const categoryH = 34;
-    const navH = 30;
-    const pageW = (panelW - pad * 2 - gutter) / 2;
-    const pageH = panelH - pad * 2 - titleH - categoryH - navH;
-
-    const left: Rect = { x: px + pad, y: py + pad + titleH + categoryH, w: pageW, h: pageH };
-    const right: Rect = { x: left.x + pageW + gutter, y: left.y, w: pageW, h: pageH };
-    const navY = py + panelH - pad - 22;
+    const columnH = 22;
+    const minRowH = 44;
+    const maxRowH = 66;
+    const usable = f.left.h - columnH - 6;
+    const rowsPerPage = Math.max(1, Math.floor(usable / minRowH));
+    const perSpread = rowsPerPage * 2;
+    const spreadsOf = (items: string[]): number => Math.max(1, Math.ceil(items.length / perSpread));
 
     const category = RECIPE_BOOK_CATEGORIES[this.recipeCategoryIndex];
-    const leftCount = Math.ceil(category.items.length / 2);
-    const rowGap = 6;
-    const entryH = Math.max(
-      46,
-      Math.min(78, Math.floor((pageH - (leftCount - 1) * rowGap) / Math.max(1, leftCount))),
-    );
+    const spreadCount = spreadsOf(category.items);
+    const spread = Math.min(this.recipeSpread, spreadCount - 1);
+    const items = category.items.slice(spread * perSpread, (spread + 1) * perSpread);
+    const leftCount = Math.min(rowsPerPage, Math.ceil(items.length / 2));
+    const rowH = Math.max(minRowH, Math.min(maxRowH, Math.floor(usable / Math.max(1, leftCount))));
+    const rowsTop = f.left.y + columnH;
 
-    const entries = category.items.map((itemId, i) => {
+    const entries = items.map((itemId, i) => {
       const inLeft = i < leftCount;
-      const page = inLeft ? left : right;
+      const page = inLeft ? f.left : f.right;
       const row = inLeft ? i : i - leftCount;
-      return {
-        itemId,
-        recipe: RECIPES_BY_ID[itemId] ?? null,
-        x: page.x,
-        y: page.y + row * (entryH + rowGap),
-        w: page.w,
-        h: entryH,
-      };
+      return { itemId, recipe: RECIPES_BY_ID[itemId] ?? null, row, x: page.x, y: rowsTop + row * rowH, w: page.w, h: rowH };
     });
 
-    return {
-      panel: { x: px, y: py, w: panelW, h: panelH },
-      close: { x: px + panelW - pad - 22, y: py + 10, w: 22, h: 22 },
-      prev: { x: px + panelW / 2 - 66, y: navY, w: 34, h: 22 },
-      next: { x: px + panelW / 2 + 32, y: navY, w: 34, h: 22 },
-      left,
-      right,
-      entries,
-    };
+    // Overall page counter across every category's spreads.
+    let pageNumber = 0;
+    let pageCount = 0;
+    RECIPE_BOOK_CATEGORIES.forEach((c, i) => {
+      if (i === this.recipeCategoryIndex) pageNumber = pageCount + spread + 1;
+      pageCount += spreadsOf(c.items);
+    });
+
+    const n = RECIPE_BOOK_CATEGORIES.length;
+    const tabInset = 26;
+    const tabGap = 4;
+    const tabW = (f.panel.w - tabInset * 2 - tabGap * (n - 1)) / n;
+    const tabs = RECIPE_BOOK_CATEGORIES.map((_, index) => ({
+      index,
+      x: f.panel.x + tabInset + index * (tabW + tabGap),
+      y: f.panel.y - tabsH,
+      w: tabW,
+      h: tabsH + 6,
+    }));
+
+    return { ...f, columnH, tabs, spread, spreadCount, pageNumber, pageCount, entries };
+  }
+
+  /** Steps the recipe book one spread forward/back, rolling over into the neighbouring category. */
+  private flipRecipePage(dir: 1 | -1): void {
+    const { spread, spreadCount } = this.recipeBookLayout(this.canvas.width, this.canvas.height);
+    const n = RECIPE_BOOK_CATEGORIES.length;
+    if (dir > 0) {
+      if (spread + 1 < spreadCount) {
+        this.recipeSpread = spread + 1;
+      } else {
+        this.recipeCategoryIndex = (this.recipeCategoryIndex + 1) % n;
+        this.recipeSpread = 0;
+      }
+    } else if (spread > 0) {
+      this.recipeSpread = spread - 1;
+    } else {
+      this.recipeCategoryIndex = (this.recipeCategoryIndex - 1 + n) % n;
+      // Land on the previous category's last spread; recipeBookLayout clamps it.
+      this.recipeSpread = Number.MAX_SAFE_INTEGER;
+    }
+    // Normalise the clamp right away so the next flip starts from a real index.
+    this.recipeSpread = this.recipeBookLayout(this.canvas.width, this.canvas.height).spread;
+  }
+
+  /**
+   * A bookmark ribbon poking up from the top of a book's cover. The
+   * selected one is cream (a page peeking out) and stands a little taller.
+   * Drawn before the cover, which then overlaps its root.
+   */
+  private drawBookmark(r: Rect, label: string, active: boolean): void {
+    const { ctx } = this;
+    const hover = this.pointerInside(r.x, r.y, r.w, r.h);
+    const lift = active ? 4 : hover ? 2 : 0;
+    const x = Math.round(r.x);
+    const y = Math.round(r.y - lift);
+    const w = Math.round(r.w);
+    const h = Math.round(r.h + lift);
+
+    ctx.fillStyle = active ? LEATHER.pageDark : LEATHER.edge;
+    ctx.fill(pixelRoundRect(x, y, w, h, 4));
+    ctx.fillStyle = active ? LEATHER.page : hover ? LEATHER.coverLight : LEATHER.coverDark;
+    ctx.fill(pixelRoundRect(x + 1, y + 1, w - 2, h - 2, 3));
+
+    let size = 10;
+    ctx.font = `bold ${size}px "Courier New"`;
+    while (size > 7 && ctx.measureText(label).width > w - 8) {
+      size--;
+      ctx.font = `bold ${size}px "Courier New"`;
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = active ? LEATHER.ink : hover ? LEATHER.page : LEATHER.stitch;
+    // Centred on the part that shows above the cover (its bottom 6px tuck under).
+    ctx.fillText(label, x + w / 2, y + (h - 6) / 2 + 1);
+  }
+
+  /** Column geometry shared by a recipe row and its page's column headings. */
+  private recipeRowColumns(x: number, w: number, h: number): { iconSize: number; nameX: number; cellW: number; ingX: number } {
+    const iconSize = Math.min(34, h - 12);
+    const nameX = x + 16 + iconSize + 10;
+    const cellW = Math.max(42, Math.min(54, Math.floor((w - 170) / 3)));
+    const ingX = x + w - 8 - cellW * 3;
+    return { iconSize, nameX, cellW, ingX };
   }
 
   private drawRecipeBook(W: number, H: number): void {
     if (!this.bookOpen) return;
     const { ctx } = this;
-    const { panel, close, prev, next, left, right, entries } = this.recipeBookLayout(W, H);
+    const layout = this.recipeBookLayout(W, H);
+    const { panel, close, prev, next, left, right, columnH, tabs, entries } = layout;
     const category = RECIPE_BOOK_CATEGORIES[this.recipeCategoryIndex];
 
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(0, 0, W, H);
 
-    drawLeatherCover(ctx, panel.x, panel.y, panel.w, panel.h, { seed: 71 });
-
-    // Outer title, plus the current category as a plaque underneath it — both
-    // sit on the bare cover, so they use the leather's light stitch-thread
-    // tones rather than the page tones the entries below read in.
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 13px "Courier New"';
-    ctx.fillStyle = LEATHER.stitchDark;
-    ctx.fillText('RECIPE BOOK', panel.x + panel.w / 2, panel.y + 16);
-
-    ctx.font = 'bold 17px "Courier New"';
-    ctx.fillStyle = LEATHER.stitch;
-    ctx.fillText(category.name.toUpperCase(), panel.x + panel.w / 2, panel.y + 38);
-
-    ctx.font = 'italic 11px "Courier New"';
-    ctx.fillStyle = LEATHER.stitchDark;
-    ctx.fillText(category.tagline, panel.x + panel.w / 2, panel.y + 56);
-
-    drawPageSheet(ctx, left.x, left.y, left.w, left.h, 3 + this.recipeCategoryIndex);
-    drawPageSheet(ctx, right.x, right.y, right.w, right.h, 4 + this.recipeCategoryIndex);
-
-    // Shadow pooling into both pages at the fold between them.
-    ctx.globalAlpha = 0.3;
-    ctx.fillStyle = LEATHER.spine;
-    ctx.fillRect(left.x + left.w - 5, left.y, 5, left.h);
-    ctx.fillRect(right.x, right.y, 5, right.h);
-    ctx.globalAlpha = 1;
-
-    for (const { itemId, recipe, x, y, w, h } of entries) {
-      const affordable = !!recipe && canAfford(recipe, this.inventory);
-      const locked = !!recipe && this.isLocationLocked(recipe);
-      const craftable = !!recipe && affordable && !locked && this.craftingId === null;
-      const isCrafting = !!recipe && this.craftingId === recipe.id;
-      const hovered = this.pointerInside(x, y, w, h);
-
-      // A faint card of shade under each entry so it reads as separate from
-      // the page underneath it, brighter under the pointer.
-      ctx.globalAlpha = hovered && recipe ? 0.22 : 0.1;
-      ctx.fillStyle = LEATHER.pageShade;
-      ctx.fillRect(x + 2, y + 1, w - 4, h - 3);
-      ctx.globalAlpha = 1;
-
-      // Progress fills the row left-to-right while this recipe is crafting.
-      if (isCrafting) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(x + 2, y + 1, w - 4, h - 3);
-        ctx.clip();
-        ctx.fillStyle = 'rgba(241,196,15,0.35)';
-        ctx.fillRect(x, y, w * clamp01(this.craftingProgress), h);
-        ctx.restore();
-      }
-
-      // A stitch-colored edge on entries you could craft right now, so the
-      // book shows at a glance which of these are lit — same role the wooden
-      // book's ember edge used to play.
-      if (craftable || isCrafting) {
-        ctx.strokeStyle = isCrafting ? '#f1c40f' : LEATHER.stitch;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x + 2.5, y + 1.5, w - 5, h - 4);
-      }
-
-      const iconSize = Math.min(ICON_RESULT, h - 14);
-      const dim = !!recipe && !affordable && !isCrafting;
-      ctx.globalAlpha = dim ? 0.5 : 1;
-      this.drawItemIcon(itemId, x + 12 + iconSize / 2, y + h / 2, iconSize, recipe?.icon);
-      ctx.globalAlpha = 1;
-
-      const textX = x + 12 + iconSize + 14;
-      const name = itemDisplayName(itemId);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.font = 'bold 12px "Courier New"';
-      ctx.fillStyle = recipe && !affordable ? LEATHER.inkDim : LEATHER.ink;
-      ctx.fillText(name, textX, y + 16);
-
-      if (recipe) {
-        // Craft time trails the name, leaving the whole bottom line for the
-        // ingredient icons.
-        const nameW = ctx.measureText(name).width;
-        ctx.font = '10px "Courier New"';
-        ctx.fillStyle = LEATHER.inkDim;
-        ctx.fillText(`${recipe.craftTime}s`, textX + nameW + 8, y + 17);
-
-        this.drawCostStrip(recipe.cost, textX, y + h - 18);
-
-        // Station requirement: the actual bench/campfire sprite plus a
-        // label, rather than an emoji that renders in whatever the OS feels
-        // like.
-        const station = recipe.requiresBench
-          ? { item: CRAFTING_BENCH_ID, label: 'BENCH' }
-          : recipe.requiresCampfire
-            ? { item: 'campfire', label: 'FIRE' }
-            : null;
-        if (station) {
-          ctx.textAlign = 'right';
-          ctx.font = 'bold 11px "Courier New"';
-          ctx.fillStyle = locked ? WOOD.short : WOOD.have;
-          ctx.fillText(station.label, x + w - 10, y + 16);
-          const labelW = ctx.measureText(station.label).width;
-          this.drawItemIcon(station.item, x + w - 10 - labelW - 6 - ICON_STATION / 2, y + 16, ICON_STATION);
-        }
-      } else {
-        // No recipe — a field note on how it's actually obtained, instead of
-        // a cost strip.
-        ctx.font = 'italic 10px "Courier New"';
-        ctx.fillStyle = LEATHER.inkDim;
-        const noteW = w - (textX - x) - 10;
-        let ny = y + h / 2 + 4;
-        for (const line of wrapText(ctx, noteFor(itemId), noteW).slice(0, 2)) {
-          ctx.fillText(line, textX, ny);
-          ny += 12;
-        }
-      }
+    for (const t of tabs) {
+      const c = RECIPE_BOOK_CATEGORIES[t.index];
+      this.drawBookmark(t, c.short ?? c.name, t.index === this.recipeCategoryIndex);
     }
 
-    // Prev/next/close tabs, plus a page counter sitting in the gap between
-    // prev and next — same layout as the bestiary's.
-    const hoverClose = this.pointerInside(close.x, close.y, close.w, close.h);
-    drawLeatherTab(ctx, close.x, close.y, close.w, close.h, { hover: hoverClose });
-    ctx.font = 'bold 11px "Courier New"';
+    drawLeatherCover(ctx, panel.x, panel.y, panel.w, panel.h, { seed: 71 });
+
+    // Category name and tagline on the bare cover, in the stitch-thread tones.
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = hoverClose ? LEATHER.page : LEATHER.stitch;
-    ctx.fillText('✕', close.x + close.w / 2, close.y + close.h / 2 + 1);
-
-    const hoverPrev = this.pointerInside(prev.x, prev.y, prev.w, prev.h);
-    drawLeatherTab(ctx, prev.x, prev.y, prev.w, prev.h, { hover: hoverPrev });
-    ctx.fillStyle = hoverPrev ? LEATHER.page : LEATHER.stitch;
-    ctx.fillText('‹', prev.x + prev.w / 2, prev.y + prev.h / 2 + 1);
-
-    const hoverNext = this.pointerInside(next.x, next.y, next.w, next.h);
-    drawLeatherTab(ctx, next.x, next.y, next.w, next.h, { hover: hoverNext });
-    ctx.fillStyle = hoverNext ? LEATHER.page : LEATHER.stitch;
-    ctx.fillText('›', next.x + next.w / 2, next.y + next.h / 2 + 1);
-
-    ctx.font = '10px "Courier New"';
+    ctx.font = 'bold 18px "Courier New"';
     ctx.fillStyle = LEATHER.stitch;
-    ctx.fillText(
-      `${this.recipeCategoryIndex + 1} / ${RECIPE_BOOK_CATEGORIES.length}`,
-      panel.x + panel.w / 2,
-      prev.y + prev.h / 2 + 1,
-    );
+    const heading = layout.spreadCount > 1 ? `${category.name.toUpperCase()} (${layout.spread + 1}/${layout.spreadCount})` : category.name.toUpperCase();
+    ctx.fillText(heading, panel.x + panel.w / 2, panel.y + 28);
+    ctx.font = 'italic 11px "Courier New"';
+    ctx.fillStyle = LEATHER.stitchDark;
+    ctx.fillText(category.tagline, panel.x + panel.w / 2, panel.y + 47);
 
-    ctx.font = '9px "Courier New"';
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillText(
-      'click a lit recipe to craft it  ·  tabs flip category  ·  R or Esc to close',
-      panel.x + panel.w / 2,
-      panel.y + panel.h - 6,
-    );
+    this.drawBookSpread(left, right, 3 + this.recipeCategoryIndex * 2);
+
+    // Column headings over each page that has rows on it.
+    for (const page of [left, right]) {
+      const first = entries.find((e) => e.x === page.x);
+      if (!first) continue;
+      const anyRecipe = entries.some((e) => e.x === page.x && e.recipe);
+      const { nameX, ingX, cellW } = this.recipeRowColumns(page.x, page.w, first.h);
+      ctx.font = 'bold 9px "Courier New"';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = LEATHER.inkDim;
+      ctx.textAlign = 'left';
+      ctx.fillText('ITEM', nameX, page.y + columnH / 2 + 1);
+      ctx.textAlign = 'center';
+      ctx.fillText(anyRecipe ? 'INGREDIENTS (HAVE/NEED)' : 'WHERE TO FIND IT', anyRecipe ? ingX + (cellW * 3) / 2 : page.x + page.w - 80, page.y + columnH / 2 + 1);
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fillRect(page.x + 8, page.y + columnH - 2, page.w - 16, 1);
+      ctx.globalAlpha = 1;
+    }
+
+    for (const entry of entries) this.drawRecipeRow(entry);
+
+    this.drawLeatherButton(close, '✕');
+    this.drawLeatherButton(prev, '‹', { font: 'bold 14px "Courier New"' });
+    this.drawLeatherButton(next, '›', { font: 'bold 14px "Courier New"' });
+    ctx.font = '10px "Courier New"';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = LEATHER.stitch;
+    ctx.fillText(`${layout.pageNumber} / ${layout.pageCount}`, panel.x + panel.w / 2, prev.y + prev.h / 2 + 1);
+
+    this.drawBookHint(panel, prev.y, prev.x, 'Click a green-marked row to craft it. Hover a row for details. R or Esc closes.');
+  }
+
+  /** One item's ruled row in the recipe book — see recipeBookLayout for the columns. */
+  private drawRecipeRow(entry: Rect & { itemId: string; recipe: Recipe | null; row: number }): void {
+    const { ctx } = this;
+    const { itemId, recipe, row, x, y, w, h } = entry;
+    const affordable = !!recipe && canAfford(recipe, this.inventory);
+    const locked = !!recipe && this.isLocationLocked(recipe);
+    const isCrafting = !!recipe && this.craftingId === recipe.id;
+    const ready = !!recipe && affordable && !locked;
+    const craftable = ready && this.craftingId === null;
+    const hovered = this.pointerInside(x, y, w, h);
+    const { iconSize, nameX, cellW, ingX } = this.recipeRowColumns(x, w, h);
+
+    // Alternate rows get a faint wash, so each row reads as its own band.
+    if (row % 2 === 1) {
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = LEATHER.pageShade;
+      ctx.fillRect(x + 6, y, w - 12, h);
+      ctx.globalAlpha = 1;
+    }
+    if (hovered) {
+      ctx.globalAlpha = craftable ? 0.35 : 0.2;
+      ctx.fillStyle = craftable ? LEATHER.good : LEATHER.pageDark;
+      ctx.fillRect(x + 6, y, w - 12, h);
+      ctx.globalAlpha = 1;
+    }
+    if (isCrafting) {
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = LEATHER.gold;
+      ctx.fillRect(x + 6, y, (w - 12) * clamp01(this.craftingProgress), h);
+      ctx.globalAlpha = 1;
+    }
+
+    // Ruled line under the row.
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillRect(x + 8, y + h - 1, w - 16, 1);
+    ctx.globalAlpha = 1;
+
+    // Status mark down the row's left edge: green = craft now, gold =
+    // crafting, rust = right ingredients but wrong place.
+    const mark = isCrafting ? LEATHER.gold : ready ? LEATHER.good : affordable && locked ? LEATHER.bad : null;
+    if (mark) {
+      ctx.fillStyle = mark;
+      ctx.fillRect(x + 7, y + 4, 4, h - 9);
+    }
+
+    const cy = y + h / 2;
+    ctx.globalAlpha = recipe && !affordable && !isCrafting ? 0.55 : 1;
+    this.drawItemIcon(itemId, x + 16 + iconSize / 2, cy, iconSize, recipe?.icon);
+    ctx.globalAlpha = 1;
+
+    const name = itemDisplayName(itemId);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 13px "Courier New"';
+    ctx.fillStyle = LEATHER.ink;
+
+    if (!recipe) {
+      // No recipe: the name, then a field note on where it comes from,
+      // wrapped across the rest of the row.
+      ctx.fillText(name, nameX, y + 13);
+      ctx.font = 'italic 10px "Courier New"';
+      ctx.fillStyle = LEATHER.inkDim;
+      const lines = wrapText(ctx, noteFor(itemId), x + w - 10 - nameX);
+      const maxLines = Math.max(1, Math.floor((h - 26) / 12));
+      let ny = y + 27;
+      for (const line of lines.slice(0, maxLines)) {
+        ctx.fillText(line, nameX, ny);
+        ny += 12;
+      }
+      return;
+    }
+
+    ctx.fillText(name, nameX, cy - 8);
+
+    // Status line: what's stopping you (or not), plus the craft time.
+    let status: string;
+    let statusColor: string;
+    if (isCrafting) {
+      status = `Crafting… ${Math.round(clamp01(this.craftingProgress) * 100)}%`;
+      statusColor = LEATHER.gold;
+    } else if (locked) {
+      status = recipe.requiresBench ? 'Needs a crafting bench' : 'Needs a campfire';
+      statusColor = LEATHER.bad;
+    } else if (!affordable) {
+      status = 'Missing ingredients';
+      statusColor = LEATHER.inkDim;
+    } else {
+      status = 'Ready to craft';
+      statusColor = LEATHER.good;
+    }
+    let sx = nameX;
+    const station = recipe.requiresBench ? CRAFTING_BENCH_ID : recipe.requiresCampfire ? 'campfire' : null;
+    if (station) {
+      this.drawItemIcon(station, sx + 7, cy + 9, 14);
+      sx += 18;
+    }
+    ctx.font = 'bold 10px "Courier New"';
+    ctx.fillStyle = statusColor;
+    ctx.fillText(status, sx, cy + 9);
+    const statusW = ctx.measureText(status).width;
+    ctx.font = '10px "Courier New"';
+    ctx.fillStyle = LEATHER.inkDim;
+    if (sx + statusW + 40 < ingX) ctx.fillText(`· ${recipe.craftTime}s`, sx + statusW + 6, cy + 9);
+
+    // Ingredients: one fixed-width cell each, icon over a have/need count,
+    // right-aligned so every row's ingredients line up in the same columns.
+    const cost = Object.entries(recipe.cost);
+    const cells = Math.max(3, cost.length);
+    const cw = (cellW * 3) / cells;
+    const ingIcon = Math.min(24, h - 26, cw - 10);
+    cost.forEach(([item, need], i) => {
+      const have = this.inventory[item] ?? 0;
+      const ccx = ingX + cw * (cells - cost.length + i) + cw / 2;
+      this.drawItemIcon(item, ccx, cy - 7, ingIcon, '▪');
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 10px "Courier New"';
+      ctx.fillStyle = have >= need ? LEATHER.good : LEATHER.bad;
+      ctx.fillText(`${have > 999 ? '999+' : have}/${need}`, ccx, cy + 14);
+    });
   }
 
   /**
@@ -1839,18 +2042,24 @@ export class HUD {
     }
     if (!this.bookOpen) return false;
 
-    const { panel, close, prev, next } = this.recipeBookLayout(this.canvas.width, this.canvas.height);
+    const { panel, close, prev, next, tabs } = this.recipeBookLayout(this.canvas.width, this.canvas.height);
+    // Bookmarks first: they stick out above the cover, outside `panel`.
+    const tab = tabs.find((t) => rectHas(t, x, y));
+    if (tab) {
+      this.recipeCategoryIndex = tab.index;
+      this.recipeSpread = 0;
+      return true;
+    }
     if (rectHas(close, x, y) || !rectHas(panel, x, y)) {
       this.bookOpen = false;
       return true;
     }
     if (rectHas(prev, x, y)) {
-      this.recipeCategoryIndex =
-        (this.recipeCategoryIndex - 1 + RECIPE_BOOK_CATEGORIES.length) % RECIPE_BOOK_CATEGORIES.length;
+      this.flipRecipePage(-1);
       return true;
     }
     if (rectHas(next, x, y)) {
-      this.recipeCategoryIndex = (this.recipeCategoryIndex + 1) % RECIPE_BOOK_CATEGORIES.length;
+      this.flipRecipePage(1);
       return true;
     }
     return false;
@@ -1930,11 +2139,7 @@ export class HUD {
     woodTile(ctx, t.x, t.y, t.w, t.h, { radius: 6, seed: 41, hover: hovered, active: this.bestiaryOpen });
     drawCarvedPaw(ctx, t.x + t.w / 2, t.y + t.h / 2 - 1, t.w - 14);
 
-    ctx.font = 'bold 9px "Courier New"';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.fillText('Press B', t.x + t.w / 2, t.y + t.h + 4);
+    this.drawTileLabel(t, 'Animals', 'B');
   }
 
   /** Screen rect of the trading post's button — just left of the compendium tile, same size. */
@@ -1952,11 +2157,7 @@ export class HUD {
     woodTile(ctx, t.x, t.y, t.w, t.h, { radius: 6, seed: 59, hover: hovered, active: this.tradeOpen });
     drawCarvedStand(ctx, t.x + t.w / 2, t.y + t.h / 2 - 1, t.w - 14);
 
-    ctx.font = 'bold 9px "Courier New"';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.fillText('Press V', t.x + t.w / 2, t.y + t.h + 4);
+    this.drawTileLabel(t, 'Trade', 'V');
   }
 
   /**
@@ -2096,9 +2297,7 @@ export class HUD {
     ctx.fillStyle = LEATHER.stitch;
     ctx.fillText(`${this.bestiaryPage + 1} / ${ANIMALS.length}`, panel.x + panel.w / 2, prev.y + prev.h / 2 + 1);
 
-    ctx.font = '9px "Courier New"';
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillText('click the tabs to flip pages  ·  B or Esc to close', panel.x + panel.w / 2, panel.y + panel.h - 6);
+    this.drawBookHint(panel, prev.y, prev.x, 'Click the tabs to flip pages. B or Esc closes.');
   }
 
   /**
@@ -2246,14 +2445,11 @@ export class HUD {
 
   // ── Trading post ─────────────────────────────────────────────────────────
   // A one-way vendor: sell berries or wheat for wood/stone/gold/diamond (see
-  // shared TRADE_OFFERS). Wooden-plank chrome (woodPanel/woodSlot — the same
-  // material the corner buttons are built from) rather than the recipe
-  // book's leather-and-parchment look, so it reads as a functional shop GUI
-  // sitting over the game rather than another book to page through. Every
-  // offer fits on one fixed spread (berries on the left, wheat on the
-  // right), so the only navigation is the quantity stepper (tradeQty),
-  // which scales every offer's give/get before it's shown or sent (see
-  // qtyInput/adjustTradeQty).
+  // shared TRADE_OFFERS). Bound as a merchant's ledger in the same leather
+  // book as the recipe book and compendium — every offer fits on its one
+  // spread (berries on the left, wheat on the right), so the only controls
+  // are the quantity stepper and its presets (tradeQty), which scale every
+  // offer's give/get before it's shown or sent (see qtyInput/adjustTradeQty).
 
   closeTrade(): void {
     this.tradeOpen = false;
@@ -2285,11 +2481,11 @@ export class HUD {
   }
 
   /**
-   * The panel plus its fixed two-column spread and quantity stepper — one
-   * place so the renderer and the click hit-tests agree (same reasoning as
-   * recipeBookLayout). Berries fill the left page top-to-bottom, wheat the
-   * right, in the same wood/stone/gold/diamond order both use (see
-   * TRADE_OFFERS).
+   * The trading post, laid out as a merchant's ledger in the same leather
+   * book as the recipe book and compendium: one page per thing you can sell
+   * (berries on the left, wheat on the right), a ruled row per offer, and
+   * the quantity stepper down in the nav strip where the other books keep
+   * their page tabs. One place for both drawing and hit-tests.
    */
   private tradeLayout(W: number, H: number): {
     panel: Rect;
@@ -2297,66 +2493,49 @@ export class HUD {
     qtyMinus: Rect;
     qtyBox: Rect;
     qtyPlus: Rect;
+    presets: (Rect & { qty: number })[];
     left: Rect;
     right: Rect;
-    entries: (Rect & { offer: TradeOffer })[];
+    headH: number;
+    pages: { page: Rect; give: string }[];
+    entries: (Rect & { offer: TradeOffer; row: number })[];
   } {
-    const panelW = Math.min(820, W - 80);
-    const panelH = Math.min(540, H - 80);
-    const px = Math.round((W - panelW) / 2);
-    const py = Math.round((H - panelH) / 2);
+    const f = this.bookFrame(W, H, 860, 580, 40);
+    const headH = 56;
 
-    const pad = 22;
-    const gutter = 14;
-    const titleH = 42;
-    const qtyRowH = 34;
-    const columnHeaderH = 20;
-    const pageW = (panelW - pad * 2 - gutter) / 2;
-    const pageH = panelH - pad * 2 - titleH - qtyRowH - columnHeaderH;
+    // One page per item you can give, in TRADE_OFFERS order; if there are
+    // ever more than two, they share the pages in turn.
+    const giveTypes = [...new Set(TRADE_OFFERS.map((o) => o.give.type))];
+    const pageFor = (give: string): Rect => (giveTypes.indexOf(give) % 2 === 0 ? f.left : f.right);
+    const pages = giveTypes.slice(0, 2).map((give) => ({ page: pageFor(give), give }));
 
-    const left: Rect = { x: px + pad, y: py + pad + titleH + qtyRowH + columnHeaderH, w: pageW, h: pageH };
-    const right: Rect = { x: left.x + pageW + gutter, y: left.y, w: pageW, h: pageH };
+    const perPage = [f.left, f.right].map((p) => TRADE_OFFERS.filter((o) => pageFor(o.give.type) === p).length);
+    const rowH = Math.max(42, Math.min(74, Math.floor((f.left.h - headH - 6) / Math.max(1, ...perPage))));
+    const counts = new Map<Rect, number>();
+    const entries = TRADE_OFFERS.map((offer) => {
+      const page = pageFor(offer.give.type);
+      const row = counts.get(page) ?? 0;
+      counts.set(page, row + 1);
+      return { offer, row, x: page.x, y: page.y + headH + row * rowH, w: page.w, h: rowH };
+    });
 
-    const berryOffers = TRADE_OFFERS.filter((o) => o.give.type === 'berry');
-    const wheatOffers = TRADE_OFFERS.filter((o) => o.give.type === 'wheat');
-    const rowGap = 10;
-    const rowH = Math.max(50, Math.min(90, (pageH - (berryOffers.length - 1) * rowGap) / berryOffers.length));
+    // Stepper and presets, centred in the nav strip.
+    const btn = 22;
+    const boxW = 64;
+    const presetW = 40;
+    const gap = 6;
+    const presetVals = [1, 10, 100];
+    const total = btn + gap + boxW + gap + btn + 16 + presetVals.length * presetW + (presetVals.length - 1) * 4;
+    let cx = f.panel.x + f.panel.w / 2 - total / 2 + 18;
+    const qtyMinus: Rect = { x: cx, y: f.navY, w: btn, h: btn };
+    cx += btn + gap;
+    const qtyBox: Rect = { x: cx, y: f.navY, w: boxW, h: btn };
+    cx += boxW + gap;
+    const qtyPlus: Rect = { x: cx, y: f.navY, w: btn, h: btn };
+    cx += btn + 16;
+    const presets = presetVals.map((qty, i) => ({ qty, x: cx + i * (presetW + 4), y: f.navY, w: presetW, h: btn }));
 
-    const entries: (Rect & { offer: TradeOffer })[] = [
-      ...berryOffers.map((offer, i) => ({ offer, x: left.x, y: left.y + i * (rowH + rowGap), w: left.w, h: rowH })),
-      ...wheatOffers.map((offer, i) => ({ offer, x: right.x, y: right.y + i * (rowH + rowGap), w: right.w, h: rowH })),
-    ];
-
-    const qtyBtnW = 26;
-    const qtyBtnH = 26;
-    const qtyBoxW = 56;
-    const qtyY = py + pad + titleH + (qtyRowH - qtyBtnH) / 2;
-    const qtyCenterX = px + panelW / 2;
-
-    return {
-      panel: { x: px, y: py, w: panelW, h: panelH },
-      close: { x: px + panelW - pad - 22, y: py + 10, w: 22, h: 22 },
-      qtyMinus: { x: qtyCenterX - qtyBoxW / 2 - 6 - qtyBtnW, y: qtyY, w: qtyBtnW, h: qtyBtnH },
-      qtyBox: { x: qtyCenterX - qtyBoxW / 2, y: qtyY, w: qtyBoxW, h: qtyBtnH },
-      qtyPlus: { x: qtyCenterX + qtyBoxW / 2 + 6, y: qtyY, w: qtyBtnW, h: qtyBtnH },
-      left,
-      right,
-      entries,
-    };
-  }
-
-  /** A small square wooden button with a centered glyph — the quantity stepper's −/+ and the panel's own close button. */
-  private drawWoodButton(r: Rect, label: string, hover: boolean): void {
-    const { ctx } = this;
-    ctx.fillStyle = WOOD.edge;
-    ctx.fill(pixelRoundRect(r.x, r.y, r.w, r.h, 4));
-    ctx.fillStyle = hover ? WOOD.ember : WOOD.frame;
-    ctx.fill(pixelRoundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 3));
-    ctx.font = 'bold 13px "Courier New"';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = WOOD.ink;
-    ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 1);
+    return { panel: f.panel, close: f.close, qtyMinus, qtyBox, qtyPlus, presets, left: f.left, right: f.right, headH, pages, entries };
   }
 
   private drawTradePanel(W: number, H: number): void {
@@ -2367,7 +2546,7 @@ export class HUD {
     this.qtyInput.style.display = this.tradeOpen ? 'block' : 'none';
     if (!this.tradeOpen) return;
     const { ctx } = this;
-    const { panel, close, qtyMinus, qtyBox, qtyPlus, left, right, entries } = this.tradeLayout(W, H);
+    const { panel, close, qtyMinus, qtyBox, qtyPlus, presets, left, right, headH, pages, entries } = this.tradeLayout(W, H);
 
     this.qtyInput.style.left = `${Math.round(qtyBox.x)}px`;
     this.qtyInput.style.top = `${Math.round(qtyBox.y)}px`;
@@ -2377,79 +2556,157 @@ export class HUD {
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(0, 0, W, H);
 
-    woodPanel(ctx, panel.x, panel.y, panel.w, panel.h, { plankH: 14, border: 4, seed: 53, nails: true });
+    drawLeatherCover(ctx, panel.x, panel.y, panel.w, panel.h, { seed: 53 });
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = 'bold 15px "Courier New"';
-    ctx.fillStyle = WOOD.ink;
-    ctx.fillText('TRADING POST', panel.x + panel.w / 2, panel.y + 20);
-
+    ctx.font = 'bold 18px "Courier New"';
+    ctx.fillStyle = LEATHER.stitch;
+    ctx.fillText('TRADING POST', panel.x + panel.w / 2, panel.y + 28);
     ctx.font = 'italic 11px "Courier New"';
-    ctx.fillStyle = WOOD.inkDim;
-    ctx.fillText('Sell what you grow for what you’d otherwise have to mine', panel.x + panel.w / 2, panel.y + 38);
+    ctx.fillStyle = LEATHER.stitchDark;
+    ctx.fillText('Sell what you grow for what you’d otherwise have to mine', panel.x + panel.w / 2, panel.y + 47);
 
-    // Quantity stepper, centered under the title — the real <input> (see
-    // above) sits visually between these two buttons.
-    this.drawWoodButton(qtyMinus, '−', this.pointerInside(qtyMinus.x, qtyMinus.y, qtyMinus.w, qtyMinus.h));
-    this.drawWoodButton(qtyPlus, '+', this.pointerInside(qtyPlus.x, qtyPlus.y, qtyPlus.w, qtyPlus.h));
-    ctx.font = '9px "Courier New"';
-    ctx.fillStyle = WOOD.inkMuted;
-    ctx.textAlign = 'center';
-    ctx.fillText('QTY PER TRADE', qtyBox.x + qtyBox.w / 2, qtyBox.y - 7);
+    this.drawBookSpread(left, right, 21);
 
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 11px "Courier New"';
-    ctx.fillStyle = WOOD.ink;
-    ctx.fillText('BERRIES', left.x + 2, left.y - 8);
-    ctx.fillText('WHEAT', right.x + 2, right.y - 8);
-
-    for (const { offer, x, y, w, h } of entries) {
-      const affordable = canAffordTrade(offer, this.inventory, this.tradeQty);
-      const hovered = this.pointerInside(x, y, w, h);
-
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
-      this.pill(x, y, w, h, 6);
-      ctx.fill();
-
-      if (hovered) {
-        ctx.globalAlpha = 0.12;
-        ctx.fillStyle = '#ffffff';
-        this.pill(x, y, w, h, 6);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-
-      // A green edge on offers you can afford at the current quantity —
-      // same "lit" convention the crafting panel's affordable rows use.
-      ctx.strokeStyle = affordable ? 'rgba(46,204,113,0.7)' : 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 1.5;
-      this.pill(x + 0.75, y + 0.75, w - 1.5, h - 1.5, 5);
-      ctx.stroke();
-
-      const slotSize = Math.min(ICON_RESULT, h - 14) + 8;
-      woodSlot(ctx, x + 8, y + h / 2 - slotSize / 2, slotSize, slotSize);
-      ctx.globalAlpha = affordable ? 1 : 0.5;
-      this.drawItemIcon(offer.get.type, x + 8 + slotSize / 2, y + h / 2, slotSize - 8);
-      ctx.globalAlpha = 1;
-
-      const textX = x + 8 + slotSize + 12;
-      const name = `${offer.get.amount * this.tradeQty} ${itemDisplayName(offer.get.type)}`;
+    // Page headings: what this page buys from you and how much you have,
+    // then the ledger's column labels.
+    for (const { page, give } of pages) {
+      const have = this.inventory[give] ?? 0;
+      this.drawItemIcon(give, page.x + 26, page.y + 17, 22);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.font = 'bold 12px "Courier New"';
-      ctx.fillStyle = affordable ? WOOD.ink : WOOD.inkDim;
-      ctx.fillText(name, textX, y + 16);
+      ctx.font = 'bold 14px "Courier New"';
+      ctx.fillStyle = LEATHER.ink;
+      const goods = itemDisplayName(give).replace(/([^aeiou])y$/i, '$1ies');
+      ctx.fillText(`SELL ${goods.toUpperCase()}`, page.x + 44, page.y + 17);
+      ctx.textAlign = 'right';
+      ctx.font = '11px "Courier New"';
+      ctx.fillStyle = LEATHER.inkDim;
+      ctx.fillText(`you have ${formatCount(have)}`, page.x + page.w - 14, page.y + 18);
 
-      this.drawCostStrip({ [offer.give.type]: offer.give.amount * this.tradeQty }, textX, y + h - 18);
+      const cols = this.tradeRowColumns(page.x, page.w);
+      ctx.font = 'bold 9px "Courier New"';
+      ctx.fillStyle = LEATHER.inkDim;
+      ctx.textAlign = 'left';
+      ctx.fillText('YOU GIVE', cols.giveX, page.y + headH - 11);
+      ctx.fillText('YOU GET', cols.getX, page.y + headH - 11);
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fillRect(page.x + 8, page.y + 32, page.w - 16, 1);
+      ctx.fillRect(page.x + 8, page.y + headH - 2, page.w - 16, 1);
+      ctx.globalAlpha = 1;
     }
 
-    this.drawWoodButton(close, '✕', this.pointerInside(close.x, close.y, close.w, close.h));
+    for (const entry of entries) this.drawTradeRow(entry);
 
-    ctx.font = '9px "Courier New"';
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.textAlign = 'center';
-    ctx.fillText('click a lit offer to trade  ·  V or Esc to close', panel.x + panel.w / 2, panel.y + panel.h - 6);
+    // Quantity stepper, in the nav strip.
+    ctx.font = 'bold 10px "Courier New"';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = LEATHER.stitch;
+    ctx.fillText('QTY', qtyMinus.x - 8, qtyMinus.y + qtyMinus.h / 2 + 1);
+    this.drawLeatherButton(qtyMinus, '−', { font: 'bold 13px "Courier New"' });
+    this.drawLeatherButton(qtyPlus, '+', { font: 'bold 13px "Courier New"' });
+    for (const p of presets) this.drawLeatherButton(p, `×${p.qty}`, { active: this.tradeQty === p.qty, font: 'bold 10px "Courier New"' });
+
+    this.drawLeatherButton(close, '✕');
+    this.drawBookHint(panel, qtyMinus.y, qtyMinus.x - 34, 'Click a green-marked offer to trade. QTY multiplies every offer. V or Esc closes.');
+  }
+
+  /** Column positions shared by a trade row and its page's column labels. */
+  private tradeRowColumns(x: number, w: number): { giveX: number; arrowX: number; getX: number } {
+    return { giveX: x + 16, arrowX: x + Math.round(w * 0.36), getX: x + Math.round(w * 0.44) };
+  }
+
+  /** One offer's ruled ledger row: what you give → what you get, and a TRADE stamp if you can afford it. */
+  private drawTradeRow(entry: Rect & { offer: TradeOffer; row: number }): void {
+    const { ctx } = this;
+    const { offer, row, x, y, w, h } = entry;
+    const qty = this.tradeQty;
+    const giveN = offer.give.amount * qty;
+    const getN = offer.get.amount * qty;
+    const have = this.inventory[offer.give.type] ?? 0;
+    const affordable = canAffordTrade(offer, this.inventory, qty);
+    const hovered = this.pointerInside(x, y, w, h);
+    const { giveX, arrowX, getX } = this.tradeRowColumns(x, w);
+    const cy = y + h / 2;
+
+    if (row % 2 === 1) {
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = LEATHER.pageShade;
+      ctx.fillRect(x + 6, y, w - 12, h);
+      ctx.globalAlpha = 1;
+    }
+    if (hovered) {
+      ctx.globalAlpha = affordable ? 0.3 : 0.18;
+      ctx.fillStyle = affordable ? LEATHER.good : LEATHER.pageDark;
+      ctx.fillRect(x + 6, y, w - 12, h);
+      ctx.globalAlpha = 1;
+    }
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillRect(x + 8, y + h - 1, w - 16, 1);
+    ctx.globalAlpha = 1;
+    if (affordable) {
+      ctx.fillStyle = LEATHER.good;
+      ctx.fillRect(x + 7, y + 4, 4, h - 9);
+    }
+
+    const icon = Math.min(30, h - 14);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    // You give.
+    this.drawItemIcon(offer.give.type, giveX + icon / 2, cy, icon);
+    ctx.font = 'bold 14px "Courier New"';
+    ctx.fillStyle = have >= giveN ? LEATHER.good : LEATHER.bad;
+    ctx.fillText(`×${formatCount(giveN)}`, giveX + icon + 6, cy - 6);
+    ctx.font = '10px "Courier New"';
+    ctx.fillStyle = LEATHER.inkDim;
+    ctx.fillText(itemDisplayName(offer.give.type), giveX + icon + 6, cy + 9);
+
+    // A blocky arrow between the two halves.
+    ctx.fillStyle = LEATHER.inkDim;
+    ctx.fillRect(arrowX, cy - 1, 14, 3);
+    ctx.fillRect(arrowX + 10, cy - 5, 2, 11);
+    ctx.fillRect(arrowX + 12, cy - 3, 2, 7);
+    ctx.fillRect(arrowX + 14, cy - 1, 2, 3);
+
+    // You get.
+    ctx.globalAlpha = affordable ? 1 : 0.6;
+    this.drawItemIcon(offer.get.type, getX + icon / 2, cy, icon);
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 14px "Courier New"';
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillText(`×${formatCount(getN)}`, getX + icon + 6, cy - 6);
+    ctx.font = '10px "Courier New"';
+    ctx.fillStyle = LEATHER.inkDim;
+    ctx.fillText(itemDisplayName(offer.get.type), getX + icon + 6, cy + 9);
+
+    // TRADE stamp, or how many more you need.
+    const stamp = this.tradeStampRect(entry);
+    if (affordable) {
+      ctx.fillStyle = hovered ? LEATHER.good : 'rgba(0,0,0,0)';
+      ctx.fill(pixelRoundRect(stamp.x, stamp.y, stamp.w, stamp.h, 3));
+      ctx.strokeStyle = LEATHER.good;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(stamp.x + 1, stamp.y + 1, stamp.w - 2, stamp.h - 2);
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 11px "Courier New"';
+      ctx.fillStyle = hovered ? LEATHER.page : LEATHER.good;
+      ctx.fillText('TRADE', stamp.x + stamp.w / 2, stamp.y + stamp.h / 2 + 1);
+    } else {
+      ctx.textAlign = 'right';
+      ctx.font = 'italic 10px "Courier New"';
+      ctx.fillStyle = LEATHER.bad;
+      ctx.fillText(`need ${formatCount(giveN - have)} more`, x + w - 12, cy);
+    }
+  }
+
+  /** Where a trade row's TRADE stamp sits — its right end. */
+  private tradeStampRect(r: Rect): Rect {
+    return { x: r.x + r.w - 12 - 58, y: r.y + r.h / 2 - 11, w: 58, h: 22 };
   }
 
   /**
@@ -2481,7 +2738,13 @@ export class HUD {
     }
     if (!this.tradeOpen) return false;
 
-    const { panel, close, qtyMinus, qtyPlus } = this.tradeLayout(this.canvas.width, this.canvas.height);
+    const { panel, close, qtyMinus, qtyPlus, presets } = this.tradeLayout(this.canvas.width, this.canvas.height);
+    const preset = presets.find((p) => rectHas(p, x, y));
+    if (preset) {
+      this.tradeQty = preset.qty;
+      this.qtyInput.value = String(this.tradeQty);
+      return true;
+    }
     if (rectHas(close, x, y) || !rectHas(panel, x, y)) {
       this.tradeOpen = false;
       return true;
@@ -2752,11 +3015,8 @@ export class HUD {
     // Points at the /camera full-map view (see main.ts's KeyM handler) —
     // this minimap only ever shows what's nearby, so it's the natural spot
     // to mention the key that opens the whole map instead.
-    ctx.font = 'bold 9px "Courier New"';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.fillText('Press M for map', mx + size / 2, my + size + 6);
+    // Same caption-plus-keycap as the corner tiles (see drawTileLabel).
+    this.drawTileLabel({ x: mx, y: my + 2, w: size, h: size }, 'Map', 'M');
   }
 
   // ── Floating notifications ─────────────────────────────────────────────────

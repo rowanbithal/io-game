@@ -146,10 +146,7 @@ class ClientGame {
       this.hud.updateInventory(inventory);
       this.flyPickups(drops);
       if (drops.length > 0) sound.play(performance.now() < this.expectTreasureUntil ? 'treasure' : 'pickup');
-      if (drops.length > 0) {
-        const text = drops.map((d) => `+${d.count} ${d.type}`).join('  ');
-        this.hud.notify(text, '#f1c40f');
-      }
+      if (drops.length > 0) this.hud.notifyPickups(drops);
     });
 
     this.network.onInventory(({ inventory, message }) => {
