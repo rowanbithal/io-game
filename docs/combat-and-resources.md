@@ -127,5 +127,10 @@ top-left corner) is snow. Lakes there are frozen solid.
 | Fur Coat | 6 fur + 2 leather + 2 string, at a bench | worn: blocks 50% of the cold |
 | Bedroll | 3 fur + 10 wheat + 10 wood | placeable respawn point; survives death; one per player |
 
-Server testing helpers (`/tp x y`, `/give item n`, `/time day|night`) are only
-enabled when the server is started with `DEV_COMMANDS=1`.
+## 7. Chat commands
+
+Anyone can use `/help` (lists the commands), `/day` and `/night` (jump the
+shared clock to just after sunrise/sunset, announced to everyone), `/rain`,
+`/spectate <name>` / `/unspectate` and `/camera`. The testing helpers
+`/tp x y` and `/give item n` only work when the server is started with
+`DEV_COMMANDS=1`.

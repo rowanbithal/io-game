@@ -217,6 +217,7 @@ import {
   ChestPayload,
   DiedPayload,
   ICE_SPAN,
+  DAY_FRACTION,
   ARCTIC_FOX_FUR_DROP,
   FUR_ID,
   FUR_COAT_ID,
@@ -359,6 +360,13 @@ const BACKPACK_IDS = new Set([BACKPACK_ID]);
 // Valid ids for the coat equip slot — same one-item-set shape again. A worn
 // coat blunts every temperature drop (see FUR_COAT_COLD_REDUCTION).
 const COAT_IDS = new Set([FUR_COAT_ID]);
+
+// Where /day and /night jump the clock to (dayTime: 0 = noon, 0.5 =
+// midnight): a little past sunrise and a little past sunset, so a /day
+// gives a whole day ahead and a /night a whole night. The sun crosses the
+// horizon at dayTime ±DAY_FRACTION/2 (see daycycle.ts's dayPhase).
+const DAY_START_TIME = 1 - DAY_FRACTION / 2 + 0.03;
+const NIGHT_START_TIME = DAY_FRACTION / 2 + 0.03;
 
 // How often a "/camera" viewer's full-map resource list is recomputed —
 // twice a second is plenty fresh for an overview (harvest/respawn popping
@@ -1183,6 +1191,32 @@ export class Game {
       return;
     }
 
+    if (cmd === 'help') {
+      this.sendSystem(player, 'Commands:');
+      for (const line of [
+        '/help — show this list',
+        '/day — make it morning for everyone',
+        '/night — make it nightfall for everyone',
+        '/rain — start or stop the rain',
+        '/spectate <name> — watch another player (/unspectate to stop)',
+        '/camera — toggle the full map view',
+      ]) this.sendSystem(player, line);
+      if (process.env.DEV_COMMANDS === '1') {
+        this.sendSystem(player, '/tp <x> <y> — teleport (dev)');
+        this.sendSystem(player, '/give <item> [amount] — get items (dev)');
+      }
+      return;
+    }
+
+    // Time is shared, so everyone is told who changed it — same as /rain.
+    if (cmd === 'day' || cmd === 'night') {
+      // dayTime 0 is noon, 0.5 midnight; these jump to just after sunrise
+      // and just after sunset (see DAY_FRACTION and daycycle.ts).
+      this.dayTime = cmd === 'day' ? DAY_START_TIME : NIGHT_START_TIME;
+      this.io.emit('system', cmd === 'day' ? `☀️ ${player.name} made it day` : `🌙 ${player.name} made it night`);
+      return;
+    }
+
     // Testing helpers, only when the server is started with DEV_COMMANDS=1 —
     // never on a normal server, where they'd just be cheats.
     if (process.env.DEV_COMMANDS === '1') {
@@ -1194,16 +1228,6 @@ export class Game {
           this.sendSystem(player, `Teleported to ${Math.round(player.x)}, ${Math.round(player.y)}`);
         } else {
           this.sendSystem(player, 'Usage: /tp <x> <y>');
-        }
-        return;
-      }
-      if (cmd === 'time') {
-        // dayTime 0 is noon, 0.5 midnight (see the day/night cycle in step).
-        if (arg === 'day' || arg === 'night') {
-          this.dayTime = arg === 'day' ? 0 : 0.5;
-          this.sendSystem(player, `Time set to ${arg}`);
-        } else {
-          this.sendSystem(player, 'Usage: /time day|night');
         }
         return;
       }
