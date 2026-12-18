@@ -1143,7 +1143,7 @@ function rockShapeCells(seed: number, n: number): RockShape {
   const center = (n - 1) / 2;
   const small = n < 11; // a small stone: simpler shape, no seams — at that size they'd only read as noise
   const maxR = center * (small ? 0.95 + rng() * 0.08 : 0.8 + rng() * 0.15);
-  const stretch = (small ? 0.86 : 0.82) + rng() * 0.16; // squash a little along a random axis
+  const stretch = (small ? 0.92 : 0.88) + rng() * 0.1; // squash a little along a random axis
   const turn = rng() * Math.PI;
   const cosT = Math.cos(turn);
   const sinT = Math.sin(turn);
@@ -1205,8 +1205,10 @@ function rockShapeCells(seed: number, n: number): RockShape {
     const d = Math.hypot(u, v);
     // Mostly round, with just enough of the polygon's flat sides to look
     // like stone rather than a pebble-smooth disc.
-    const edge = 0.6 + 0.4 * polyR(Math.atan2(v, u));
-    if (d <= maxR * edge + 0.25) return true;
+    // Small stones are plain discs: at a handful of blocks across any flat
+    // side just reads as a square corner.
+    const edge = small ? 1 : 0.75 + 0.25 * polyR(Math.atan2(v, u));
+    if (d <= maxR * edge + (small ? -0.1 : 0.15)) return true;
     return !!lobe && Math.hypot(dx - lobeX, dy - lobeY) <= lobe.r;
   };
 
@@ -1223,6 +1225,16 @@ function rockShapeCells(seed: number, n: number): RockShape {
     const gy = Math.floor(k / 128) - 64;
     const nb = +inside.has(key(gx + 1, gy)) + +inside.has(key(gx - 1, gy)) + +inside.has(key(gx, gy + 1)) + +inside.has(key(gx, gy - 1));
     if (nb <= 1) inside.delete(k);
+  }
+  // Knock the corners off small stones so they read as round, not square.
+  // Decided in one pass before deleting, so it can't eat inward.
+  if (small && n % 2 === 1) { // an even-sized disc trimmed this way turns into a diamond
+    const corners = [...inside].filter((k) => {
+      const gx = (k % 128) - 64;
+      const gy = Math.floor(k / 128) - 64;
+      return +inside.has(key(gx + 1, gy)) + +inside.has(key(gx - 1, gy)) + +inside.has(key(gx, gy + 1)) + +inside.has(key(gx, gy - 1)) <= 2;
+    });
+    if (corners.length < inside.size / 3) for (const k of corners) inside.delete(k);
   }
 
   const body: Cell[] = [];
