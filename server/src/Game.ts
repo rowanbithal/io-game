@@ -236,6 +236,11 @@ import {
   MAX_THIRST,
   isInTundra,
   tundraBandAt,
+  PLAYER_SPEED,
+  THIRST_DECAY_RATE,
+  MAX_AIR,
+  DIAMOND_FAR_X,
+  DIAMOND_MAX_Y,
 } from '@io-game/shared';
 
 import { ServerPlayer } from './entities/Player';
@@ -302,6 +307,9 @@ const DIAMOND_CAPABLE_TOOLS = new Set<string>([GOLD_PICKAXE_ID, DIAMOND_PICKAXE_
 
 /** Gold-capable pickaxes, weakest first — the tier list bots pick their best from. */
 const BOT_GOLD_PICKAXE_TIERS = [STONE_PICKAXE_ID, GOLD_PICKAXE_ID, DIAMOND_PICKAXE_ID];
+
+/** Diamond-capable pickaxes, weakest first — see DIAMOND_CAPABLE_TOOLS. */
+const BOT_DIAMOND_PICKAXE_TIERS = [GOLD_PICKAXE_ID, DIAMOND_PICKAXE_ID];
 
 // Held weapons that multiply damage dealt to spiders and other players.
 const WEAPON_DAMAGE: Record<string, number> = {
@@ -408,6 +416,7 @@ const CAMPFIRE_ID = 'campfire';
 const BOT_AXE_TIERS = [WOODEN_AXE_ID, STONE_AXE_ID, GOLD_AXE_ID, DIAMOND_AXE_ID];
 const BOT_PICKAXE_TIERS = [WOODEN_PICKAXE_ID, STONE_PICKAXE_ID, GOLD_PICKAXE_ID, DIAMOND_PICKAXE_ID];
 const BOT_SWORD_TIERS = [WOODEN_SWORD_ID, STONE_SWORD_ID, GOLD_SWORD_ID, DIAMOND_SWORD_ID];
+const BOT_ARMOR_TIERS = [WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID];
 
 // What an island treasure chest can hold — each entry rolls independently
 // (chance, then a count in [min, max]), so a haul is a random mix. Weighted
@@ -423,7 +432,7 @@ const TREASURE_LOOT: { type: string; chance: number; min: number; max: number }[
 ];
 /** Score for looting an island treasure chest. */
 const TREASURE_SCORE = 150;
-const BOT_TOOL_TIERS = [BOT_AXE_TIERS, BOT_PICKAXE_TIERS, BOT_SWORD_TIERS];
+const BOT_TOOL_TIERS = [BOT_AXE_TIERS, BOT_PICKAXE_TIERS, BOT_SWORD_TIERS, BOT_ARMOR_TIERS];
 
 /**
  * What a bot tries to build, in order. It crafts the first entry it can
@@ -464,16 +473,30 @@ const BOT_CRAFT_ORDER = [
   STONE_AXE_ID,
   STONE_PICKAXE_ID,
   STONE_SWORD_ID,
-  GOLD_AXE_ID,
+  // Armor trails each tool tier rather than leading it: a suit is a nice
+  // extra, but the next tool is what unlocks the next resource. Since the
+  // loop below crafts the first entry it can *afford*, an armor entry never
+  // blocks a tool behind it — it just gets made whenever the materials for
+  // it happen to be lying around.
+  WOODEN_ARMOR_ID,
+  STONE_ARMOR_ID,
   GOLD_PICKAXE_ID,
   GOLD_SWORD_ID,
+  GOLD_AXE_ID,
+  GOLD_ARMOR_ID,
+  // Diamond is the end of the line. The pickaxe goes first because it
+  // doubles every diamond deposit's yield, which pays for the rest faster.
+  DIAMOND_PICKAXE_ID,
+  DIAMOND_SWORD_ID,
+  DIAMOND_AXE_ID,
+  DIAMOND_ARMOR_ID,
 ];
 
 /** The wooden set, which everything later upgrades from. */
 const BOT_STARTER_TOOLS = [WOODEN_PICKAXE_ID, WOODEN_AXE_ID, WOODEN_SWORD_ID];
 
 /**
- * The full stone set — see botHasStoneTier, which gates gold on all three of
+ * The full stone set — see botHasSet, which gates gold on all three of
  * these rather than just the pickaxe canMineGold needs. Without it, a bot
  * that had only just crafted a stone pickaxe (the second of the three, per
  * BOT_CRAFT_ORDER) was already mechanically able to mine gold and would
@@ -484,13 +507,59 @@ const BOT_STARTER_TOOLS = [WOODEN_PICKAXE_ID, WOODEN_AXE_ID, WOODEN_SWORD_ID];
 const BOT_STONE_TOOLS = [STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID];
 
 /**
+ * The gold set — finishing it is what sends a bot on to diamonds (see
+ * botWantsDiamond), the same way the stone set gates gold. Armor is left out
+ * on purpose: 35 gold for a suit on top of 55 for the tools would keep a bot
+ * grinding the gold band long after it could already be mining diamonds.
+ */
+const BOT_GOLD_TOOLS = [GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID];
+
+/**
+ * The diamond set. A bot holding all three has nothing left to upgrade to,
+ * so it stops chasing any one resource and farms whatever's around (see
+ * botIsMaxedOut and botResourcePriority).
+ */
+const BOT_DIAMOND_TOOLS = [DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID];
+
+/**
+ * What a fully-geared bot rotates its attention between (see
+ * ServerBot.farmFocus). Ice stays out: the tundra's cold isn't something the
+ * bot AI plans for (see botNearestTreeResource).
+ */
+const BOT_FARM_FOCUSES: ResourceType[] = ['tree', 'rock', 'gold', 'diamond', 'wheat', 'berry'];
+
+/** Seconds a fully-geared bot sticks with one farm focus before picking another. */
+const BOT_FARM_FOCUS_TIME = 120;
+
+/**
+ * Air left (seconds) at which a wading bot turns back for dry land. A player
+ * only holds MAX_AIR seconds of it before drowning (see ServerPlayer.update),
+ * and a lake slows you to LAKE_SLOW_MULTIPLIER, so this leaves time to wade
+ * back out.
+ */
+const BOT_LEAVE_WATER_AIR = 2.5;
+
+/**
+ * Seconds a bot will hold its swing because another player is in the arc
+ * before it gives up on that target — see botSwingHitsPlayer. Long enough
+ * for someone walking past to clear the way, short enough that a player
+ * deliberately standing in front of a bot can't pin it there.
+ */
+const BOT_SWING_BLOCKED_GIVE_UP = 3;
+
+/** How far past the water's edge a thirsty bot stands before stepping in (see botNearestLakeWaterSpot). */
+const BOT_SHORE_STAND_OFFSET = 24;
+/** Close enough to that spot to stop walking and step into the water. */
+const BOT_SHORE_REACHED_DIST = 30;
+
+/**
  * How much a bot wants each resource, normally and when hungry. Higher wins
  * outright; distance only breaks ties between equal priorities. Trees score
  * above zero even on the food pass because they drop a berry alongside wood.
  */
-// Diamond is left at 0 on both tables — the desert isn't part of a bot's
-// world today (no bot AI routes there or checks DIAMOND_CAPABLE_TOOLS), so a
-// nonzero priority would just be a want a bot can never act on.
+// These are the defaults for a bot still climbing the tool tiers — see
+// botResourcePriority, which adjusts gold and diamond as a bot moves past
+// needing them and flattens everything once it's maxed out.
 const BOT_MATERIAL_PRIORITY: Record<ResourceType, number> = {
   gold: 4, tree: 3, rock: 3, wheat: 1, berry: 1, purple_berry: 1, mushroom: 1, diamond: 0, ice: 0,
 };
@@ -1788,7 +1857,7 @@ export class Game {
    * center. Shared by resource, spider, and player targeting so all three
    * use identical reach.
    */
-  private inSwingRange(player: ServerPlayer, x: number, y: number, radius: number): boolean {
+  private inSwingRange(player: ServerPlayer, x: number, y: number, radius: number, angle = player.angle): boolean {
     const dx = x - player.x;
     const dy = y - player.y;
     const centerDist = Math.hypot(dx, dy);
@@ -1799,7 +1868,7 @@ export class Game {
       // player's position — lets an off-center edge still poke into the cone.
       const angularRadius = Math.asin(Math.min(1, radius / centerDist));
       const angleTo = Math.atan2(dy, dx);
-      const angleDiff = Math.atan2(Math.sin(angleTo - player.angle), Math.cos(angleTo - player.angle));
+      const angleDiff = Math.atan2(Math.sin(angleTo - angle), Math.cos(angleTo - angle));
       if (Math.abs(angleDiff) > HARVEST_ANGLE / 2 + angularRadius) return false;
     } // else: player is inside the target's own radius — always in range/angle
 
@@ -2118,16 +2187,20 @@ export class Game {
   }
 
   /**
-   * Nearest live gold deposit within BOT_SEARCH_RADIUS — for a bot that
-   * specifically wants gold (see botWantsGold), the same way
-   * botNearestTreeResource is for one that specifically wants wood.
+   * Nearest live resource of one type within BOT_SEARCH_RADIUS — for a bot
+   * that specifically wants gold or diamonds (see botWantsGold /
+   * botWantsDiamond), the same way botNearestTreeResource is for one that
+   * specifically wants wood.
    */
-  private botNearestGoldResource(bot: ServerBot): ServerResource | null {
+  private botNearestResourceOfType(bot: ServerBot, type: ResourceType): ServerResource | null {
     const { x, y } = bot.player;
     let best: ServerResource | null = null;
     let bestDist = BOT_SEARCH_RADIUS;
     for (const r of this.world.getNearby(x, y, BOT_SEARCH_RADIUS)) {
-      if (r.type !== 'gold') continue;
+      if (r.type !== type) continue;
+      // Skip ones it recently failed to reach, or it walks straight back to
+      // the same blocked deposit on every decision tick.
+      if (bot.unreachable.has(r.id)) continue;
       const d = Math.hypot(r.x - x, r.y - y);
       if (d < bestDist) {
         bestDist = d;
@@ -3033,6 +3106,16 @@ export class Game {
     bot.repathTimer -= dt;
     bot.fishTimer -= dt;
 
+    // A maxed-out bot rotates what it favours (see botResourcePriority).
+    if (this.botIsMaxedOut(bot)) {
+      bot.farmFocusTimer -= dt;
+      if (bot.farmFocus === null || bot.farmFocusTimer <= 0) {
+        const options = BOT_FARM_FOCUSES.filter((f) => f !== bot.farmFocus);
+        bot.farmFocus = options[Math.floor(Math.random() * options.length)];
+        bot.farmFocusTimer = BOT_FARM_FOCUS_TIME;
+      }
+    }
+
     // Let unreachable targets become interesting again — the world changes
     // (resources respawn, structures come and go), so nothing is written off
     // permanently.
@@ -3085,6 +3168,7 @@ export class Game {
     }
 
     this.botAct(bot, input, dt);
+    this.botLeaveWater(bot, input);
     p.input = input;
 
     // Eat on the go if hungry and already carrying food — unlike a player,
@@ -3168,14 +3252,24 @@ export class Game {
     // stays until properly topped up (BOT_THIRST_DONE), not just back over
     // the bare BOT_THIRST_SEEK_WATER line, so it doesn't turn straight back
     // around the moment the threshold ticks past.
-    const thirstUntil = bot.goal === 'drink' ? BOT_THIRST_DONE : BOT_THIRST_SEEK_WATER;
-    if (p.thirst < thirstUntil) {
-      const spot = this.botNearestLakeWaterSpot(bot);
-      if (spot) {
+    //
+    // The seek line also rises with how far away the water is: a bot deep in
+    // the desert (where thirst drains DESERT_THIRST_MULTIPLIER times faster)
+    // or up in the gold band used to set off for a lake with barely enough
+    // thirst left to cover the walk, and died of it on the way.
+    const spot = this.botNearestLakeWaterSpot(bot);
+    if (spot) {
+      const walkSeconds = Math.hypot(spot.standX - p.x, spot.standY - p.y) / (PLAYER_SPEED * DESERT_SPEED_MULTIPLIER);
+      const drainPerSecond = THIRST_DECAY_RATE * this.getThirstMultiplier(p);
+      const seekAt = Math.min(BOT_THIRST_DONE - 20, BOT_THIRST_SEEK_WATER + walkSeconds * drainPerSecond * 1.5);
+      const thirstUntil = bot.goal === 'drink' ? BOT_THIRST_DONE : seekAt;
+      if (p.thirst < thirstUntil) {
         bot.goal = 'drink';
         bot.targetId = null;
-        bot.targetX = spot.x;
-        bot.targetY = spot.y;
+        bot.targetX = spot.standX;
+        bot.targetY = spot.standY;
+        bot.castX = spot.waterX;
+        bot.castY = spot.waterY;
         return;
       }
     }
@@ -3223,25 +3317,14 @@ export class Game {
     // instead of the berries actually in range is a worse trade, not a
     // better one.
     if (this.botWantsGold(bot) && p.hunger >= BOT_HUNGER_SEEK_FOOD) {
-      const gold = this.botNearestGoldResource(bot);
-      if (gold) {
-        bot.goal = 'gather';
-        bot.targetId = gold.id;
-        bot.targetX = gold.x;
-        bot.targetY = gold.y;
-        return;
-      }
-      // None in range yet — head for the band on purpose rather than wander
-      // at random until a nugget happens to drift into range. The gather
-      // branch above will take over (and grab anything else worth grabbing
-      // en route) the moment a deposit actually enters BOT_SEARCH_RADIUS.
-      bot.goal = 'idle';
-      bot.targetId = null;
-      bot.path = [];
-      const dest = this.botGoldBandDestination(p.x);
-      bot.targetX = dest.x;
-      bot.targetY = dest.y;
-      return;
+      if (this.botSeekResourceType(bot, 'gold', this.botGoldBandDestination(bot))) return;
+    }
+
+    // Same again one tier up: a bot with the full gold set heads for the
+    // desert's far corner, the only place diamonds grow (see DIAMOND_FAR_X /
+    // DIAMOND_MAX_Y). A gold-or-better pickaxe is all mining one takes.
+    if (this.botWantsDiamond(bot) && p.hunger >= BOT_HUNGER_SEEK_FOOD) {
+      if (this.botSeekResourceType(bot, 'diamond', this.botDiamondFieldDestination(bot))) return;
     }
 
     const resource = this.botPickResource(bot);
@@ -3262,6 +3345,36 @@ export class Game {
     bot.targetY = wander.y;
   }
 
+  /**
+   * Points a bot at the nearest `type` deposit, or failing that marches it
+   * toward `area`, where that type grows. Returns false once the bot is
+   * already standing in `area` and there's still none in range — every
+   * deposit there is mined out and respawning — so botChooseGoal falls
+   * through and the bot works whatever else is around while it waits,
+   * rather than standing on the spot re-picking the same empty destination.
+   */
+  private botSeekResourceType(bot: ServerBot, type: ResourceType, area: { x: number; y: number }): boolean {
+    const p = bot.player;
+    const deposit = this.botNearestResourceOfType(bot, type);
+    if (deposit) {
+      bot.goal = 'gather';
+      bot.targetId = deposit.id;
+      bot.targetX = deposit.x;
+      bot.targetY = deposit.y;
+      return true;
+    }
+    if (Math.hypot(area.x - p.x, area.y - p.y) < BOT_SEARCH_RADIUS / 3) return false;
+    // None in range yet — head there on purpose rather than wander at random
+    // until a deposit happens to drift into range. The gather branch above
+    // takes over the moment one enters BOT_SEARCH_RADIUS.
+    bot.goal = 'idle';
+    bot.targetId = null;
+    bot.path = [];
+    bot.targetX = area.x;
+    bot.targetY = area.y;
+    return true;
+  }
+
   /** Carries out the current goal, pressing keys into `input`. */
   private botAct(bot: ServerBot, input: PlayerInput, dt: number): void {
     const p = bot.player;
@@ -3279,7 +3392,7 @@ export class Game {
         input.held = this.botBestTool(bot, BOT_SWORD_TIERS) ?? input.held;
         input.angle = Math.atan2(mob.y - p.y, mob.x - p.x);
         if (this.botWithinSwing(p, mob.x, mob.y, mob.radius)) {
-          input.harvest = true;
+          input.harvest = !this.botSwingHitsPlayer(bot, input.angle);
           // Kite rather than trade hits standing still: aim and movement are
           // independent (see botPressToward's callers elsewhere), so the bot
           // can keep facing and swinging at the mob while backpedaling away
@@ -3384,7 +3497,7 @@ export class Game {
         input.held = this.botToolFor(bot, 'tree') ?? input.held;
         input.angle = Math.atan2(tree.y - p.y, tree.x - p.x);
         if (this.botWithinSwing(p, tree.x, tree.y, INTERACT_RADIUS.tree)) {
-          input.harvest = true;
+          this.botSwingAtResource(bot, input, dt);
         } else {
           this.botSteer(bot, input, tree.x, tree.y, dt);
         }
@@ -3400,8 +3513,20 @@ export class Game {
           bot.decisionTimer = 0;
           return;
         }
-        // Arrived (botSteer presses nothing once within 2 units of the
-        // target) — just stand there and let inWater regen do its work.
+        // Standing in the shallows: stay put and drink. botLeaveWater pulls
+        // it back out before its air runs out.
+        if (this.world.isInWater(p.x, p.y)) return;
+        const toShore = Math.hypot(bot.targetX - p.x, bot.targetY - p.y);
+        if (toShore <= BOT_SHORE_REACHED_DIST) {
+          // At the water's edge. Catch its breath first if a previous dip
+          // ran it low, then take one step in.
+          if (p.air < MAX_AIR * 0.9) return;
+          this.botPressToward(input, bot.castX - p.x, bot.castY - p.y);
+          input.angle = Math.atan2(bot.castY - p.y, bot.castX - p.x);
+          return;
+        }
+        // Walk to the dry spot on the shore — routed around water, so it
+        // never tries to wade across a lake to reach the other side of it.
         if (!this.botSteer(bot, input, bot.targetX, bot.targetY, dt)) {
           bot.decisionTimer = 0; // couldn't reach the lake — try something else
         }
@@ -3417,7 +3542,7 @@ export class Game {
         input.held = this.botToolFor(bot, resource.type) ?? input.held;
         input.angle = Math.atan2(resource.y - p.y, resource.x - p.x);
         if (this.botWithinSwing(p, resource.x, resource.y, INTERACT_RADIUS[resource.type])) {
-          input.harvest = true;
+          this.botSwingAtResource(bot, input, dt);
         } else {
           this.botSteer(bot, input, resource.x, resource.y, dt);
         }
@@ -3429,6 +3554,38 @@ export class Game {
         if (Math.hypot(bot.targetX - p.x, bot.targetY - p.y) < 40) bot.decisionTimer = 0;
       }
     }
+  }
+
+  /**
+   * Swings at the resource in front of it, unless someone is standing in the
+   * arc. A swing hits every player in it (see findPlayerTargets), so two bots
+   * sharing a tree or a gold vein used to chop each other to death, and a
+   * human walking past a busy bot got clipped too. If the way stays blocked
+   * for BOT_SWING_BLOCKED_GIVE_UP seconds it finds something else to do.
+   */
+  private botSwingAtResource(bot: ServerBot, input: PlayerInput, dt: number): void {
+    if (!this.botSwingHitsPlayer(bot, input.angle)) {
+      bot.swingBlockedTimer = 0;
+      input.harvest = true;
+      return;
+    }
+    bot.swingBlockedTimer += dt;
+    if (bot.swingBlockedTimer >= BOT_SWING_BLOCKED_GIVE_UP) {
+      bot.swingBlockedTimer = 0;
+      if (bot.targetId) bot.unreachable.set(bot.targetId, BOT_SWING_BLOCKED_GIVE_UP * 3);
+      bot.targetId = null;
+      bot.decisionTimer = 0;
+    }
+  }
+
+  /** True if a swing aimed at `angle` would land on any other player. */
+  private botSwingHitsPlayer(bot: ServerBot, angle: number): boolean {
+    const p = bot.player;
+    for (const other of this.players.values()) {
+      if (other.id === p.id || other.health <= 0) continue;
+      if (this.inSwingRange(p, other.x, other.y, PLAYER_RADIUS, angle)) return true;
+    }
+    return false;
   }
 
   /**
@@ -3480,7 +3637,9 @@ export class Game {
     let aimX = tx;
     let aimY = ty;
 
-    if (this.world.hasClearPath(p.x, p.y, tx, ty)) {
+    // Routed around water as well as solid things: wading is slow, and a
+    // player drowns after MAX_AIR seconds in it (see botLeaveWater).
+    if (this.world.hasClearPath(p.x, p.y, tx, ty, true)) {
       bot.path = []; // straight shot — no need for waypoints
     } else {
       while (
@@ -3491,7 +3650,7 @@ export class Game {
       }
 
       if (bot.path.length === 0 || bot.repathTimer <= 0) {
-        const path = this.world.findPath(p.x, p.y, tx, ty);
+        const path = this.world.findPath(p.x, p.y, tx, ty, true);
         bot.repathTimer = BOT_REPATH_INTERVAL;
         if (path && path.length > 0) {
           bot.path = path;
@@ -3584,6 +3743,7 @@ export class Game {
       const dx = clamp(x + Math.cos(angle) * reach, BOT_EDGE_MARGIN, MAP_SIZE - BOT_EDGE_MARGIN);
       const dy = clamp(y + Math.sin(angle) * reach, BOT_EDGE_MARGIN, MAP_SIZE - BOT_EDGE_MARGIN);
       if (avoidForest && this.botInDarkForest(dx, dy)) continue;
+      if (this.world.isInWater(dx, dy)) continue;
       if (Math.hypot(dx - x, dy - y) > BOT_UNSTICK_MIN_DIST) return { x: dx, y: dy };
     }
 
@@ -3622,6 +3782,7 @@ export class Game {
         if (x < BOT_EDGE_MARGIN || y < BOT_EDGE_MARGIN) continue;
         if (x > MAP_SIZE - BOT_EDGE_MARGIN || y > MAP_SIZE - BOT_EDGE_MARGIN) continue;
         if (rejectForest && this.botInDarkForest(x, y)) continue;
+        if (this.world.isInWater(x, y)) continue; // running into a lake just trades one death for another
         return { x, y };
       }
     }
@@ -3697,11 +3858,13 @@ export class Game {
     const stoneShort = !!nextCraft && (nextCraft.cost.stone ?? 0) > (inv.get('stone') ?? 0);
     // Mechanically able to mine it (right pickaxe) isn't the same question
     // as whether the AI should actually be going after it yet — see
-    // botWantsGold and botHasStoneTier: a bot with a fresh stone pickaxe but
+    // botWantsGold and botHasSet(BOT_STONE_TOOLS): a bot with a fresh stone pickaxe but
     // no stone axe/sword yet shouldn't get pulled off toward a gold nugget
     // that happens to be nearby, any more than botWantsGold would send it on
     // a deliberate trip for one.
-    const readyForGold = this.botBestTool(bot, BOT_GOLD_PICKAXE_TIERS) !== null && this.botHasStoneTier(bot);
+    const readyForGold = this.botBestTool(bot, BOT_GOLD_PICKAXE_TIERS) !== null && this.botHasSet(bot, BOT_STONE_TOOLS);
+    // Diamond is harder still: a gold-or-better pickaxe, or the swing bounces off.
+    const canMineDiamond = this.botBestTool(bot, BOT_DIAMOND_PICKAXE_TIERS) !== null;
     // Every wooden tool costs only wood (see BOT_CRAFT_ORDER) — a bot with no
     // pickaxe yet hasn't reached that first tool set, so there's nothing to
     // do with stone yet. Left alone, a distance tiebreak against a nearby
@@ -3727,11 +3890,12 @@ export class Game {
 
     for (const r of this.world.getNearby(p.x, p.y, BOT_SEARCH_RADIUS)) {
       if (r.type === 'gold' && !readyForGold) continue; // wrong tool, or stone tier unfinished
+      if (r.type === 'diamond' && !canMineDiamond) continue; // wrong tool
       if (r.type === 'rock' && !hasPickaxe) continue; // wood first — see above
       if (needsStarterTools && r.type !== 'tree') continue; // wood first — see above
       if (avoidForest && this.botInDarkForest(r.x, r.y)) continue; // unarmed — not worth the risk
       if (bot.unreachable.has(r.id)) continue; // couldn't get to it recently
-      let priority = hungry ? BOT_FOOD_PRIORITY[r.type] : BOT_MATERIAL_PRIORITY[r.type];
+      let priority = this.botResourcePriority(bot, r.type, hungry);
       // Only break the tie when exactly one of the two is still short — if
       // both are (the common case early in a tier), nearest-first is still
       // the right call, since it'll need the other one too.
@@ -3782,7 +3946,7 @@ export class Game {
 
   /**
    * True once a bot owns a gold-capable pickaxe *and* has finished the whole
-   * stone set (see botHasStoneTier) but hasn't finished the gold set yet —
+   * stone set (see botHasSet) but hasn't finished the gold set yet —
    * the point at which gold, specifically, is what's standing between it and
    * its next tool upgrade. Drives the deliberate trip to GOLD_TOP_BAND in
    * botChooseGoal, below. No botOwnsBetterTool check is needed here the way
@@ -3791,9 +3955,51 @@ export class Game {
    */
   private botWantsGold(bot: ServerBot): boolean {
     if (this.botBestTool(bot, BOT_GOLD_PICKAXE_TIERS) === null) return false; // can't mine it yet
-    if (!this.botHasStoneTier(bot)) return false; // stone axe/sword come first
-    const inv = this.inventories.get(bot.id)!;
-    return [GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID].some((id) => (inv.get(id) ?? 0) < 1);
+    if (!this.botHasSet(bot, BOT_STONE_TOOLS)) return false; // stone axe/sword come first
+    // "Or better" matters here: upgrading to diamond consumes the gold tool,
+    // and a bare inventory check would send a diamond-geared bot back to
+    // grinding gold it no longer needs.
+    return !this.botHasSet(bot, BOT_GOLD_TOOLS);
+  }
+
+  /**
+   * True once a bot has the whole gold set and a pickaxe that can scratch
+   * diamond, but not yet the whole diamond set — the point at which diamonds
+   * are the only thing standing between it and its next upgrade.
+   */
+  private botWantsDiamond(bot: ServerBot): boolean {
+    if (this.botBestTool(bot, BOT_DIAMOND_PICKAXE_TIERS) === null) return false;
+    if (!this.botHasSet(bot, BOT_GOLD_TOOLS)) return false;
+    return !this.botHasSet(bot, BOT_DIAMOND_TOOLS);
+  }
+
+  /**
+   * True once a bot holds the full diamond set — nothing left to upgrade, so
+   * it stops chasing gold and diamonds specifically and farms everything
+   * (see botResourcePriority).
+   */
+  private botIsMaxedOut(bot: ServerBot): boolean {
+    return this.botHasSet(bot, BOT_DIAMOND_TOOLS);
+  }
+
+  /**
+   * How much a bot wants a resource type right now — higher wins outright in
+   * botPickResource, distance only breaks ties. Climbing bots use the static
+   * tables, with gold and diamond boosted only while they're the bottleneck.
+   * A maxed-out bot treats every farmable resource alike, plus a bonus for
+   * whatever its current farm focus is (see ServerBot.farmFocus), so it
+   * keeps moving between trees, rocks, crops, gold and diamonds.
+   */
+  private botResourcePriority(bot: ServerBot, type: ResourceType, hungry: boolean): number {
+    if (hungry) return BOT_FOOD_PRIORITY[type];
+    if (this.botIsMaxedOut(bot)) {
+      if (type === 'ice') return 0;
+      const focus = bot.farmFocus === 'berry' && type === 'purple_berry' ? 'purple_berry' : bot.farmFocus;
+      return 3 + (type === focus ? 2 : 0);
+    }
+    if (type === 'gold') return this.botWantsGold(bot) ? BOT_MATERIAL_PRIORITY.gold : BOT_MATERIAL_PRIORITY.tree;
+    if (type === 'diamond') return this.botWantsDiamond(bot) ? BOT_MATERIAL_PRIORITY.gold + 1 : 0;
+    return BOT_MATERIAL_PRIORITY[type];
   }
 
   /**
@@ -3804,10 +4010,22 @@ export class Game {
    * than clustered at one spot, so heading due north is enough to bring one
    * into range without needing to know where any specific deposit is.
    */
-  private botGoldBandDestination(x: number): { x: number; y: number } {
+  private botGoldBandDestination(bot: ServerBot): { x: number; y: number } {
     return {
-      x: clamp(x, BOT_EDGE_MARGIN, MAP_SIZE - BOT_EDGE_MARGIN),
+      x: clamp(bot.player.x, BOT_EDGE_MARGIN, MAP_SIZE - BOT_EDGE_MARGIN),
       y: clamp(GOLD_TOP_BAND * 0.6, BOT_EDGE_MARGIN, GOLD_TOP_BAND),
+    };
+  }
+
+  /**
+   * The middle of the desert's diamond corner (see DIAMOND_CLUSTER in
+   * World.ts): east of DIAMOND_FAR_X, north of DIAMOND_MAX_Y. The whole
+   * corner sits comfortably inside BOT_SEARCH_RADIUS from here.
+   */
+  private botDiamondFieldDestination(_bot: ServerBot): { x: number; y: number } {
+    return {
+      x: clamp((DIAMOND_FAR_X + MAP_SIZE) / 2, BOT_EDGE_MARGIN, MAP_SIZE - BOT_EDGE_MARGIN),
+      y: clamp(DIAMOND_MAX_Y / 2, BOT_EDGE_MARGIN, DIAMOND_MAX_Y),
     };
   }
 
@@ -3933,6 +4151,9 @@ export class Game {
     // that bar rather than the best pickaxe outright — a wooden one would
     // just bounce off.
     if (type === 'gold') return this.botBestTool(bot, BOT_GOLD_PICKAXE_TIERS);
+    if (type === 'diamond') return this.botBestTool(bot, BOT_DIAMOND_PICKAXE_TIERS);
+    // Ice mines like rock (see TOOL_BONUS).
+    if (type === 'ice') return this.botBestTool(bot, BOT_PICKAXE_TIERS);
     return null;
   }
 
@@ -3953,6 +4174,12 @@ export class Game {
     // botChooseGoal's own ordering: never stop to craft into a fight you'd
     // otherwise be fleeing.
     const threatNearby = this.botNearestThreat(bot, BOT_ENGAGE_RANGE);
+
+    // Wear the best armor it owns. Free and instant (see handleEquip), so it
+    // doesn't use up this cycle's craft. Also covers an upgrade, which
+    // consumes the suit currently being worn.
+    const armor = this.botBestTool(bot, BOT_ARMOR_TIERS);
+    if (armor && p.armor !== armor) this.handleEquip(bot.id, { itemId: armor });
 
     // A carried bench is useless — stone and gold tiers need one standing
     // nearby, and a bot has no other way to find itself next to one.
@@ -4056,15 +4283,15 @@ export class Game {
   }
 
   /**
-   * True once the bot holds the whole stone set (or something better in each
-   * slot) — see BOT_STONE_TOOLS. The gold-tier equivalent of
-   * botHasStarterTools: mining gold only needs the pickaxe (see
-   * BOT_GOLD_PICKAXE_TIERS), but the AI shouldn't chase it before it's also
-   * finished the stone axe and sword.
+   * True once the bot holds every tool in `set` (or something better in each
+   * slot) — e.g. BOT_STONE_TOOLS, which gates gold: mining gold only needs
+   * the pickaxe (see BOT_GOLD_PICKAXE_TIERS), but the AI shouldn't chase it
+   * before it's also finished the stone axe and sword. BOT_GOLD_TOOLS gates
+   * diamonds the same way.
    */
-  private botHasStoneTier(bot: ServerBot): boolean {
+  private botHasSet(bot: ServerBot, set: string[]): boolean {
     const inv = this.inventories.get(bot.id)!;
-    return BOT_STONE_TOOLS.every(
+    return set.every(
       (id) => (inv.get(id) ?? 0) >= 1 || this.botOwnsBetterTool(bot, id),
     );
   }
@@ -4182,25 +4409,58 @@ export class Game {
    * anywhere isInLakeWater is true, so it aims for the shallow near edge to
    * keep the walk short.
    */
-  private botNearestLakeWaterSpot(bot: ServerBot): { x: number; y: number } | null {
+  private botNearestLakeWaterSpot(
+    bot: ServerBot,
+  ): { standX: number; standY: number; waterX: number; waterY: number } | null {
     const p = bot.player;
     let nearest: LakeState | null = null;
     let nearestDist = Infinity;
 
     for (const lake of this.world.lakes) {
+      if (this.world.isFrozenLake(lake)) continue; // solid ice — nothing to drink
       const d = Math.hypot(lake.x - p.x, lake.y - p.y);
       if (d < nearestDist) {
         nearestDist = d;
         nearest = lake;
       }
     }
-    if (!nearest || nearestDist > BOT_SEARCH_RADIUS * 1.5) return null;
+    // No distance cap: a thirsty bot is better off walking a long way to
+    // water than staying put and dying of thirst (see botChooseGoal, which
+    // sets off earlier the further away this is).
+    if (!nearest) return null;
 
+    // Walk out from the middle of the lake toward the bot until the water
+    // ends — lakes are lumpy (see lobeRadius), so the radius alone can land
+    // the "edge" well inside the water or well out on dry land.
     const angle = Math.atan2(p.y - nearest.y, p.x - nearest.x);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    let edge = 0;
+    const limit = nearest.radius * 2 + nearest.shoreWidth;
+    while (edge < limit && this.world.isInWater(nearest.x + cos * edge, nearest.y + sin * edge)) edge += 8;
     return {
-      x: nearest.x + Math.cos(angle) * nearest.radius * 0.6,
-      y: nearest.y + Math.sin(angle) * nearest.radius * 0.6,
+      standX: nearest.x + cos * (edge + BOT_SHORE_STAND_OFFSET),
+      standY: nearest.y + sin * (edge + BOT_SHORE_STAND_OFFSET),
+      waterX: nearest.x,
+      waterY: nearest.y,
     };
+  }
+
+  /**
+   * Overrides the movement keys to wade back to dry land when a bot is in
+   * water for any reason other than drinking — or is drinking but running
+   * low on air. A player drowns after MAX_AIR seconds in water, and before
+   * this bots routinely died that way: standing in a lake waiting for a
+   * campfire, fleeing straight into one, or wading in deep to drink.
+   */
+  private botLeaveWater(bot: ServerBot, input: PlayerInput): void {
+    const p = bot.player;
+    if (!this.world.isInWater(p.x, p.y)) return;
+    if (bot.goal === 'drink' && p.air > BOT_LEAVE_WATER_AIR && p.thirst < BOT_THIRST_DONE) return;
+    const dry = this.world.nearestDryPoint(p.x, p.y);
+    if (!dry) return;
+    input.up = input.down = input.left = input.right = false;
+    this.botPressToward(input, dry.x - p.x, dry.y - p.y);
   }
 
   // ── State broadcast ────────────────────────────────────────────────────────
