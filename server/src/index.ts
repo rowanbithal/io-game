@@ -3,7 +3,7 @@ import { createServer } from 'http';
 import { Server } from 'socket.io';
 import path from 'path';
 import { Game, LOBBY_ROOM } from './Game';
-import { PlayerInput, CraftRequest, PlaceRequest, CastRequest, TillRequest, PlantRequest, TradeRequest, EatRequest, EquipRequest, ChatRequest, ChestOpenRequest, ChestMoveRequest, JoinRequest } from '@io-game/shared';
+import { PlayerInput, CraftRequest, PlaceRequest, CastRequest, TillRequest, PlantRequest, TradeRequest, EatRequest, EquipRequest, ChatRequest, ChestOpenRequest, ChestMoveRequest, DropRequest, JoinRequest } from '@io-game/shared';
 
 const app = express();
 const httpServer = createServer(app);
@@ -98,6 +98,10 @@ io.on('connection', (socket) => {
 
   socket.on('chestMove', (req: ChestMoveRequest) => {
     game.handleChestMove(socket.id, req);
+  });
+
+  socket.on('drop', (req: DropRequest) => {
+    game.handleDrop(socket.id, req);
   });
 
   socket.on('chestClose', () => {

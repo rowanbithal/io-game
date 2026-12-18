@@ -84,6 +84,7 @@ class ClientGame {
     this.renderer = new Renderer(this.canvas, this.camera);
     this.state = new StateManager();
     this.hud = new HUD();
+    this.renderer.setItemIconDrawer((ctx, item, cx, cy, size) => this.hud.drawItemIconOn(ctx, item, cx, cy, size));
     this.chat = new ChatBox();
 
     this.setupResize();
@@ -396,10 +397,8 @@ class ClientGame {
         // click so it doesn't fall through and swing at whatever's behind
         // it, but don't act on a hotbar this socket doesn't actually own.
         if (this.state.interpolated()?.spectating) return true;
-        const result = this.hud.beginHotbarDrag(slot);
-        if (result?.action === 'eat') this.network.eat(result.itemId);
-        else if (result?.action === 'equip') this.network.equip(result.itemId);
-        else this.hotbarDragActive = true;
+        this.hud.beginHotbarDrag(slot, x, y);
+        this.hotbarDragActive = true;
         return true;
       }
 
@@ -427,7 +426,22 @@ class ClientGame {
     window.addEventListener('mouseup', () => {
       if (!this.hotbarDragActive) return;
       this.hotbarDragActive = false;
-      this.hud.endHotbarDrag();
+      const x = this.input.mouseX;
+      const y = this.input.mouseY;
+      const result = this.hud.endHotbarDrag(x, y);
+      if (result?.action === 'eat') this.network.eat(result.itemId);
+      else if (result?.action === 'equip') this.network.equip(result.itemId);
+      else if (result?.action === 'drop') {
+        // Dragged out of the hotbar and let go over the world: the whole
+        // stack lands on the ground there (just one with Shift held). The
+        // server pulls it within reach of the player — see Game.handleDrop.
+        const { wx, wy } = this.camera.toWorld(x, y);
+        const count = this.shiftHeld ? 1 : this.hud.getItemCount(result.itemId);
+        if (count > 0) {
+          this.network.drop(result.itemId, count, wx, wy);
+          sound.play('place');
+        }
+      }
     });
   }
 
@@ -520,6 +534,7 @@ class ClientGame {
 
     if (this.hotbarDragActive) {
       this.hud.updateHotbarDrag(this.input.mouseX, this.input.mouseY);
+      this.hud.setDropOne(this.shiftHeld);
     }
 
     if (this.death.active) {

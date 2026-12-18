@@ -641,6 +641,24 @@ export const ARCTIC_FOX_FUR_DROP = 2;
 export const HOTBAR_BASE_SLOTS = 10;
 export const HOTBAR_BACKPACK_SLOTS = 14;
 
+// ── Dropped items ────────────────────────────────────────────────────────────
+// Dragging a hotbar slot out onto the world drops it on the ground (see
+// DropRequest). Seconds a dropped stack lies there before it despawns.
+export const DROPPED_ITEM_LIFETIME = 60;
+// How close a player's centre has to come to a dropped stack to pick it up.
+export const DROPPED_ITEM_PICKUP_RADIUS = PLAYER_RADIUS + 14;
+// Where a drop lands relative to the player: at the cursor, pulled in to at
+// most DROP_MAX_DISTANCE and pushed out to at least DROP_MIN_DISTANCE —
+// just past the pickup radius, so letting go next to yourself doesn't put
+// the stack straight back in your hotbar.
+export const DROP_MIN_DISTANCE = DROPPED_ITEM_PICKUP_RADIUS + 12;
+export const DROP_MAX_DISTANCE = 140;
+// Seconds before whoever dropped a stack can pick it back up — covers the
+// case of walking forward right after dropping something behind the cursor.
+export const DROP_PICKUP_DELAY = 1.5;
+// Cap on stacks lying around the whole map; past it the oldest despawns early.
+export const MAX_DROPPED_ITEMS = 400;
+
 // ── Farming ──────────────────────────────────────────────────────────────────
 // A tilled plot (see Game.handleTill/FarmPlotState) footprint, in world
 // units — a multiple of GRID_CELL (three cells) like every other placed
