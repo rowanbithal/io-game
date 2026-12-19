@@ -58,7 +58,7 @@ export function lobeRadius(theta: number, baseRadius: number, harmonics: LakeHar
  * given world x — three summed sine waves at different wavelengths and
  * phases, the same "sum of sines" trick lakeHarmonics uses to give a lake's
  * coastline real coves and bays instead of a bumpy circle. Summing a few
- * mismatched frequencies is what keeps a 4000-unit-wide border from reading
+ * mismatched frequencies is what keeps a 5200-unit-wide border from reading
  * as one obviously-periodic wave.
  *
  * Pure function of x, so server and client compute the identical border

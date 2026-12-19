@@ -1885,14 +1885,14 @@ const CLUTTER_SALT = 211;
 //
 // LATTICE_SIZE has to be large enough that LATTICE_SIZE * PATCH_SCALE *
 // CLUTTER_CELL — the world-unit period the whole pattern repeats at, same as
-// any lattice tiling — comfortably exceeds MAP_SIZE (4000). A fine noise
+// any lattice tiling — comfortably exceeds MAP_SIZE (5200). A fine noise
 // texture like the grass tile can get away with repeating well
 // inside the map, because at that scale nobody can tell one 10-unit speckle
 // from an identical one 3000 units away. A patch here is ~900 world units of
 // distinctly-shaped meadow — closer to the size of a lake than a grass
 // speckle — so the same undersized lattice that's invisible for fog would
 // read as the exact same meadow copy-pasted across the map. 17 puts the
-// period at ~5800, longer than the map in both axes, so no repeat is
+// period at ~5800, still longer than the map in both axes, so no repeat is
 // reachable at all.
 const FLOWER_PATCH_LATTICE_SIZE = 17;
 const FLOWER_PATCH_LATTICE = buildLattice(FLOWER_PATCH_LATTICE_SIZE, mulberry32(CLUTTER_SALT + 900));
@@ -4701,7 +4701,7 @@ interface SeaFish {
 }
 
 /** How many fish to scatter along the whole coastline. */
-const SEA_FISH_COUNT = 46;
+const SEA_FISH_COUNT = 75; // 46 before the map grew 30%
 /** Fixed seed — the sea's fish aren't keyed off any server-sent id the way lake fish are (see setLakes), so this alone has to make them stable across reloads. */
 const SEA_FISH_SEED = 8172311;
 
@@ -4779,7 +4779,7 @@ interface Firefly {
 
 // Tuned for roughly a dozen in view at once deep in the forest — enough to
 // feel alive, few enough that each blink still reads as its own little light.
-const FIREFLY_TARGET_COUNT = 110;
+const FIREFLY_TARGET_COUNT = 200; // 110 before the map grew 30%
 const FIREFLY_BLOCK = BLOCK / 2; // finer than the main grid — they're tiny points of light
 /** Glow layers drawn under the core, outermost first: [half-extent in blocks, alpha scale]. */
 const FIREFLY_GLOW_LAYERS: [number, number][] = [
@@ -4841,7 +4841,7 @@ const SAND_WIND_DY = Math.sin(SAND_WIND_ANGLE);
 const SAND_PARTICLE_RANGE = 260;
 /** How much of the run, at each end, is spent fading in/out rather than fully opaque. */
 const SAND_PARTICLE_FADE_ZONE = SAND_PARTICLE_RANGE * 0.22;
-const SAND_PARTICLE_TARGET_COUNT = 70;
+const SAND_PARTICLE_TARGET_COUNT = 127; // 70 before the map grew 30%
 const SAND_PARTICLE_BLOCK = BLOCK * 0.55; // finer than the ground grid — a wisp, not a boulder
 const SAND_PARTICLE_MAX_ALPHA = 0.55;
 

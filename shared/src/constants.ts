@@ -2,7 +2,11 @@ import { ResourceType, StructureType } from './types';
 
 // ── Server simulation ────────────────────────────────────────────────────────
 export const TICK_RATE = 20; // Server ticks per second
-export const MAP_SIZE = 4000; // World is MAP_SIZE x MAP_SIZE units
+// World is MAP_SIZE x MAP_SIZE units. Grown 30% from 4000 — and not evenly:
+// the top band's three biomes (tundra, dark forest, desert) grew about 40%
+// north-south against about 25% for the plains and sea (see DARK_FOREST_BAND
+// and SEA_BAND), so the top of the map gained a bit more room than the rest.
+export const MAP_SIZE = 5200;
 
 // ── Player stats ─────────────────────────────────────────────────────────────
 export const PLAYER_SPEED = 150; // Units per second
@@ -135,7 +139,7 @@ export const BEETLE_AGGRO_RANGE = 380;
 // Same hysteresis role as FOX_LOSE_INTEREST_RANGE — wider than the acquisition
 // range so a beetle doesn't flicker in and out of a chase at the edge of its senses.
 export const BEETLE_LOSE_INTEREST_RANGE = 420;
-export const BEETLE_MAX_COUNT = 16;
+export const BEETLE_MAX_COUNT = 29; // 16 before the map grew — scaled with the desert's ~1.8x area
 export const BEETLE_SPAWN_INTERVAL = 4; // Seconds between map-wide (desert-confined) spawn attempts, day or night
 export const BEETLE_MIN_PLAYER_SPAWN_DIST = 280;
 export const BEETLE_FOOD_DROP = 1; // Raw meat yielded when a beetle is killed — cook it like a fox kill
@@ -355,7 +359,7 @@ export const SPIDER_AGGRO_RANGE = 420; // Distance within which a spider notices
 // Raised alongside SPIDER_SPAWN_INTERVAL_DARK_FOREST below — the extra
 // forest-biased spawns need somewhere to go, or they'd just reshuffle where
 // the same old cap of spiders lands instead of adding any.
-export const SPIDER_MAX_COUNT = 18; // Cap on spiders alive at once
+export const SPIDER_MAX_COUNT = 30; // Cap on spiders alive at once (18 before the map grew 30% — scaled with its ~1.7x area)
 export const SPIDER_SPAWN_INTERVAL = 3; // Seconds between map-wide spawn attempts while it's night
 // A second, faster timer that only tries to land inside the dark forest (see
 // Game.ts's updateSpiders) — on top of the map-wide roll above, not instead
@@ -413,7 +417,7 @@ export const FOX_LOSE_INTEREST_RANGE = Math.round(FOX_AGGRO_RANGE * FOX_AGGRO_BO
 // Raised alongside FOX_SPAWN_INTERVAL_NIGHT below, for the same reason as
 // SPIDER_MAX_COUNT — a faster night timer only shows up as more foxes if
 // there's cap room left for them to fill.
-export const FOX_MAX_COUNT = 15; // Cap on foxes alive at once
+export const FOX_MAX_COUNT = 27; // Cap on foxes alive at once (15 before the map grew — scaled with the top band's ~1.8x area)
 export const FOX_SPAWN_INTERVAL = 6; // Seconds between spawn attempts by day
 // Foxes are already confined to the dark forest at every hour (see
 // trySpawnFox) — night doesn't change *where* they can spawn, only densifies
@@ -543,11 +547,17 @@ export const FISH_BITE_WINDOW = 0.6; // Final stretch of the wait shown as a "bi
 // lakes) — both server and client derive it from MAP_SIZE alone, so no extra
 // data needs to travel over the network for either the density boost (server)
 // or the ground/tree visuals (client).
-// Average world y the biome begins at (top third of the map) — the actual
-// border wanders above/below this per world x, see darkForestBandAt in
-// biome.ts. Kept here rather than there since biome.ts needs it to define
-// that function.
-export const DARK_FOREST_BAND = MAP_SIZE / 3;
+// Average world y the biome begins at (a little over the top third of the
+// map) — the actual border wanders above/below this per world x, see
+// darkForestBandAt in biome.ts. Kept here rather than there since biome.ts
+// needs it to define that function.
+//
+// 0.36 rather than a flat third: when MAP_SIZE grew 30% (4000 -> 5200) the
+// top band's three biomes (tundra / dark forest / desert, which all share
+// this line as their southern edge) were meant to grow a bit more than the
+// rest, so the band went 1333 -> 1872 (~1.4x) while the plains below it
+// went ~1.25x. Their width already scales with MAP_SIZE.
+export const DARK_FOREST_BAND = MAP_SIZE * 0.36;
 // World units the grass→dirt seam spans below the band edge. A speckled seam
 // like the sand ring around a lake, not a long fade — dirt should read as a
 // tight border right at the tree line, not something the plains gradually
@@ -559,7 +569,7 @@ export const DARK_FOREST_TRANSITION = 130;
 // World y below which gold seeds are allowed to land — "near the top of the
 // dark forest" (small y = the far/north edge of the map, deepest into the
 // biome). Kept well under the dark forest band's lowest possible edge
-// (DARK_FOREST_BAND - DARK_FOREST_EDGE_AMPLITUDE, ~1170) so every gold
+// (DARK_FOREST_BAND - DARK_FOREST_EDGE_AMPLITUDE, ~1710) so every gold
 // deposit lands solidly inside the forest regardless of how the border
 // meanders at that x.
 //
@@ -567,13 +577,20 @@ export const DARK_FOREST_TRANSITION = 130;
 // same line: the mist is thickest exactly where the gold is, so "it gets hard
 // to see up here" and "this is where the gold lives" stay the same depth as
 // each other even if this number moves.
-export const GOLD_TOP_BAND = 420;
+// Scaled with the band itself (420 at the old 1333-deep forest) so the gold
+// strip keeps the same share of the forest's depth.
+export const GOLD_TOP_BAND = 590;
 
 // ── Sea (south coast) ────────────────────────────────────────────────────────
 // A fixed, deterministic band across the bottom of the map — the ocean's
 // mirror of the dark forest band above (see seaCoastAt in biome.ts for the
 // actual wandering coastline this is just the average of).
-export const SEA_BAND = (MAP_SIZE * 4) / 5;
+//
+// The sea is SEA_DEPTH deep (800 at the old 4000 map, i.e. the bottom fifth)
+// — grown 25% alongside the plains rather than the 40% the top band got
+// (see DARK_FOREST_BAND).
+const SEA_DEPTH = 1000;
+export const SEA_BAND = MAP_SIZE - SEA_DEPTH;
 // World units the sandy beach spans immediately north of the coastline,
 // blending into the plains — the sea's answer to a lake's shoreWidth.
 export const SEA_SAND_WIDTH = 220;

@@ -13,7 +13,9 @@ import { ServerResource } from './entities/Resource';
 // the map; each still gets a random size and jitters to a random spot inside
 // its cell, so the result reads as scattered rather than a rigid checkerboard.
 const LAKE_GRID_COLS = 4;
-const LAKE_GRID_ROWS = 3;
+// 4x4 (was 4x3 at the old 4000 map) — the bottom row is still skipped for
+// the sea, so 12 grid lakes instead of 8 now the map is ~1.7x the area.
+const LAKE_GRID_ROWS = 4;
 const LAKE_COUNT = LAKE_GRID_COLS * LAKE_GRID_ROWS;
 const LAKE_MIN_RADIUS = 90;
 const LAKE_MAX_RADIUS = 180;
@@ -227,7 +229,7 @@ const CLUSTER_CONFIG: ClusterConfig[] = [
   // patches — contiguous growth from random members gives them ragged,
   // irregular outlines (see Renderer's wheatCells/drawWheatStubble for the
   // messy look on top).
-  { type: 'wheat', span: WHEAT_SPAN, targetCount: 280, minClusterSize: 30, maxClusterSize: 60, spreadRadius: 1, contiguous: true },
+  { type: 'wheat', span: WHEAT_SPAN, targetCount: 476, minClusterSize: 30, maxClusterSize: 60, spreadRadius: 1, contiguous: true }, // 280 before the map grew 30%
 ];
 
 // Trees and rocks are each seeded as two fully independent, biome-confined
@@ -248,7 +250,7 @@ const CLUSTER_CONFIG: ClusterConfig[] = [
 const PLAINS_TREE_CONFIG: ClusterConfig = {
   type: 'tree',
   span: TREE_SPAN,
-  targetCount: 235,
+  targetCount: 381, // 235 before the map grew 30% (plains area ~1.6x)
   minClusterSize: 1,
   maxClusterSize: 3,
   spreadRadius: 1,
@@ -274,7 +276,7 @@ const PLAINS_TREE_CONFIG: ClusterConfig = {
 const DARK_FOREST_TREE_BOOST: ClusterConfig = {
   type: 'tree',
   span: TREE_SPAN,
-  targetCount: 95,
+  targetCount: 173, // 95 before the map grew 30% (top band area ~1.8x)
   minClusterSize: 1,
   maxClusterSize: 2,
   spreadRadius: 1,
@@ -289,7 +291,7 @@ const DARK_FOREST_TREE_BOOST: ClusterConfig = {
 const PLAINS_ROCK_CONFIG: ClusterConfig = {
   type: 'rock',
   span: ROCK_SPAN,
-  targetCount: 120,
+  targetCount: 194, // 120 before the map grew 30% (plains area ~1.6x)
   minClusterSize: 4,
   maxClusterSize: 8,
   spreadRadius: 2,
@@ -312,7 +314,7 @@ const PLAINS_ROCK_CONFIG: ClusterConfig = {
 const DARK_FOREST_ROCK_CONFIG: ClusterConfig = {
   type: 'rock',
   span: ROCK_SPAN,
-  targetCount: 12, // 20 before the tundra took the forest's west third
+  targetCount: 22, // 20 before the tundra took the forest's west third, 12 before the map grew 30%
   minClusterSize: 1,
   maxClusterSize: 1,
   spreadRadius: 0,
@@ -329,7 +331,7 @@ const DARK_FOREST_ROCK_CONFIG: ClusterConfig = {
 const GOLD_CLUSTER: ClusterConfig = {
   type: 'gold',
   span: GOLD_SPAN,
-  targetCount: 20, // 28 before the tundra took the forest's west third
+  targetCount: 36, // 28 before the tundra took the forest's west third, 20 before the map grew 30%
   minClusterSize: 2,
   maxClusterSize: 4,
   spreadRadius: 2,
@@ -347,7 +349,7 @@ const GOLD_CLUSTER: ClusterConfig = {
 const DIAMOND_CLUSTER: ClusterConfig = {
   type: 'diamond',
   span: DIAMOND_SPAN,
-  targetCount: 10,
+  targetCount: 18, // 10 before the map grew 30% (desert area ~1.8x)
   minClusterSize: 2,
   maxClusterSize: 3,
   spreadRadius: 2,
@@ -362,7 +364,7 @@ const DIAMOND_CLUSTER: ClusterConfig = {
 const CACTUS_CLUSTER: ClusterConfig = {
   type: 'cactus',
   span: CACTUS_SPAN,
-  targetCount: 60,
+  targetCount: 109, // 60 before the map grew 30% (desert area ~1.8x)
   minClusterSize: 1,
   maxClusterSize: 3,
   spreadRadius: 2,
@@ -378,7 +380,7 @@ const CACTUS_CLUSTER: ClusterConfig = {
 const TUNDRA_TREE_CONFIG: ClusterConfig = {
   type: 'tree',
   span: TREE_SPAN,
-  targetCount: 45,
+  targetCount: 82, // 45 before the map grew 30% (tundra area ~1.8x)
   minClusterSize: 1,
   maxClusterSize: 2,
   spreadRadius: 1,
@@ -389,7 +391,7 @@ const TUNDRA_TREE_CONFIG: ClusterConfig = {
 const TUNDRA_ROCK_CONFIG: ClusterConfig = {
   type: 'rock',
   span: ROCK_SPAN,
-  targetCount: 18,
+  targetCount: 33, // 18 before the map grew 30% (tundra area ~1.8x)
   minClusterSize: 1,
   maxClusterSize: 2,
   spreadRadius: 2,
@@ -400,7 +402,7 @@ const TUNDRA_ROCK_CONFIG: ClusterConfig = {
 const ICE_CLUSTER: ClusterConfig = {
   type: 'ice',
   span: ICE_SPAN,
-  targetCount: 32,
+  targetCount: 58, // 32 before the map grew 30% (tundra area ~1.8x)
   minClusterSize: 2,
   maxClusterSize: 4,
   spreadRadius: 2,
@@ -526,10 +528,11 @@ export class World {
     const cellW = MAP_SIZE / LAKE_GRID_COLS;
     const cellH = MAP_SIZE / LAKE_GRID_ROWS;
 
-    // The grid's rows happen to line up with the map's three biome bands
-    // (forest / plains / sea) — skip the bottom row entirely so no
-    // freshwater lake ever gets seeded inside (or jittered up against) the
-    // ocean's own coastline.
+    // Skip the bottom row entirely so no freshwater lake ever gets seeded
+    // inside (or jittered up against) the ocean's own coastline — the row
+    // above it ends (MAP_SIZE * 3/4) short of the sea's highest possible
+    // coastline (SEA_BAND - SEA_EDGE_AMPLITUDE), and a lake's footprint
+    // never leaves its own cell.
     for (let row = 0; row < LAKE_GRID_ROWS - 1; row++) {
       for (let col = 0; col < LAKE_GRID_COLS; col++) {
         const cellCx = col * cellW + cellW / 2;
