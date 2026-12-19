@@ -428,6 +428,17 @@ const INTERACT_RADIUS: Record<ResourceType, number> = {
 };
 const MAX_INTERACT_RADIUS = Math.max(...Object.values(INTERACT_RADIUS), INTERACT_RADIUS.rock * ROCK_SCALE_MAX);
 
+/**
+ * How far this particular resource's footprint reaches for harvest purposes —
+ * INTERACT_RADIUS scaled by the resource's own size (quarry rocks come big and
+ * small; see resourceExtentScale). Real swings and the bots' "close enough to
+ * swing yet?" check both read this, so a bot never stops short of a small rock
+ * and swings at thin air.
+ */
+function resourceInteractRadius(r: ServerResource): number {
+  return INTERACT_RADIUS[r.type] * resourceExtentScale(r.type, r.sizeScale);
+}
+
 // ── Bot decision tables ───────────────────────────────────────────────────────
 
 const CAMPFIRE_ID = 'campfire';
@@ -2022,7 +2033,7 @@ export class Game {
   private findHarvestTargets(player: ServerPlayer): ServerResource[] {
     const targets: ServerResource[] = [];
     for (const r of this.world.getNearby(player.x, player.y, HARVEST_RANGE + MAX_INTERACT_RADIUS)) {
-      if (this.inSwingRange(player, r.x, r.y, INTERACT_RADIUS[r.type] * resourceExtentScale(r.type, r.sizeScale))) targets.push(r);
+      if (this.inSwingRange(player, r.x, r.y, resourceInteractRadius(r))) targets.push(r);
     }
     return targets;
   }
@@ -3648,7 +3659,7 @@ export class Game {
         bot.targetId = tree.id;
         input.held = this.botToolFor(bot, 'tree') ?? input.held;
         input.angle = Math.atan2(tree.y - p.y, tree.x - p.x);
-        if (this.botWithinSwing(p, tree.x, tree.y, INTERACT_RADIUS.tree)) {
+        if (this.botWithinSwing(p, tree.x, tree.y, resourceInteractRadius(tree))) {
           this.botSwingAtResource(bot, input, dt);
         } else {
           this.botSteer(bot, input, tree.x, tree.y, dt);
@@ -3693,7 +3704,7 @@ export class Game {
         }
         input.held = this.botToolFor(bot, resource.type) ?? input.held;
         input.angle = Math.atan2(resource.y - p.y, resource.x - p.x);
-        if (this.botWithinSwing(p, resource.x, resource.y, INTERACT_RADIUS[resource.type])) {
+        if (this.botWithinSwing(p, resource.x, resource.y, resourceInteractRadius(resource))) {
           this.botSwingAtResource(bot, input, dt);
         } else {
           this.botSteer(bot, input, resource.x, resource.y, dt);
