@@ -143,6 +143,20 @@ export const FUR_COAT_ID = 'fur_coat';
 /** Fraction of every temperature drop (night, tundra, rain) a worn fur coat blocks. */
 export const FUR_COAT_COLD_REDUCTION = 0.5;
 
+/**
+ * Everything held or worn rather than used up or placed: tools, weapons,
+ * armor and the other equip-slot gear. These never spill when a player is
+ * killed (see Game.dropDeathLoot) — anything not listed here does.
+ */
+export const GEAR_IDS: ReadonlySet<string> = new Set([
+  WOODEN_AXE_ID, STONE_AXE_ID, GOLD_AXE_ID, DIAMOND_AXE_ID,
+  WOODEN_PICKAXE_ID, STONE_PICKAXE_ID, GOLD_PICKAXE_ID, DIAMOND_PICKAXE_ID,
+  WOODEN_SWORD_ID, STONE_SWORD_ID, GOLD_SWORD_ID, DIAMOND_SWORD_ID,
+  WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID,
+  FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID,
+  TORCH_ID, BACKPACK_ID, FUR_COAT_ID,
+]);
+
 /** Wood yield multiplier while an axe is the held item. */
 export const AXE_WOOD_MULTIPLIER = 1.5;
 export const STONE_AXE_WOOD_MULTIPLIER = 2;

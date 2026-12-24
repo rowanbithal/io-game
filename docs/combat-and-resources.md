@@ -13,6 +13,13 @@ Two mechanics underpin every table below:
 - Damage/yield only apply if the tool is both **selected** and **actually owned**
   (a claimed-but-not-owned item is ignored server-side).
 
+## 0. Player kills
+
+Killing another player awards no score. Instead the victim spills half of every
+stack they carried (`KILL_DROP_SHARE`, rounded up) onto the ground, where anyone
+can pick it up for 60 seconds. Tools, weapons, armor and other worn gear
+(`GEAR_IDS`) never drop, and deaths with any other cause drop nothing.
+
 ## 1. Enemy health & hits to kill
 
 | Enemy  | Max HP | Fist / Axe / Pickaxe (30 dmg) | Wooden Sword (60 dmg) | Stone Sword (90 dmg) | Gold Sword (120 dmg) |

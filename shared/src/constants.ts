@@ -721,6 +721,9 @@ export const DROP_MAX_DISTANCE = 140;
 // Seconds before whoever dropped a stack can pick it back up — covers the
 // case of walking forward right after dropping something behind the cursor.
 export const DROP_PICKUP_DELAY = 1.5;
+// Share of each non-gear stack (see GEAR_IDS) a player killed by another
+// player spills onto the ground, rounded up so a lone item still drops.
+export const KILL_DROP_SHARE = 0.5;
 // Cap on stacks lying around the whole map; past it the oldest despawns early.
 export const MAX_DROPPED_ITEMS = 400;
 

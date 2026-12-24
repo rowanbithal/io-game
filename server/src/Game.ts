@@ -208,6 +208,8 @@ import {
   DROP_MIN_DISTANCE,
   DROP_MAX_DISTANCE,
   DROP_PICKUP_DELAY,
+  KILL_DROP_SHARE,
+  GEAR_IDS,
   MAX_DROPPED_ITEMS,
   FarmPlotState,
   CropType,
@@ -355,10 +357,6 @@ const RESOURCE_SCORE: Record<string, number> = {
   ice: 2,
   cactus: 3,
 };
-
-// Fraction of a defeated player's score the killer is awarded (see the
-// playerTargets loop in processHarvest).
-const KILL_SCORE_SHARE = 0.5;
 
 // Score for killing a mob outright (see the spider/fox/beetle loops in
 // processHarvest) — roughly scaled to each mob's HP (BEETLE_MAX_HP <
@@ -1605,17 +1603,41 @@ export class Game {
       }
     }
 
-    this.droppedItems.push({
-      id: `drop${this.nextDroppedItemId++}`,
-      type: itemId,
-      count: n,
-      x: dropX,
-      y: dropY,
-      age: 0,
-      droppedBy: player.id,
-    });
-    if (this.droppedItems.length > MAX_DROPPED_ITEMS) this.droppedItems.shift();
+    this.addDroppedItem(itemId, n, dropX, dropY, player.id);
     this.sendInventory(player);
+  }
+
+  /**
+   * Spills KILL_DROP_SHARE of every non-gear stack a player killed by another
+   * player was carrying onto the ground around them, for anyone to pick up.
+   * Stacks are spread evenly around the body, and kept out of anything solid
+   * so none of them lands somewhere nobody can reach.
+   */
+  private dropDeathLoot(victim: ServerPlayer): void {
+    const inv = this.inventories.get(victim.id);
+    if (!inv) return;
+    const loot = [...inv].filter(([type, count]) => count > 0 && !GEAR_IDS.has(type));
+    const startAngle = Math.random() * Math.PI * 2;
+    loot.forEach(([type, have], i) => {
+      const count = Math.ceil(have * KILL_DROP_SHARE);
+      if (have - count > 0) inv.set(type, have - count);
+      else inv.delete(type);
+
+      const angle = startAngle + (i / loot.length) * Math.PI * 2;
+      const reach = DROP_MIN_DISTANCE + Math.random() * (DROP_MAX_DISTANCE - DROP_MIN_DISTANCE) * 0.5;
+      const clear = this.pushOutOfResources(
+        clamp(victim.x + Math.cos(angle) * reach, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS),
+        clamp(victim.y + Math.sin(angle) * reach, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS),
+        PLAYER_RADIUS,
+      );
+      const { x, y } = this.pushOutOfStructures(clear.x, clear.y, PLAYER_RADIUS);
+      this.addDroppedItem(type, count, x, y, victim.id);
+    });
+  }
+
+  private addDroppedItem(type: string, count: number, x: number, y: number, droppedBy: string): void {
+    this.droppedItems.push({ id: `drop${this.nextDroppedItemId++}`, type, count, x, y, age: 0, droppedBy });
+    if (this.droppedItems.length > MAX_DROPPED_ITEMS) this.droppedItems.shift();
   }
 
   /**
@@ -2230,11 +2252,9 @@ export class Game {
       const reduction = victimInv ? this.armorReduction(victim, victimInv) : 0;
       const wasAlive = victim.health > 0;
       victim.hurt(combatDamage * (1 - reduction), player.name);
-      // Credited on the killing blow itself, before checkDeath resets the
-      // victim's score back to 0 on respawn.
-      if (wasAlive && victim.health === 0) {
-        player.score += victim.score * KILL_SCORE_SHARE;
-      }
+      // Spilled on the killing blow itself, before checkDeath empties the
+      // victim's inventory and moves them to their respawn point.
+      if (wasAlive && victim.health === 0) this.dropDeathLoot(victim);
     }
 
     // The held tool's effect on yield, as ServerResource.damage wants it —
@@ -2489,7 +2509,8 @@ export class Game {
 
   /**
    * Anything that reaches 0 health dies here: it loses everything it was
-   * carrying and starts over from a fresh spawn point with its score reset
+   * carrying (half of it already spilled, if a player killed it — see
+   * dropDeathLoot) and starts over from a fresh spawn point with its score reset
    * (see ServerPlayer.respawn).
    *
    * The two kinds of player differ only in what happens next. A human is told
