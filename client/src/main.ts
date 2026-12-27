@@ -187,6 +187,7 @@ class ClientGame {
     this.network.onDied((info) => {
       sound.play('death');
       this.hud.closeChest();
+      this.hud.closeSettings();
       // Freeze the frame as it was the moment before death and play it out
       // (see DeathCinematic) — the "You died" card comes in on top as it ends.
       const me = this.state.interpolated()?.players.find((p) => p.isMe);
@@ -322,6 +323,12 @@ class ClientGame {
         sound.play('click');
         return;
       }
+      // O opens/closes the settings menu — same toggle-both-ways pattern as
+      // R/B/V.
+      if (e.code === 'KeyO') {
+        this.hud.toggleSettings();
+        return;
+      }
       // N mutes/unmutes all sound (see fx/Sound).
       if (e.code === 'KeyN') {
         const muted = sound.toggleMute();
@@ -336,6 +343,10 @@ class ClientGame {
         return;
       }
       if (e.code === 'Escape') {
+        if (this.hud.isSettingsOpen()) {
+          this.hud.closeSettings();
+          return;
+        }
         if (this.hud.getOpenChestId()) {
           this.closeChest();
           return;
@@ -385,6 +396,10 @@ class ClientGame {
       // Before joining there's no HUD on screen at all (see
       // loopMenuBackdrop) — nothing here to hit-test against.
       if (!this.running) return false;
+
+      // The settings tile, and the whole screen while its menu is open —
+      // first of all, since it draws over everything else.
+      if (this.hud.handleSettingsClick(x, y)) return true;
 
       // The animal compendium's button and (while open) its whole panel —
       // checked first since it's a full-screen modal with nothing clickable
@@ -462,6 +477,7 @@ class ClientGame {
     // Ended on window (not the canvas) so releasing the mouse off-canvas
     // still stops the drag instead of leaving it stuck active.
     window.addEventListener('mouseup', () => {
+      this.hud.endSettingsDrag();
       if (!this.hotbarDragActive) return;
       this.hotbarDragActive = false;
       const x = this.input.mouseX;
