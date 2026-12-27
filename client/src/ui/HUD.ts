@@ -169,6 +169,7 @@ import {
   drawLeatherTab,
 } from './wood';
 import { ANIMALS } from './animals';
+import { recommendRecipes } from './recommend';
 import { RECIPE_BOOK_CATEGORIES, itemDisplayName, noteFor, describeItem } from './recipeBook';
 
 /** Armor items — worn via a toggle (see EquipRequest) rather than held like a tool. */
@@ -397,17 +398,20 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number): st
   return lines;
 }
 
-// Corner crafting panel, bottom-left. CRAFT_PANEL_BOTTOM clears the controls
-// hint line along the bottom of the screen.
+// Corner crafting panel, bottom-left. CRAFT_PANEL_BOTTOM clears the hotbar,
+// which reaches under the panel once enough slots are filled.
 const CRAFT_PANEL_X = 12;
-const CRAFT_PANEL_W = 172;
-const CRAFT_PANEL_BOTTOM = 72;
+const CRAFT_PANEL_W = 188;
+const CRAFT_PANEL_BOTTOM = 84;
 // Highest the stack of rows is allowed to reach — leaves room for the header
 // and clears the minimap in the top-left corner (12 margin + MINIMAP_SIZE)
 // plus its "Map [M]" caption underneath.
 const CRAFT_PANEL_TOP = 206;
 const CRAFT_ROW_H = 38;
 const CRAFT_ROW_GAP = 4;
+// The dropdown button under the rows, and how many crafts show while it's shut.
+const CRAFT_TOGGLE_H = 24;
+const CRAFT_RECOMMENDED = 4;
 
 // The carved book tile, top-right of the screen. LEADERBOARD_W mirrors
 // drawLeaderboard's own panel width — the tile sits just left of it.
@@ -461,6 +465,12 @@ export class HUD {
   // Same idea for campfire-gated recipes (currently just cooked_meat) —
   // mirrors Game.isNearFire.
   private nearFire = false;
+
+  // Whether the crafting panel's dropdown is open, listing everything
+  // affordable instead of the recommended few, and how many rows down that
+  // list is scrolled (fractional, so trackpads add up; see craftPanel).
+  private craftListOpen = false;
+  private craftScroll = 0;
 
   // Global chat log, newest last (see pushChat / drawChatLog).
   private chatLog: ChatEntry[] = [];
@@ -1146,7 +1156,7 @@ export class HUD {
   /**
    * Screen rect of each hotbar slot, centred at the bottom of the screen.
    * Shared by the renderer and the click hit-test so they can never drift
-   * apart (same pattern as craftRows).
+   * apart (same pattern as craftPanel).
    */
   /**
    * Fly each harvested item from (sx, sy) — screen pixels, where it was
@@ -1666,7 +1676,7 @@ export class HUD {
             })
           : this.bestiaryOpen
             ? []
-            : this.craftRows(H);
+            : this.craftPanel(H).rows;
       for (const t of targets) {
         if (!rectHas(t, x, y)) continue;
         itemId = t.recipe?.id ?? t.itemId ?? null;
@@ -1844,10 +1854,9 @@ export class HUD {
   // ── Crafting ───────────────────────────────────────────────────────────────
 
   /**
-   * What the corner panel lists: only recipes the player can pay for right
-   * now, so the panel is a short "you could make this" shelf rather than a
-   * wall of mostly-unaffordable rows. The full catalogue, with everything
-   * each recipe needs, lives in the recipe book (see drawRecipeBook).
+   * What the crafting panel's dropdown lists: every recipe the player can pay
+   * for right now. The full catalogue, with everything each recipe needs,
+   * lives in the recipe book (see drawRecipeBook).
    *
    * Station gating (bench/campfire) deliberately doesn't hide a row: the
    * ingredients are the thing you have to go and gather, and a recipe
@@ -1858,7 +1867,7 @@ export class HUD {
    * ingredients the moment it starts (Game.handleCraft), so otherwise the row
    * would vanish exactly when its progress bar became interesting.
    */
-  private visibleRecipes(): Recipe[] {
+  private craftableRecipes(): Recipe[] {
     return RECIPES.filter((r) => r.id === this.craftingId || canAfford(r, this.inventory));
   }
 
@@ -1876,53 +1885,88 @@ export class HUD {
   }
 
   /**
-   * Screen rect of each craftable row, stacked upward from the bottom-left
-   * corner. Shared by the renderer and the click hit-test so they can never
+   * Layout of the corner crafting panel: a header, the recipe rows, and the
+   * dropdown button fixed at the bottom so it never moves when toggled. Shut,
+   * the rows are the recommended few (see recommendRecipes); open, they're
+   * everything affordable, growing upward and scrolling once they'd reach the
+   * minimap. Shared by the renderer and the click hit-test so they can never
    * drift apart.
    */
-  private craftRows(H: number): (Rect & { recipe: Recipe })[] {
-    const bottom = H - CRAFT_PANEL_BOTTOM;
+  private craftPanel(H: number): {
+    panel: Rect;
+    toggle: Rect;
+    rows: (Rect & { recipe: Recipe })[];
+    /** Index of the first row showing, out of `total`. */
+    first: number;
+    total: number;
+    craftable: number;
+  } {
+    const toggle = {
+      x: CRAFT_PANEL_X,
+      y: H - CRAFT_PANEL_BOTTOM - CRAFT_TOGGLE_H,
+      w: CRAFT_PANEL_W,
+      h: CRAFT_TOGGLE_H,
+    };
+    const step = CRAFT_ROW_H + CRAFT_ROW_GAP;
+    const max = Math.max(1, Math.floor((toggle.y - CRAFT_PANEL_TOP) / step));
 
-    // Only as many rows as fit above the header sign — on a short window the
-    // rest stay in the book rather than running off the top of the screen.
-    // An in-progress craft always keeps its slot, whatever gets cut.
-    const all = this.visibleRecipes();
-    const max = Math.max(1, Math.floor((bottom - CRAFT_PANEL_TOP) / (CRAFT_ROW_H + CRAFT_ROW_GAP)));
-    let recipes = all.slice(0, max);
-    const active = all.find((r) => r.id === this.craftingId);
-    if (active && !recipes.includes(active)) recipes = [...recipes.slice(0, max - 1), active];
+    const craftable = this.craftableRecipes();
+    const { nearBench, nearFire, craftingId } = this;
+    const list = this.craftListOpen
+      ? craftable
+      : recommendRecipes(this.inventory, { nearBench, nearFire, craftingId }, Math.min(max, CRAFT_RECOMMENDED));
+    const first = Math.round(Math.min(this.craftScroll, Math.max(0, list.length - max)));
+    const shown = list.slice(first, first + max);
 
-    return recipes.map((recipe, i) => ({
+    // An empty open list still keeps one row's space, for its message.
+    const top = toggle.y - Math.max(1, shown.length) * step;
+    const rows = shown.map((recipe, i) => ({
       recipe,
       x: CRAFT_PANEL_X,
-      y: bottom - (recipes.length - i) * (CRAFT_ROW_H + CRAFT_ROW_GAP),
+      y: top + i * step,
       w: CRAFT_PANEL_W,
       h: CRAFT_ROW_H,
     }));
+    const panel = { x: CRAFT_PANEL_X, y: top - 18, w: CRAFT_PANEL_W, h: toggle.y + toggle.h - top + 18 };
+    return { panel, toggle, rows, first, total: list.length, craftable: craftable.length };
   }
 
   private drawCrafting(H: number): void {
     const { ctx } = this;
-    const rows = this.craftRows(H);
+    const { panel, toggle, rows, first, total, craftable } = this.craftPanel(H);
+    const rowsTop = panel.y + 18;
 
-    // Header above the stack — or where the bottom row would have been, when
-    // nothing is affordable and there's no stack to sit on.
-    const headerY = (rows.length > 0 ? rows[0].y : H - CRAFT_PANEL_BOTTOM) - 6;
     ctx.font = 'bold 10px "Courier New"';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.fillText('⚒ CRAFTING', CRAFT_PANEL_X, headerY);
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillText(this.craftListOpen ? '⚒ ALL CRAFTS' : '⚒ RECOMMENDED', panel.x, rowsTop - 6);
 
-    // The panel only lists what you can pay for (see visibleRecipes), so on a
-    // short window there can be more craftable than fits on screen.
-    const hidden = this.visibleRecipes().length - rows.length;
-    if (hidden > 0) {
+    if (rows.length < total) {
       ctx.textAlign = 'right';
       ctx.font = '9px "Courier New"';
-      ctx.fillStyle = 'rgba(255,255,255,0.3)';
-      ctx.fillText(`+${hidden} more`, CRAFT_PANEL_X + CRAFT_PANEL_W, headerY);
+      ctx.fillText(`${first + 1}-${first + rows.length} of ${total}`, panel.x + panel.w, rowsTop - 6);
+
+      // Scrollbar, in the margin between the rows and the screen edge.
+      const trackH = toggle.y - CRAFT_ROW_GAP - rowsTop;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(panel.x - 7, rowsTop, 3, trackH);
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.fillRect(panel.x - 7, rowsTop + (trackH * first) / total, 3, (trackH * rows.length) / total);
     }
+
+    if (rows.length === 0) {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      this.pill(panel.x, rowsTop, panel.w, CRAFT_ROW_H, 6);
+      ctx.fill();
+      ctx.font = '10px "Courier New"';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.fillText('Nothing yet, go gather!', panel.x + panel.w / 2, rowsTop + CRAFT_ROW_H / 2);
+    }
+
+    this.drawCraftToggle(toggle, craftable);
 
     for (const { recipe, x, y, w, h } of rows) {
       const locationLocked = this.isLocationLocked(recipe);
@@ -1955,24 +1999,34 @@ export class HUD {
 
       const dim = !affordable && !isCrafting;
 
-      ctx.globalAlpha = dim ? 0.45 : 1;
+      ctx.globalAlpha = dim ? 0.7 : 1;
       this.drawItemIcon(recipe.id, x + 20, y + h / 2, 26, recipe.icon);
 
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       ctx.font = 'bold 11px "Courier New"';
-      ctx.fillStyle = dim ? '#999' : '#fff';
+      ctx.fillStyle = dim ? '#ccc' : '#fff';
       ctx.fillText(recipe.name, x + 36, y + h / 2 - 6);
 
-      // Ingredient list, red where the player is short.
+      // Ingredients, red where the player is short. Icons rather than names,
+      // and counts capped at what's needed, so three always fit in the row.
       let cx = x + 36;
       ctx.font = '10px "Courier New"';
       for (const [item, need] of Object.entries(recipe.cost)) {
         const have = this.inventory[item] ?? 0;
+        // Drawn double-size and halved: sprites won't go this small themselves.
+        ctx.save();
+        ctx.translate(cx + 6, y + h / 2 + 8);
+        ctx.scale(0.5, 0.5);
+        this.drawItemIcon(item, 0, 0, 24);
+        ctx.restore();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = '10px "Courier New"';
         ctx.fillStyle = have >= need ? '#8ed99a' : '#e06b6b';
-        const text = `${have}/${need} ${item}`;
-        ctx.fillText(text, cx, y + h / 2 + 8);
-        cx += ctx.measureText(text).width + 8;
+        const text = `${Math.min(have, need)}/${need}`;
+        ctx.fillText(text, cx + 14, y + h / 2 + 8);
+        cx += 14 + ctx.measureText(text).width + 6;
       }
 
       ctx.textAlign = 'right';
@@ -1981,7 +2035,7 @@ export class HUD {
       ctx.fillText(
         isCrafting ? `${Math.ceil(recipe.craftTime * (1 - this.craftingProgress))}s` : `${recipe.craftTime}s`,
         x + w - 8,
-        y + h / 2,
+        y + h / 2 - 6,
       );
 
       // Padlock on bench/campfire recipes you're not standing near the
@@ -1990,11 +2044,61 @@ export class HUD {
       if (locationLocked) {
         ctx.font = '11px "Courier New"';
         ctx.fillStyle = 'rgba(255,255,255,0.65)';
-        ctx.fillText('🔒', x + w - 8, y + h / 2 - 11);
+        ctx.fillText('🔒', x + w - 27, y + h / 2 - 6);
       }
 
       ctx.globalAlpha = 1;
     }
+  }
+
+  /** The dropdown button under the crafting rows: how much is craftable, and an arrow for which way it opens. */
+  private drawCraftToggle(t: Rect, craftable: number): void {
+    const { ctx } = this;
+    const hovered = this.pointerInside(t.x, t.y, t.w, t.h);
+    ctx.fillStyle = hovered ? 'rgba(60,60,60,0.75)' : 'rgba(0,0,0,0.6)';
+    this.pill(t.x, t.y, t.w, t.h, 6);
+    ctx.fill();
+    ctx.strokeStyle = hovered || this.craftListOpen ? 'rgba(241,196,15,0.8)' : 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1.5;
+    this.pill(t.x + 0.75, t.y + 0.75, t.w - 1.5, t.h - 1.5, 5);
+    ctx.stroke();
+
+    const cy = t.y + t.h / 2;
+    ctx.font = 'bold 11px "Courier New"';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(this.craftListOpen ? 'Show recommended' : `All crafts (${craftable})`, t.x + 10, cy + 1);
+
+    // The list opens upward, so the arrow points up while it's shut.
+    const ax = t.x + t.w - 16;
+    const dir = this.craftListOpen ? 1 : -1;
+    ctx.beginPath();
+    ctx.moveTo(ax - 5, cy - 3 * dir);
+    ctx.lineTo(ax + 5, cy - 3 * dir);
+    ctx.lineTo(ax, cy + 3 * dir);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  /** Opens/closes the crafting dropdown if the click landed on its button. */
+  handleCraftToggleClick(x: number, y: number): boolean {
+    if (this.bookOpen || this.tradeOpen) return false; // Behind the open book
+    if (!rectHas(this.craftPanel(this.canvas.height).toggle, x, y)) return false;
+    this.craftListOpen = !this.craftListOpen;
+    this.craftScroll = 0;
+    return true;
+  }
+
+  /** Scrolls the open crafting list by `px` if the pointer is over it. Returns whether it took the scroll. */
+  scrollCraftList(x: number, y: number, px: number): boolean {
+    if (!this.craftListOpen || this.bookOpen || this.tradeOpen || this.bestiaryOpen) return false;
+    const { panel, rows, total } = this.craftPanel(this.canvas.height);
+    if (!rectHas(panel, x, y)) return false;
+    const max = total - rows.length;
+    const from = Math.min(this.craftScroll, max);
+    this.craftScroll = Math.max(0, Math.min(max, from + px / (CRAFT_ROW_H + CRAFT_ROW_GAP)));
+    return true;
   }
 
   /**
@@ -2512,10 +2616,11 @@ export class HUD {
    */
   hitTestCraft(x: number, y: number): string | null {
     if (this.craftingId !== null) return null; // One craft at a time
+    if (this.tradeOpen) return null; // The panel is behind the trading post
 
     const targets: (Rect & { recipe: Recipe | null })[] = this.bookOpen
       ? this.recipeBookLayout(this.canvas.width, this.canvas.height).entries
-      : this.craftRows(this.canvas.height);
+      : this.craftPanel(this.canvas.height).rows;
 
     for (const target of targets) {
       if (!rectHas(target, x, y)) continue;
@@ -2533,9 +2638,10 @@ export class HUD {
    */
   isOverCrafting(x: number, y: number): boolean {
     if (this.bookOpen) return true;
+    if (this.tradeOpen) return false; // Let the trading post have the click
     return (
       rectHas(this.bookButtonRect(this.canvas.width), x, y) ||
-      this.craftRows(this.canvas.height).some((r) => rectHas(r, x, y))
+      rectHas(this.craftPanel(this.canvas.height).panel, x, y)
     );
   }
 
