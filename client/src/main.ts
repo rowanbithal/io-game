@@ -363,6 +363,9 @@ class ClientGame {
     this.canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (this.state.interpolated()?.spectating) return;
+      // Firefox reports a mouse wheel in lines rather than pixels.
+      const px = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY;
+      if (this.hud.scrollCraftList(this.input.mouseX, this.input.mouseY, px)) return;
       this.hud.scrollSlot(e.deltaY > 0 ? 1 : -1);
     }, { passive: false });
 
@@ -414,6 +417,11 @@ class ClientGame {
       // Opening/closing the recipe book. Clicks inside an open book fall
       // through to the craft test below, so its entries stay clickable.
       if (this.hud.handleRecipeBookClick(x, y)) return true;
+
+      if (this.hud.handleCraftToggleClick(x, y)) {
+        sound.play('click');
+        return true;
+      }
 
       const recipeId = this.hud.hitTestCraft(x, y);
       if (recipeId) this.network.craft(recipeId);
