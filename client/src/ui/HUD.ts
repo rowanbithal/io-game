@@ -78,12 +78,7 @@ import {
   MUSHROOM_STEW_ID,
   BANDAGE_ID,
   BEDROLL_ID,
-  MarketStand,
-  MARKET_STANDS_BY_ID,
-  MARKET_X,
-  MARKET_Y,
-  MARKET_RADIUS,
-  nearestStand,
+  MARKET_PRICES,
 } from '@io-game/shared';
 import {
   drawCampfireSprite,
@@ -214,6 +209,9 @@ interface Notification {
   item?: string;
   count?: number;
 }
+
+/** The trading post's spreads, in tab order — see HUD.tradeSpread. */
+type TradeSpread = 0 | 1 | 2;
 
 interface Rect {
   x: number;
@@ -490,8 +488,8 @@ export class HUD {
   // (see qtyInput/adjustTradeQty), applied uniformly to whichever row is
   // clicked rather than tracked per-row.
   private tradeQty = 1;
-  /** Which spread of the trading post is open: 0 = crops (berries/wheat), 1 = fish. */
-  private tradeSpread: 0 | 1 = 0;
+  /** Which spread of the trading post is open: 0 = crops (berries/wheat), 1 = fish, 2 = market (sell anything for score). */
+  private tradeSpread: TradeSpread = 0;
   // Last known cursor position, fed in each frame by the game loop — the HUD
   // draws hover states for its wooden buttons, which a click-only interface
   // can't tell it about.
@@ -504,13 +502,11 @@ export class HUD {
   // chest the player is close enough to use with C, if any (see render).
   private chest: ChestPayload | null = null;
   private nearChest: StructureState | null = null;
-  // The marketplace stand whose merchant is in reach (see shared/market.ts),
-  // and the one whose sell panel is open, if any.
-  private nearStand: MarketStand | null = null;
-  private openStandId: string | null = null;
-  // Items dragged into the open merchant's basket, waiting for Sell — they
-  // stay in the inventory until the sale goes through (see stageForSale).
+  // Goods put in the Market tab's basket, waiting for Sell — they stay in
+  // the inventory until the sale goes through (see stageForSale).
   private staged = new Map<string, number>();
+  /** How many of a stack one click moves into the basket — the Market tab's presets. */
+  private marketAdd = Infinity;
   // Out in the rain right now (and not by a fire) — the temperature bar
   // shows the cap it imposes (see RAIN_MAX_TEMPERATURE).
   private rainCapped = false;
@@ -709,7 +705,7 @@ export class HUD {
       return null;
     }
     if (this.isNearHotbar(x, y)) return null;
-    // Let go over an open merchant's panel: it goes into their basket instead of onto the ground.
+    // Let go over the trading post's Market tab: it goes into the basket instead of onto the ground.
     if (this.isOverMarket(x, y)) return { action: 'stage', itemId: item };
     return { action: 'drop', itemId: item };
   }
@@ -867,9 +863,6 @@ export class HUD {
     if (state.spectating) this.drawSpectateBanner(me, W);
 
     this.nearChest = this.findNearChest(state, me);
-    this.nearStand = me && !state.spectating ? nearestStand(me.x, me.y) : null;
-    // Walking away from the merchant closes their panel.
-    if (this.openStandId && this.nearStand?.id !== this.openStandId) this.openStandId = null;
     const raining = state.rainOverride ?? naturalRainAt(state.tick / TICK_RATE) > RAINING_THRESHOLD;
     this.rainCapped = !!me && raining && !isInDesert(me.x, me.y) && !isInTundra(me.x, me.y) && !this.nearFire;
 
@@ -878,7 +871,6 @@ export class HUD {
     this.drawHotbar(state.spectating ? me?.held ?? null : undefined, me?.armor ?? null, me?.torch ?? null, me?.backpack ?? null, me?.coat ?? null);
     this.drawPickups();
     this.drawChestPanel(W, H);
-    this.drawMarketPanel(W, H);
     this.drawInteractPrompt(W, H);
     this.drawCrafting(H);
     this.drawBookTile(W);
@@ -1374,10 +1366,6 @@ export class HUD {
   /** "Press C to …" over the hotbar while a chest is in reach. */
   private drawInteractPrompt(W: number, H: number): void {
     const c = this.nearChest;
-    if (!c && this.nearStand && !this.openStandId && !this.chest) {
-      this.drawPromptPill(W, H, `Press C to sell to the ${this.nearStand.name}`, '#ffd77a');
-      return;
-    }
     if (!c || this.chest) return;
     const text = c.type === 'treasure_chest'
       ? c.opened ? 'Treasure chest — looted, refilling…' : 'Press C to loot the treasure chest'
@@ -1394,232 +1382,6 @@ export class HUD {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = c.type === 'treasure_chest' && !c.opened ? '#f1c40f' : '#ffffff';
     ctx.fillText(text, W / 2, y + 13);
-  }
-
-  private drawPromptPill(W: number, H: number, text: string, color: string): void {
-    const { ctx } = this;
-    ctx.font = 'bold 13px "Courier New"';
-    const w = ctx.measureText(text).width + 24;
-    const x = (W - w) / 2;
-    const y = H - 78 - 16 - 22 - 16 - 30;
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    this.pill(x, y, w, 26, 8);
-    ctx.fill();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = color;
-    ctx.fillText(text, W / 2, y + 13);
-  }
-
-  // ── Marketplace ────────────────────────────────────────────────────────────
-
-  /** The stand C would open right now, or null — see main.ts's interact key. */
-  getNearStand(): MarketStand | null {
-    return this.nearStand;
-  }
-
-  getOpenStandId(): string | null {
-    return this.openStandId;
-  }
-
-  openStand(id: string): void {
-    this.openStandId = id;
-    this.staged.clear();
-  }
-
-  closeStand(): void {
-    this.openStandId = null;
-    this.staged.clear();
-  }
-
-  /** Adds `count` of an item to the open merchant's basket (capped at what you own). */
-  stageForSale(itemId: string, count: number): void {
-    if (!this.openStandId) return;
-    const have = this.inventory[itemId] ?? 0;
-    const next = Math.min(have, (this.staged.get(itemId) ?? 0) + count);
-    if (next > 0) this.staged.set(itemId, next);
-  }
-
-  /** The basket's contents, clamped to what's still in the inventory. */
-  private basket(): [string, number][] {
-    for (const [item, n] of this.staged) {
-      const have = this.inventory[item] ?? 0;
-      if (have <= 0) this.staged.delete(item);
-      else if (n > have) this.staged.set(item, have);
-    }
-    return [...this.staged.entries()];
-  }
-
-  private marketLayout(W: number, H: number): { panel: Rect; close: Rect; sell: Rect; slots: Rect[] } | null {
-    if (!this.openStandId || !MARKET_STANDS_BY_ID[this.openStandId]) return null;
-    const cols = 6;
-    const rows = 2;
-    const slot = 48;
-    const gap = 6;
-    const pad = 14;
-    const head = 54;
-    const foot = 76;
-    const w = cols * slot + (cols - 1) * gap + pad * 2;
-    const h = head + rows * slot + (rows - 1) * gap + foot;
-    // Just above the stat bars, like the chest panel, so it's a short drag from the hotbar.
-    const panel = { x: Math.round((W - w) / 2), y: Math.max(10, H - 78 - 16 - 22 - 16 - h), w, h };
-    const close = { x: panel.x + w - 30, y: panel.y + 10, w: 22, h: 22 };
-    const slots: Rect[] = [];
-    for (let i = 0; i < cols * rows; i++) {
-      slots.push({ x: panel.x + pad + (i % cols) * (slot + gap), y: panel.y + head + Math.floor(i / cols) * (slot + gap), w: slot, h: slot });
-    }
-    const sell = { x: panel.x + pad, y: panel.y + h - 40, w: w - pad * 2, h: 30 };
-    return { panel, close, sell, slots };
-  }
-
-  /** True anywhere over the open merchant's panel. */
-  isOverMarket(x: number, y: number): boolean {
-    const layout = this.marketLayout(this.canvas.width, this.canvas.height);
-    return !!layout && rectHas(layout.panel, x, y);
-  }
-
-  /** What the basket is worth, and the first item in it this merchant won't buy (if any). */
-  private basketVerdict(stand: MarketStand): { total: number; refused: string | null } {
-    let total = 0;
-    let refused: string | null = null;
-    for (const [item, n] of this.basket()) {
-      const price = stand.buys[item];
-      if (price === undefined) refused ??= item;
-      else total += price * n;
-    }
-    return { total, refused };
-  }
-
-  private drawMarketPanel(W: number, H: number): void {
-    const layout = this.marketLayout(W, H);
-    const stand = this.openStandId ? MARKET_STANDS_BY_ID[this.openStandId] : null;
-    if (!layout || !stand) return;
-    const { ctx } = this;
-    const { panel, close, sell, slots } = layout;
-
-    woodPanel(ctx, panel.x, panel.y, panel.w, panel.h, { seed: 77 });
-    for (let i = 0; i * 14 < panel.w - 8; i++) {
-      ctx.fillStyle = stand.awning[i % 2];
-      ctx.fillRect(panel.x + 4 + i * 14, panel.y + 4, Math.min(14, panel.w - 8 - i * 14), 6);
-    }
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 15px "Courier New"';
-    ctx.fillStyle = '#ffe7b0';
-    ctx.fillText(stand.name, panel.x + 14, panel.y + 24);
-    ctx.font = '11px "Courier New"';
-    ctx.fillStyle = 'rgba(255,240,210,0.7)';
-    ctx.fillText('Drag items here from your hotbar, then Sell', panel.x + 14, panel.y + 41);
-
-    const closeHover = rectHas(close, this.pointerX, this.pointerY);
-    ctx.fillStyle = closeHover ? 'rgba(255,120,100,0.9)' : 'rgba(0,0,0,0.35)';
-    this.pill(close.x, close.y, close.w, close.h, 5);
-    ctx.fill();
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 13px "Courier New"';
-    ctx.fillStyle = '#fff';
-    ctx.fillText('×', close.x + close.w / 2, close.y + close.h / 2 + 1);
-
-    const items = this.basket();
-    const carrying = this.draggingIndex !== null && this.dragMoved && rectHas(panel, this.pointerX, this.pointerY);
-    slots.forEach((r, i) => {
-      ctx.fillStyle = carrying && !items[i] ? 'rgba(241,196,15,0.18)' : 'rgba(0,0,0,0.4)';
-      this.pill(r.x, r.y, r.w, r.h, 6);
-      ctx.fill();
-      const entry = items[i];
-      if (!entry) return;
-      const [item, count] = entry;
-      const bought = stand.buys[item] !== undefined;
-      if (!bought) {
-        ctx.strokeStyle = '#e74c3c';
-        ctx.lineWidth = 2;
-        this.pill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 5);
-        ctx.stroke();
-      } else if (rectHas(r, this.pointerX, this.pointerY)) {
-        ctx.strokeStyle = '#f1c40f';
-        ctx.lineWidth = 2;
-        this.pill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 5);
-        ctx.stroke();
-      }
-      this.drawItemIcon(item, r.x + r.w / 2, r.y + r.h / 2 - 5, 30);
-      ctx.font = 'bold 11px "Courier New"';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#e0e0e0';
-      ctx.fillText(`${count}`, r.x + r.w / 2, r.y + r.h - 8);
-    });
-
-    const { total, refused } = this.basketVerdict(stand);
-    const canSell = items.length > 0 && !refused;
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 11px "Courier New"';
-    let note: string;
-    let noteColor: string;
-    if (refused) {
-      note = `The ${stand.name} doesn't buy ${itemDisplayName(refused)}. Click it to take it back.`;
-      noteColor = '#ff8a7a';
-    } else if (items.length === 0) {
-      note = 'Click an item in the basket to take it back · Shift-drag adds 1';
-      noteColor = 'rgba(255,240,210,0.55)';
-    } else {
-      note = `They'll pay ${total} score for this`;
-      noteColor = '#9fe08a';
-    }
-    ctx.fillStyle = noteColor;
-    ctx.fillText(note, panel.x + panel.w / 2, sell.y - 14, panel.w - 20);
-    this.drawSellButton(sell, canSell ? `Sell  (+${total} score)` : 'Sell', canSell, true);
-  }
-
-  private drawSellButton(r: Rect, label: string, enabled: boolean, big = false): void {
-    const { ctx } = this;
-    const hover = enabled && rectHas(r, this.pointerX, this.pointerY);
-    ctx.fillStyle = !enabled ? 'rgba(0,0,0,0.25)' : hover ? '#f5c542' : big ? '#d9a531' : '#b8862b';
-    this.pill(r.x, r.y, r.w, r.h, 5);
-    ctx.fill();
-    if (enabled) {
-      ctx.fillStyle = 'rgba(255,255,255,0.25)';
-      ctx.fillRect(r.x + 3, r.y + 2, r.w - 6, 2);
-    }
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `bold ${big ? 13 : 10}px "Courier New"`;
-    ctx.fillStyle = enabled ? '#2b1a0a' : 'rgba(255,255,255,0.35)';
-    ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 1);
-  }
-
-  /** The basket item under (x, y), or null. */
-  private hitTestBasket(x: number, y: number): string | null {
-    const layout = this.marketLayout(this.canvas.width, this.canvas.height);
-    if (!layout) return null;
-    const items = this.basket();
-    for (let i = 0; i < layout.slots.length; i++) {
-      if (rectHas(layout.slots[i], x, y)) return items[i]?.[0] ?? null;
-    }
-    return null;
-  }
-
-  /**
-   * A click on the open merchant's panel: Sell (returns what to sell and
-   * empties the basket), take an item back out of the basket, close, or
-   * nothing — null when the click isn't on the panel at all.
-   */
-  hitTestMarket(x: number, y: number): { sell: { itemId: string; count: number }[] } | 'close' | 'panel' | null {
-    const layout = this.marketLayout(this.canvas.width, this.canvas.height);
-    const stand = this.openStandId ? MARKET_STANDS_BY_ID[this.openStandId] : null;
-    if (!layout || !stand || !rectHas(layout.panel, x, y)) return null;
-    if (rectHas(layout.close, x, y)) return 'close';
-    const taken = this.hitTestBasket(x, y);
-    if (taken) {
-      this.staged.delete(taken);
-      return 'panel';
-    }
-    if (rectHas(layout.sell, x, y)) {
-      const items = this.basket();
-      if (items.length > 0 && !this.basketVerdict(stand).refused) {
-        this.staged.clear();
-        return { sell: items.map(([itemId, count]) => ({ itemId, count })) };
-      }
-    }
-    return 'panel';
   }
 
   // ── Tooltips ───────────────────────────────────────────────────────────────
@@ -1645,14 +1407,11 @@ export class HUD {
       itemId = this.hitTestChestItem(x, y);
       if (itemId) count = this.chest.items[itemId] ?? 0;
     }
-    // Over the merchant's basket the tooltip sits beside the panel rather
-    // than above the pointer, where it would cover the merchant's name.
-    let besidePanel: Rect | null = null;
-    if (!itemId && this.openStandId) {
-      itemId = this.hitTestBasket(x, y);
-      if (itemId) {
-        count = this.staged.get(itemId) ?? 0;
-        besidePanel = this.marketLayout(W, H)?.panel ?? null;
+    if (!itemId && this.isMarketOpen()) {
+      const hit = this.marketSlotAt(x, y);
+      if (hit) {
+        itemId = hit.item;
+        count = hit.count;
       }
     }
     if (!itemId) {
@@ -1703,11 +1462,6 @@ export class HUD {
     // Beside the pointer, flipped to stay on screen.
     let tx = x + 16;
     let ty = y - h - 8;
-    if (besidePanel) {
-      tx = besidePanel.x + besidePanel.w + 10;
-      ty = besidePanel.y;
-      if (tx + w > W - 8) tx = besidePanel.x - w - 10;
-    }
     if (tx + w > W - 8) tx = x - w - 16;
     if (ty < 8) ty = y + 20;
     if (ty + h > H - 8) ty = H - 8 - h;
@@ -2891,7 +2645,8 @@ export class HUD {
   }
 
   // ── Trading post ─────────────────────────────────────────────────────────
-  // A one-way vendor: sell berries or wheat for wood/stone/gold/diamond (see
+  // A one-way vendor: sell berries, wheat or fish for wood/stone/gold/diamond, or
+  // anything at all for score on the Market tab (see drawMarketSpread and
   // shared TRADE_OFFERS). Bound as a merchant's ledger in the same leather
   // book as the recipe book and compendium — every offer fits on its one
   // spread (berries on the left, wheat on the right), so the only controls
@@ -2913,6 +2668,7 @@ export class HUD {
       this.bookOpen = false;
       this.bestiaryOpen = false;
       this.qtyInput.value = String(this.tradeQty);
+      this.staged.clear();
     }
   }
 
@@ -2941,7 +2697,7 @@ export class HUD {
     qtyBox: Rect;
     qtyPlus: Rect;
     presets: (Rect & { qty: number })[];
-    tabs: (Rect & { spread: 0 | 1; label: string })[];
+    tabs: (Rect & { spread: TradeSpread; label: string })[];
     left: Rect;
     right: Rect;
     headH: number;
@@ -2951,10 +2707,11 @@ export class HUD {
     const f = this.bookFrame(W, H, 860, 580, 40);
     const headH = 56;
 
-    // Two spreads, picked by the tabs up in the header: crops (berries on
-    // the left, wheat on the right) and fish (any fish on the left, your
-    // catch tallied on the right — see drawTradePanel).
-    const offers = TRADE_OFFERS.filter((o) => (o.give.type === ANY_FISH) === (this.tradeSpread === 1));
+    // Three spreads, picked by the tabs up in the header: crops (berries on
+    // the left, wheat on the right), fish (any fish on the left, your catch
+    // tallied on the right — see drawTradePanel), and the market, which has
+    // no offer rows of its own (see marketLayout).
+    const offers = this.tradeSpread === 2 ? [] : TRADE_OFFERS.filter((o) => (o.give.type === ANY_FISH) === (this.tradeSpread === 1));
     // One page per item you can give, in TRADE_OFFERS order; if there are
     // ever more than two, they share the pages in turn.
     const giveTypes = [...new Set(offers.map((o) => o.give.type))];
@@ -2964,12 +2721,12 @@ export class HUD {
     const perPage = [f.left, f.right].map((p) => offers.filter((o) => pageFor(o.give.type) === p).length);
     const rowH = Math.max(42, Math.min(74, Math.floor((f.left.h - headH - 6) / Math.max(1, ...perPage))));
     const counts = new Map<Rect, number>();
-    const tabs = (['CROPS', 'FISH'] as const).map((label, i) => ({
+    const tabs = (['CROPS', 'FISH', 'MARKET'] as const).map((label, i) => ({
       label,
-      spread: i as 0 | 1,
-      x: f.panel.x + 26 + i * 78,
-      y: f.panel.y + 17,
-      w: 72,
+      spread: i as TradeSpread,
+      x: f.panel.x + 26 + i * 70,
+      y: f.panel.y + 14,
+      w: 66,
       h: 24,
     }));
     const entries = offers.map((offer) => {
@@ -3003,7 +2760,7 @@ export class HUD {
     // open — the panel can move (window resize), and canvas pixel
     // coordinates map 1:1 onto fixed-position CSS pixels the same way
     // ChatBox's own composer does. Hidden the instant the panel isn't.
-    this.qtyInput.style.display = this.tradeOpen ? 'block' : 'none';
+    this.qtyInput.style.display = this.tradeOpen && !this.isMarketOpen() ? 'block' : 'none';
     if (!this.tradeOpen) return;
     const { ctx } = this;
     const { panel, close, qtyMinus, qtyBox, qtyPlus, presets, tabs, left, right, headH, pages, entries } = this.tradeLayout(W, H);
@@ -3026,13 +2783,22 @@ export class HUD {
     ctx.font = 'italic 11px "Courier New"';
     ctx.fillStyle = LEATHER.stitchDark;
     ctx.fillText(
-      this.tradeSpread === 1 ? 'Sell what you catch for what you’d otherwise have to mine' : 'Sell what you grow for what you’d otherwise have to mine',
+      this.tradeSpread === 2
+        ? 'Sell anything you carry for score'
+        : this.tradeSpread === 1
+          ? 'Sell what you catch for what you’d otherwise have to mine'
+          : 'Sell what you grow for what you’d otherwise have to mine',
       panel.x + panel.w / 2,
       panel.y + 47,
     );
     for (const tab of tabs) this.drawLeatherButton(tab, tab.label, { active: this.tradeSpread === tab.spread, font: 'bold 11px "Courier New"' });
 
     this.drawBookSpread(left, right, 21);
+    if (this.isMarketOpen()) {
+      this.drawMarketSpread(W, H);
+      this.drawLeatherButton(close, '✕');
+      return;
+    }
     if (this.tradeSpread === 1) this.drawFishTally(right, headH);
 
     // Page headings: what this page buys from you and how much you have,
@@ -3259,9 +3025,12 @@ export class HUD {
     const tab = tabs.find((t) => rectHas(t, x, y));
     if (tab) {
       this.tradeSpread = tab.spread;
+      this.qtyInput.blur();
       return true;
     }
-    const preset = presets.find((p) => rectHas(p, x, y));
+    // The market has its own presets in the stepper's place (see hitTestMarket).
+    const stepper = !this.isMarketOpen();
+    const preset = stepper && presets.find((p) => rectHas(p, x, y));
     if (preset) {
       this.tradeQty = preset.qty;
       this.qtyInput.value = String(this.tradeQty);
@@ -3271,11 +3040,11 @@ export class HUD {
       this.tradeOpen = false;
       return true;
     }
-    if (rectHas(qtyMinus, x, y)) {
+    if (stepper && rectHas(qtyMinus, x, y)) {
       this.adjustTradeQty(-1);
       return true;
     }
-    if (rectHas(qtyPlus, x, y)) {
+    if (stepper && rectHas(qtyPlus, x, y)) {
       this.adjustTradeQty(1);
       return true;
     }
@@ -3286,6 +3055,209 @@ export class HUD {
   isOverTrade(x: number, y: number): boolean {
     if (this.tradeOpen) return true;
     return rectHas(this.tradeButtonRect(this.canvas.width), x, y);
+  }
+
+  // ── Trading post: Market tab ───────────────────────────────────────────────
+  // Sells anything carried for score (see shared MARKET_PRICES). Left page:
+  // what you're carrying, with the price of each. Right page: the basket.
+  // Goods go in by clicking them or dragging them from the hotbar, come back
+  // out with a click, and only leave the inventory on Sell.
+
+  /** True while the trading post is open on its Market tab. */
+  private isMarketOpen(): boolean {
+    return this.tradeOpen && this.tradeSpread === 2;
+  }
+
+  /** True anywhere over the open Market tab's book — a hotbar item let go here goes in the basket. */
+  private isOverMarket(x: number, y: number): boolean {
+    return this.isMarketOpen() && rectHas(this.tradeLayout(this.canvas.width, this.canvas.height).panel, x, y);
+  }
+
+  /** Adds `count` of an item to the basket (capped at what you own). */
+  stageForSale(itemId: string, count: number): void {
+    if (MARKET_PRICES[itemId] === undefined) return;
+    const next = Math.min(this.inventory[itemId] ?? 0, (this.staged.get(itemId) ?? 0) + count);
+    if (next > 0) this.staged.set(itemId, next);
+  }
+
+  /** The basket's contents, clamped to what's still in the inventory. */
+  private basket(): { item: string; count: number }[] {
+    for (const [item, n] of this.staged) {
+      const have = this.inventory[item] ?? 0;
+      if (have <= 0) this.staged.delete(item);
+      else if (n > have) this.staged.set(item, have);
+    }
+    return [...this.staged].map(([item, count]) => ({ item, count }));
+  }
+
+  /** Everything sellable you carry, in hotbar order, less what's already in the basket. */
+  private marketGoods(): { item: string; count: number }[] {
+    return this.hotbarOrder
+      .filter((item) => MARKET_PRICES[item] !== undefined)
+      .map((item) => ({ item, count: (this.inventory[item] ?? 0) - (this.staged.get(item) ?? 0) }));
+  }
+
+  /** One place for both drawing and hit-tests, like tradeLayout. */
+  private marketLayout(W: number, H: number): {
+    goods: (Rect & { item: string; count: number })[];
+    basket: (Rect & { item: string; count: number })[];
+    adds: (Rect & { add: number; label: string })[];
+    sell: Rect;
+  } {
+    const { left, right, headH, qtyMinus, panel } = this.tradeLayout(W, H);
+    const goods = this.marketGoods();
+    const cols = 5;
+    // Both pages share one grid size, with extra rows only if you somehow
+    // carry more kinds of item than the usual hotbar holds.
+    const rows = Math.max(4, Math.ceil(goods.length / cols));
+    const gap = 6;
+    const pad = 12;
+    const sellH = 34;
+    const cellW = (left.w - pad * 2 - gap * (cols - 1)) / cols;
+    const cellH = Math.min(78, (left.h - headH - sellH - pad * 2 - gap * (rows - 1)) / rows);
+    const grid = <T,>(page: Rect, items: T[]): (Rect & T)[] =>
+      items.map((it, i) => ({
+        ...it,
+        x: page.x + pad + (i % cols) * (cellW + gap),
+        y: page.y + headH + Math.floor(i / cols) * (cellH + gap),
+        w: cellW,
+        h: cellH,
+      }));
+
+    const addW = 44;
+    const values = [1, 10, 100, Infinity];
+    const addX = panel.x + panel.w / 2 - (values.length * (addW + 4) - 4) / 2 + 18;
+    return {
+      goods: grid(left, goods),
+      basket: grid(right, this.basket()),
+      adds: values.map((add, i) => ({
+        add,
+        label: add === Infinity ? 'ALL' : `×${add}`,
+        x: addX + i * (addW + 4),
+        y: qtyMinus.y,
+        w: addW,
+        h: qtyMinus.h,
+      })),
+      sell: { x: right.x + pad, y: right.y + right.h - pad - sellH, w: right.w - pad * 2, h: sellH },
+    };
+  }
+
+  private drawMarketSpread(W: number, H: number): void {
+    const { ctx } = this;
+    const { panel, left, right, headH, qtyMinus } = this.tradeLayout(W, H);
+    const { goods, basket, adds, sell } = this.marketLayout(W, H);
+
+    const heading = (page: Rect, title: string, note: string): void => {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 14px "Courier New"';
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fillText(title, page.x + 16, page.y + 17);
+      ctx.globalAlpha = 0.5;
+      ctx.fillRect(page.x + 8, page.y + 32, page.w - 16, 1);
+      ctx.globalAlpha = 1;
+      ctx.font = 'italic 10px "Courier New"';
+      ctx.fillStyle = LEATHER.inkDim;
+      ctx.fillText(note, page.x + 16, page.y + headH - 12, page.w - 32);
+    };
+    heading(left, 'YOUR GOODS', goods.length > 0 ? 'Click something to put it in the basket.' : 'Nothing to sell yet. Go and gather something.');
+    heading(right, 'BASKET', basket.length > 0 ? 'Click something to take it back.' : 'Empty. Click your goods or drag them here.');
+
+    for (const g of goods) this.drawMarketSlot(g, `${formatCount(MARKET_PRICES[g.item])} each`, g.count > 0);
+    let total = 0;
+    for (const b of basket) {
+      const worth = MARKET_PRICES[b.item] * b.count;
+      total += worth;
+      this.drawMarketSlot(b, `+${formatCount(worth)}`, true);
+    }
+
+    // The basket's edge lights up while something is carried over the book.
+    if (this.draggingIndex !== null && this.dragMoved && rectHas(panel, this.pointerX, this.pointerY)) {
+      ctx.strokeStyle = LEATHER.good;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(right.x + 5, right.y + 5, right.w - 10, right.h - 10);
+    }
+
+    const ready = basket.length > 0;
+    const hover = ready && this.pointerInside(sell.x, sell.y, sell.w, sell.h);
+    ctx.globalAlpha = ready ? 1 : 0.4;
+    ctx.fillStyle = hover ? LEATHER.good : 'rgba(0,0,0,0)';
+    ctx.fill(pixelRoundRect(sell.x, sell.y, sell.w, sell.h, 3));
+    ctx.strokeStyle = ready ? LEATHER.good : LEATHER.inkDim;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sell.x + 1, sell.y + 1, sell.w - 2, sell.h - 2);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 14px "Courier New"';
+    ctx.fillStyle = hover ? LEATHER.page : ready ? LEATHER.good : LEATHER.inkDim;
+    ctx.fillText(ready ? `SELL FOR ${total.toLocaleString('en-US')} SCORE` : 'SELL', sell.x + sell.w / 2, sell.y + sell.h / 2 + 1);
+    ctx.globalAlpha = 1;
+
+    ctx.font = 'bold 10px "Courier New"';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = LEATHER.stitch;
+    ctx.fillText('ADD', adds[0].x - 8, qtyMinus.y + qtyMinus.h / 2 + 1);
+    for (const a of adds) this.drawLeatherButton(a, a.label, { active: this.marketAdd === a.add, font: 'bold 10px "Courier New"' });
+    this.drawBookHint(panel, qtyMinus.y, adds[0].x - 34, 'ADD sets how many each click moves. Shift adds 1. V or Esc closes.');
+  }
+
+  /** One item's cell on either page: icon, how many, and what it's worth. */
+  private drawMarketSlot(r: Rect & { item: string; count: number }, price: string, enabled: boolean): void {
+    const { ctx } = this;
+    const hover = enabled && this.pointerInside(r.x, r.y, r.w, r.h);
+    ctx.globalAlpha = hover ? 0.9 : 0.5;
+    ctx.fillStyle = LEATHER.pageShade;
+    ctx.fill(pixelRoundRect(r.x, r.y, r.w, r.h, 3));
+    ctx.globalAlpha = hover ? 1 : 0.35;
+    ctx.strokeStyle = hover ? LEATHER.good : LEATHER.inkDim;
+    ctx.lineWidth = hover ? 2 : 1;
+    ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+    ctx.globalAlpha = enabled ? 1 : 0.35;
+    this.drawItemIcon(r.item, r.x + r.w / 2, r.y + (r.h - 28) / 2 + 1, Math.min(32, r.h - 34));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 12px "Courier New"';
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillText(`×${formatCount(r.count)}`, r.x + r.w / 2, r.y + r.h - 21);
+    ctx.font = '10px "Courier New"';
+    ctx.fillStyle = LEATHER.good;
+    ctx.fillText(price, r.x + r.w / 2, r.y + r.h - 9);
+    ctx.globalAlpha = 1;
+  }
+
+  /** The goods or basket cell under (x, y), or null. */
+  private marketSlotAt(x: number, y: number): { page: 'goods' | 'basket'; item: string; count: number } | null {
+    const { goods, basket } = this.marketLayout(this.canvas.width, this.canvas.height);
+    const g = goods.find((r) => rectHas(r, x, y));
+    if (g) return { page: 'goods', item: g.item, count: g.count };
+    const b = basket.find((r) => rectHas(r, x, y));
+    return b ? { page: 'basket', item: b.item, count: b.count } : null;
+  }
+
+  /**
+   * A click on the open Market tab: moves goods in or out of the basket,
+   * picks how many a click adds (`one` — Shift held — always adds just one),
+   * or sells. Returns what to sell (nothing, for every other click that hit
+   * something), or null when it landed on none of these.
+   */
+  hitTestMarket(x: number, y: number, one: boolean): { sell: { itemId: string; count: number }[] } | null {
+    if (!this.isMarketOpen()) return null;
+    const { adds, sell } = this.marketLayout(this.canvas.width, this.canvas.height);
+    const add = adds.find((a) => rectHas(a, x, y));
+    if (add) {
+      this.marketAdd = add.add;
+      return { sell: [] };
+    }
+    const slot = this.marketSlotAt(x, y);
+    if (slot) {
+      if (slot.page === 'basket') this.staged.delete(slot.item);
+      else if (slot.count > 0) this.stageForSale(slot.item, one ? 1 : this.marketAdd);
+      return { sell: [] };
+    }
+    const items = this.basket();
+    if (!rectHas(sell, x, y) || items.length === 0) return null;
+    this.staged.clear();
+    return { sell: items.map(({ item, count }) => ({ itemId: item, count })) };
   }
 
   // ── Chat log ───────────────────────────────────────────────────────────────
@@ -3503,24 +3475,6 @@ export class HUD {
     ctx.fillStyle = 'rgba(16,40,16,0.45)';
     for (const r of state.resources) {
       ctx.fillRect(Math.round(toMapX(r.x)), Math.round(toMapY(r.y)), 1, 1);
-    }
-
-    // The central marketplace — always marked, so it's easy to find.
-    {
-      const cx = toMapX(MARKET_X);
-      const cy = toMapY(MARKET_Y);
-      const r = Math.max(3, (MARKET_RADIUS / MAP_SIZE) * size);
-      ctx.fillStyle = 'rgba(196,170,120,0.85)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#e74c3c';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = '#e74c3c';
-      ctx.fillRect(Math.round(cx) - 2, Math.round(cy) - 2, 4, 2);
-      ctx.fillStyle = '#f1c40f';
-      ctx.fillRect(Math.round(cx) - 2, Math.round(cy), 4, 2);
     }
 
     // Structures you can see, in ember orange — an island treasure chest

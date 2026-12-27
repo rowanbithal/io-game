@@ -189,7 +189,7 @@ const ITEM_NOTES: Record<string, string> = {
   berry: 'Foraged growing wild — plains bushes and dark-forest ones alike. A quick bite, not a real meal.',
   mushroom: 'Foraged growing wild in the shade.',
   [ICE_ID]: 'Mined from ice formations in the frozen tundra — a pickaxe multiplies the yield. Melt it into a flask of water or pack it into an ice pack.',
-  cactus: 'Cut from desert cacti — mind the spines, walking into one hurts. Sells for a good price at the marketplace.',
+  cactus: 'Cut from desert cacti — mind the spines, walking into one hurts. Sells for a good price at the trading post.',
   [FUR_ID]: 'The white winter coat of an arctic fox, from the frozen tundra.',
 };
 

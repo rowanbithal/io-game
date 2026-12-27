@@ -185,7 +185,7 @@ export const DIAMOND_SPAN = 90;
 export const ICE_SPAN = 70;
 // A desert cactus — solid like a rock, but spiny: walking into one hurts
 // (see CACTUS_CONTACT_DAMAGE and Game.hurtOnCacti). Chopped down for the
-// 'cactus' item, which sells for a good price at the marketplace.
+// 'cactus' item, which sells for a good price at the trading post.
 export const CACTUS_SPAN = 60;
 
 // Collision radii scaled to the larger footprints above (berries/mushrooms
