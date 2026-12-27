@@ -8,13 +8,13 @@ import {
 } from '@io-game/shared';
 
 /** Share of its random drift a price loses each tick, so it never wanders off for good. */
-const DRIFT_PULL = 0.04;
+const DRIFT_PULL = 0.06;
 /** Size of the random step each tick (standard deviation, as a fraction of the price). */
-const DRIFT_STEP = 0.05;
+const DRIFT_STEP = 0.06;
 /** The drift alone never takes a price further than this factor from the usual one. */
 const DRIFT_MAX = Math.log(1.6);
 /** Share of the sold goods the market absorbs each tick — a glut halves in about four minutes. */
-const SUPPLY_RECOVERY = 0.03;
+const SUPPLY_RECOVERY = 0.045;
 
 interface Quote {
   /** Random part of the price, as a log factor on the usual price. */

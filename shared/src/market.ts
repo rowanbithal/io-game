@@ -69,9 +69,9 @@ export interface MarketSellRequest {
 // Sell button quotes exactly what the server hands over.
 
 /** Seconds between two price moves, and so between two points on the graph. */
-export const MARKET_TICK_SECONDS = 10;
+export const MARKET_TICK_SECONDS = 15;
 /** How many past prices are kept per item — ten minutes' worth. */
-export const MARKET_HISTORY_POINTS = 61;
+export const MARKET_HISTORY_POINTS = 41;
 /** However much is sold, a price never falls below this share of the usual one. */
 export const MARKET_PRICE_FLOOR = 0.3;
 
