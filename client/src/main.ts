@@ -200,6 +200,9 @@ class ClientGame {
       setTimeout(() => this.showDeathScreen(info), DEATH_CINEMATIC_MS * 0.6);
     });
 
+    this.network.onMarketHistory((payload) => this.hud.setMarketHistory(payload));
+    this.network.onMarketPrices((payload) => this.hud.updateMarketPrices(payload));
+
     this.network.onSystem((text) => {
       this.hud.notify(text, '#56c9ff');
     });
@@ -422,12 +425,11 @@ class ClientGame {
       // recipe book/craft test just above.
       if (this.hud.handleTradeClick(x, y)) return true;
 
-      // Its Market tab: Sell sends the whole basket, anything else on the
-      // spread only moves goods in and out of it.
-      const market = this.hud.hitTestMarket(x, y, this.shiftHeld);
+      // Its Market tab: clicking an item shows its price, Sell sells it.
+      const market = this.hud.hitTestMarket(x, y);
       if (market) {
-        for (const { itemId, count } of market.sell) this.network.marketSell(itemId, count);
-        sound.play(market.sell.length > 0 ? 'pickup' : 'click');
+        if (market !== 'picked') this.network.marketSell(market.itemId, market.count);
+        sound.play(market === 'picked' ? 'click' : 'pickup');
         return true;
       }
 
@@ -446,9 +448,9 @@ class ClientGame {
       const result = this.hud.endHotbarDrag(x, y);
       if (result?.action === 'eat') this.network.eat(result.itemId);
       else if (result?.action === 'equip') this.network.equip(result.itemId);
-      else if (result?.action === 'stage') {
-        // Dropped into the trading post's sell basket — the whole stack, or one with Shift.
-        this.hud.stageForSale(result.itemId, this.shiftHeld ? 1 : this.hud.getItemCount(result.itemId));
+      else if (result?.action === 'price') {
+        // Let go over the Market tab: show that item's price there.
+        this.hud.pickMarketItem(result.itemId);
         sound.play('click');
       } else if (result?.action === 'drop') {
         // Dragged out of the hotbar and let go over the world: the whole

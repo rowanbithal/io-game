@@ -254,8 +254,10 @@ import {
   DIAMOND_MAX_Y,
   MARKET_PRICES,
   MarketSellRequest,
+  MarketPricesPayload,
 } from '@io-game/shared';
 
+import { Market } from './Market';
 import { ServerPlayer } from './entities/Player';
 import { ServerResource } from './entities/Resource';
 import { ServerStructure, WORLD_OWNER } from './entities/Structure';
@@ -610,6 +612,8 @@ export class Game {
   /** Set by index.ts; best scores feed the homepage's weekly board (see recordScore). */
   leaderboard: Leaderboard | null = null;
   private leaderboardTimer: NodeJS.Timeout | null = null;
+  /** Live prices for the trading post's Market tab. */
+  private readonly market = new Market();
   private readonly players = new Map<string, ServerPlayer>();
   private readonly inventories = new Map<string, Map<string, number>>();
   /** Seconds until each player can be pricked by a cactus again (see hurtOnCacti). */
@@ -751,6 +755,7 @@ export class Game {
 
     const payload: JoinedPayload = { id: socket.id, mapSize: MAP_SIZE, lakes: this.world.lakes, islands: this.world.islands };
     socket.emit('joined', payload);
+    socket.emit('marketHistory', this.market.snapshot());
     console.log(`[Game] + ${sanitised} (${socket.id})`);
   }
 
@@ -1188,8 +1193,8 @@ export class Game {
 
   /**
    * Sells items for score from the trading post's Market tab (see
-   * MARKET_PRICES in shared/market.ts) — works from anywhere, like
-   * handleTrade. `count` is clamped down to what's actually in the inventory.
+   * Market for how prices move) — works from anywhere, like handleTrade.
+   * Selling pushes the item's price down for everyone. `count` is clamped down to what's actually in the inventory.
    */
   handleMarketSell(id: string, { itemId, count }: MarketSellRequest): void {
     if (this.spectators.has(id)) return;
@@ -1198,7 +1203,6 @@ export class Game {
     if (!player || !inv) return;
 
     if (typeof itemId !== 'string' || !Object.prototype.hasOwnProperty.call(MARKET_PRICES, itemId)) return;
-    const price = MARKET_PRICES[itemId];
 
     const owned = inv.get(itemId) ?? 0;
     const qty = Math.min(owned, Math.max(1, Math.floor(Number(count)) || 1));
@@ -1206,9 +1210,15 @@ export class Game {
 
     if (owned - qty > 0) inv.set(itemId, owned - qty);
     else inv.delete(itemId);
-    const earned = price * qty;
+    const earned = this.market.sell(itemId, qty);
     player.score += earned;
-    this.sendInventory(player, `Sold ${qty} ${itemId.replace(/_/g, ' ')} for ${earned} score`);
+    this.broadcastMarket({ prices: { [itemId]: this.market.price(itemId) }, tick: false });
+    this.sendInventory(player, `Sold ${qty} ${itemId.replace(/_/g, ' ')} for ${earned.toFixed(earned < 10 ? 1 : 0)} score`);
+  }
+
+  /** Sends new prices to everyone in the game (not the menu-screen lobby). */
+  private broadcastMarket(payload: MarketPricesPayload): void {
+    this.io.except(LOBBY_ROOM).emit('marketPrices', payload);
   }
 
   /**
@@ -1808,6 +1818,8 @@ export class Game {
     // Day/night cycle
     this.dayTime = (this.dayTime + dt / DAY_DURATION) % 1;
     const isDay = isDaytime(this.dayTime);
+
+    if (this.market.update(dt)) this.broadcastMarket({ prices: this.market.prices(), tick: true });
 
     // Update world (resource respawning)
     this.world.update(dt, (x, y, type, sizeScale) => this.isRespawnBlocked(x, y, type, sizeScale));

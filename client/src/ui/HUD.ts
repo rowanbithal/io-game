@@ -79,6 +79,11 @@ import {
   BANDAGE_ID,
   BEDROLL_ID,
   MARKET_PRICES,
+  MARKET_TICK_SECONDS,
+  MARKET_HISTORY_POINTS,
+  MarketHistoryPayload,
+  MarketPricesPayload,
+  marketSale,
 } from '@io-game/shared';
 import {
   drawCampfireSprite,
@@ -188,7 +193,7 @@ interface HotbarSlotAction {
 }
 
 /** What letting go of a hotbar drag should do: a plain click's action, or a drop onto the ground. */
-type HotbarDragResult = HotbarSlotAction | { action: 'drop'; itemId: string } | { action: 'stage'; itemId: string };
+type HotbarDragResult = HotbarSlotAction | { action: 'drop'; itemId: string } | { action: 'price'; itemId: string };
 
 // How far (screen px) the pointer has to travel from where a hotbar press
 // started before it counts as a drag rather than a click — so a click on food
@@ -419,6 +424,20 @@ function formatCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}m`;
 }
 
+/** A market price or takings, with cents only where they matter. */
+function formatPrice(n: number): string {
+  return n < 10 ? n.toFixed(2) : n < 100 ? n.toFixed(1) : Math.round(n).toLocaleString('en-US');
+}
+
+/** Moves under half a percent count as steady. */
+function trendArrow(trend: number): string {
+  return trend > 0.005 ? '▲' : trend < -0.005 ? '▼' : '';
+}
+
+function trendInk(trend: number): string {
+  return trend > 0.005 ? LEATHER.good : trend < -0.005 ? LEATHER.bad : LEATHER.inkDim;
+}
+
 function rectHas(r: Rect, x: number, y: number): boolean {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
@@ -502,11 +521,11 @@ export class HUD {
   // chest the player is close enough to use with C, if any (see render).
   private chest: ChestPayload | null = null;
   private nearChest: StructureState | null = null;
-  // Goods put in the Market tab's basket, waiting for Sell — they stay in
-  // the inventory until the sale goes through (see stageForSale).
-  private staged = new Map<string, number>();
-  /** How many of a stack one click moves into the basket — the Market tab's presets. */
-  private marketAdd = Infinity;
+  // The Market tab: live prices and their recent past, from the server, and
+  // the item whose graph is showing.
+  private marketNow: Record<string, number> = {};
+  private marketHistory: Record<string, number[]> = {};
+  private marketItem: string | null = null;
   // Out in the rain right now (and not by a fire) — the temperature bar
   // shows the cap it imposes (see RAIN_MAX_TEMPERATURE).
   private rainCapped = false;
@@ -705,8 +724,8 @@ export class HUD {
       return null;
     }
     if (this.isNearHotbar(x, y)) return null;
-    // Let go over the trading post's Market tab: it goes into the basket instead of onto the ground.
-    if (this.isOverMarket(x, y)) return { action: 'stage', itemId: item };
+    // Let go over the trading post's Market tab: it's priced up there instead of landing on the ground.
+    if (this.isOverMarket(x, y)) return { action: 'price', itemId: item };
     return { action: 'drop', itemId: item };
   }
 
@@ -756,7 +775,7 @@ export class HUD {
 
     if (dropping) {
       const over = this.isOverMarket(x, y);
-      const label = over ? (this.dropOneHeld && count > 1 ? 'Add 1' : 'Add') : this.dropOneHeld && count > 1 ? 'Drop 1' : 'Drop';
+      const label = over ? 'Price' : this.dropOneHeld && count > 1 ? 'Drop 1' : 'Drop';
       ctx.font = 'bold 11px "Courier New"';
       ctx.strokeText(label, x, y + 32);
       ctx.fillStyle = '#f1c40f';
@@ -1408,7 +1427,7 @@ export class HUD {
       if (itemId) count = this.chest.items[itemId] ?? 0;
     }
     if (!itemId && this.isMarketOpen()) {
-      const hit = this.marketSlotAt(x, y);
+      const hit = this.marketLayout(W, H).goods.find((r) => rectHas(r, x, y));
       if (hit) {
         itemId = hit.item;
         count = hit.count;
@@ -2668,7 +2687,6 @@ export class HUD {
       this.bookOpen = false;
       this.bestiaryOpen = false;
       this.qtyInput.value = String(this.tradeQty);
-      this.staged.clear();
     }
   }
 
@@ -2679,7 +2697,11 @@ export class HUD {
 
   /** Nudges the quantity stepper by `delta`, clamped to [1, MAX_TRADE_QUANTITY] — see qtyMinus/qtyPlus below. */
   private adjustTradeQty(delta: number): void {
-    this.tradeQty = Math.max(1, Math.min(MAX_TRADE_QUANTITY, this.tradeQty + delta));
+    this.setTradeQty(this.tradeQty + delta);
+  }
+
+  private setTradeQty(qty: number): void {
+    this.tradeQty = Math.max(1, Math.min(MAX_TRADE_QUANTITY, qty));
     this.qtyInput.value = String(this.tradeQty);
   }
 
@@ -2696,7 +2718,7 @@ export class HUD {
     qtyMinus: Rect;
     qtyBox: Rect;
     qtyPlus: Rect;
-    presets: (Rect & { qty: number })[];
+    presets: (Rect & { qty: number; label: string })[];
     tabs: (Rect & { spread: TradeSpread; label: string })[];
     left: Rect;
     right: Rect;
@@ -2741,7 +2763,8 @@ export class HUD {
     const boxW = 64;
     const presetW = 40;
     const gap = 6;
-    const presetVals = [1, 10, 100];
+    const presetVals = [1, 10, 100].map((qty) => ({ qty, label: `×${qty}` }));
+    if (this.tradeSpread === 2) presetVals.push({ qty: Math.max(1, this.marketItem ? this.inventory[this.marketItem] ?? 0 : 0), label: 'ALL' });
     const total = btn + gap + boxW + gap + btn + 16 + presetVals.length * presetW + (presetVals.length - 1) * 4;
     let cx = f.panel.x + f.panel.w / 2 - total / 2 + 18;
     const qtyMinus: Rect = { x: cx, y: f.navY, w: btn, h: btn };
@@ -2750,7 +2773,7 @@ export class HUD {
     cx += boxW + gap;
     const qtyPlus: Rect = { x: cx, y: f.navY, w: btn, h: btn };
     cx += btn + 16;
-    const presets = presetVals.map((qty, i) => ({ qty, x: cx + i * (presetW + 4), y: f.navY, w: presetW, h: btn }));
+    const presets = presetVals.map((p, i) => ({ ...p, x: cx + i * (presetW + 4), y: f.navY, w: presetW, h: btn }));
 
     return { panel: f.panel, close: f.close, qtyMinus, qtyBox, qtyPlus, presets, tabs, left: f.left, right: f.right, headH, pages, entries };
   }
@@ -2760,7 +2783,7 @@ export class HUD {
     // open — the panel can move (window resize), and canvas pixel
     // coordinates map 1:1 onto fixed-position CSS pixels the same way
     // ChatBox's own composer does. Hidden the instant the panel isn't.
-    this.qtyInput.style.display = this.tradeOpen && !this.isMarketOpen() ? 'block' : 'none';
+    this.qtyInput.style.display = this.tradeOpen ? 'block' : 'none';
     if (!this.tradeOpen) return;
     const { ctx } = this;
     const { panel, close, qtyMinus, qtyBox, qtyPlus, presets, tabs, left, right, headH, pages, entries } = this.tradeLayout(W, H);
@@ -2784,7 +2807,7 @@ export class HUD {
     ctx.fillStyle = LEATHER.stitchDark;
     ctx.fillText(
       this.tradeSpread === 2
-        ? 'Sell anything you carry for score'
+        ? 'Prices drift, and fall when players sell. Pick your moment.'
         : this.tradeSpread === 1
           ? 'Sell what you catch for what you’d otherwise have to mine'
           : 'Sell what you grow for what you’d otherwise have to mine',
@@ -2796,8 +2819,6 @@ export class HUD {
     this.drawBookSpread(left, right, 21);
     if (this.isMarketOpen()) {
       this.drawMarketSpread(W, H);
-      this.drawLeatherButton(close, '✕');
-      return;
     }
     if (this.tradeSpread === 1) this.drawFishTally(right, headH);
 
@@ -2840,10 +2861,10 @@ export class HUD {
     ctx.fillText('QTY', qtyMinus.x - 8, qtyMinus.y + qtyMinus.h / 2 + 1);
     this.drawLeatherButton(qtyMinus, '−', { font: 'bold 13px "Courier New"' });
     this.drawLeatherButton(qtyPlus, '+', { font: 'bold 13px "Courier New"' });
-    for (const p of presets) this.drawLeatherButton(p, `×${p.qty}`, { active: this.tradeQty === p.qty, font: 'bold 10px "Courier New"' });
+    for (const p of presets) this.drawLeatherButton(p, p.label, { active: this.tradeQty === p.qty, font: 'bold 10px "Courier New"' });
 
     this.drawLeatherButton(close, '✕');
-    this.drawBookHint(panel, qtyMinus.y, qtyMinus.x - 34, 'Click a green-marked offer to trade. QTY multiplies every offer. V or Esc closes.');
+    this.drawBookHint(panel, qtyMinus.y, qtyMinus.x - 34, this.isMarketOpen() ? 'QTY is how many to sell. Selling a lot at once lowers the price.' : 'Click a green-marked offer to trade. QTY multiplies every offer. V or Esc closes.');
   }
 
   /**
@@ -3024,27 +3045,26 @@ export class HUD {
     const { panel, close, qtyMinus, qtyPlus, presets, tabs } = this.tradeLayout(this.canvas.width, this.canvas.height);
     const tab = tabs.find((t) => rectHas(t, x, y));
     if (tab) {
+      // A quantity picked for one kind of deal rarely suits another.
+      if (tab.spread !== this.tradeSpread) this.setTradeQty(1);
       this.tradeSpread = tab.spread;
       this.qtyInput.blur();
       return true;
     }
-    // The market has its own presets in the stepper's place (see hitTestMarket).
-    const stepper = !this.isMarketOpen();
-    const preset = stepper && presets.find((p) => rectHas(p, x, y));
+    const preset = presets.find((p) => rectHas(p, x, y));
     if (preset) {
-      this.tradeQty = preset.qty;
-      this.qtyInput.value = String(this.tradeQty);
+      this.setTradeQty(preset.qty);
       return true;
     }
     if (rectHas(close, x, y) || !rectHas(panel, x, y)) {
       this.tradeOpen = false;
       return true;
     }
-    if (stepper && rectHas(qtyMinus, x, y)) {
+    if (rectHas(qtyMinus, x, y)) {
       this.adjustTradeQty(-1);
       return true;
     }
-    if (stepper && rectHas(qtyPlus, x, y)) {
+    if (rectHas(qtyPlus, x, y)) {
       this.adjustTradeQty(1);
       return true;
     }
@@ -3058,127 +3078,153 @@ export class HUD {
   }
 
   // ── Trading post: Market tab ───────────────────────────────────────────────
-  // Sells anything carried for score (see shared MARKET_PRICES). Left page:
-  // what you're carrying, with the price of each. Right page: the basket.
-  // Goods go in by clicking them or dragging them from the hotbar, come back
-  // out with a click, and only leave the inventory on Sell.
+  // Sells anything carried for score, at prices that drift and react to what
+  // players sell (see server/src/Market.ts). Left page: what you're carrying
+  // and today's prices. Right page: the picked item's price graph, and Sell.
 
   /** True while the trading post is open on its Market tab. */
   private isMarketOpen(): boolean {
     return this.tradeOpen && this.tradeSpread === 2;
   }
 
-  /** True anywhere over the open Market tab's book — a hotbar item let go here goes in the basket. */
+  /** True anywhere over the open Market tab's book — a hotbar item let go here is priced up. */
   private isOverMarket(x: number, y: number): boolean {
     return this.isMarketOpen() && rectHas(this.tradeLayout(this.canvas.width, this.canvas.height).panel, x, y);
   }
 
-  /** Adds `count` of an item to the basket (capped at what you own). */
-  stageForSale(itemId: string, count: number): void {
-    if (MARKET_PRICES[itemId] === undefined) return;
-    const next = Math.min(this.inventory[itemId] ?? 0, (this.staged.get(itemId) ?? 0) + count);
-    if (next > 0) this.staged.set(itemId, next);
+  setMarketHistory({ history, prices }: MarketHistoryPayload): void {
+    this.marketHistory = history;
+    this.marketNow = prices;
   }
 
-  /** The basket's contents, clamped to what's still in the inventory. */
-  private basket(): { item: string; count: number }[] {
-    for (const [item, n] of this.staged) {
-      const have = this.inventory[item] ?? 0;
-      if (have <= 0) this.staged.delete(item);
-      else if (n > have) this.staged.set(item, have);
+  updateMarketPrices({ prices, tick }: MarketPricesPayload): void {
+    Object.assign(this.marketNow, prices);
+    if (!tick) return;
+    for (const [id, price] of Object.entries(prices)) {
+      const past = (this.marketHistory[id] ??= []);
+      past.push(price);
+      if (past.length > MARKET_HISTORY_POINTS) past.shift();
     }
-    return [...this.staged].map(([item, count]) => ({ item, count }));
   }
 
-  /** Everything sellable you carry, in hotbar order, less what's already in the basket. */
-  private marketGoods(): { item: string; count: number }[] {
-    return this.hotbarOrder
-      .filter((item) => MARKET_PRICES[item] !== undefined)
-      .map((item) => ({ item, count: (this.inventory[item] ?? 0) - (this.staged.get(item) ?? 0) }));
+  /** Shows an item's price graph on the Market tab. */
+  pickMarketItem(itemId: string): void {
+    if (MARKET_PRICES[itemId] === undefined || itemId === this.marketItem) return;
+    this.marketItem = itemId;
+    this.setTradeQty(1);
+  }
+
+  private marketPrice(itemId: string): number {
+    return this.marketNow[itemId] ?? MARKET_PRICES[itemId];
+  }
+
+  /** How far an item's price has moved over the last minute, as a fraction. */
+  private marketTrend(itemId: string): number {
+    const past = this.marketHistory[itemId] ?? [];
+    const before = past[Math.max(0, past.length - 1 - Math.round(60 / MARKET_TICK_SECONDS))];
+    return before ? this.marketPrice(itemId) / before - 1 : 0;
+  }
+
+  /** How many Sell would sell: the quantity asked for, or all you have if that's less. */
+  private marketSellCount(): number {
+    return this.marketItem ? Math.min(this.tradeQty, this.inventory[this.marketItem] ?? 0) : 0;
   }
 
   /** One place for both drawing and hit-tests, like tradeLayout. */
-  private marketLayout(W: number, H: number): {
-    goods: (Rect & { item: string; count: number })[];
-    basket: (Rect & { item: string; count: number })[];
-    adds: (Rect & { add: number; label: string })[];
-    sell: Rect;
-  } {
-    const { left, right, headH, qtyMinus, panel } = this.tradeLayout(W, H);
-    const goods = this.marketGoods();
+  private marketLayout(W: number, H: number): { goods: (Rect & { item: string; count: number })[]; plot: Rect; sell: Rect } {
+    const { left, right, headH } = this.tradeLayout(W, H);
+    const items = this.hotbarOrder.filter((item) => MARKET_PRICES[item] !== undefined);
     const cols = 5;
-    // Both pages share one grid size, with extra rows only if you somehow
-    // carry more kinds of item than the usual hotbar holds.
-    const rows = Math.max(4, Math.ceil(goods.length / cols));
+    // Extra rows only if you somehow carry more kinds of item than the usual hotbar holds.
+    const rows = Math.max(4, Math.ceil(items.length / cols));
     const gap = 6;
     const pad = 12;
-    const sellH = 34;
     const cellW = (left.w - pad * 2 - gap * (cols - 1)) / cols;
-    const cellH = Math.min(78, (left.h - headH - sellH - pad * 2 - gap * (rows - 1)) / rows);
-    const grid = <T,>(page: Rect, items: T[]): (Rect & T)[] =>
-      items.map((it, i) => ({
-        ...it,
-        x: page.x + pad + (i % cols) * (cellW + gap),
-        y: page.y + headH + Math.floor(i / cols) * (cellH + gap),
+    const cellH = Math.min(78, (left.h - headH - pad - gap * (rows - 1)) / rows);
+    const sellH = 34;
+    const sell: Rect = { x: right.x + pad, y: right.y + right.h - pad - sellH, w: right.w - pad * 2, h: sellH };
+    const plotTop = right.y + 84;
+    return {
+      goods: items.map((item, i) => ({
+        item,
+        count: this.inventory[item] ?? 0,
+        x: left.x + pad + (i % cols) * (cellW + gap),
+        y: left.y + headH + Math.floor(i / cols) * (cellH + gap),
         w: cellW,
         h: cellH,
-      }));
-
-    const addW = 44;
-    const values = [1, 10, 100, Infinity];
-    const addX = panel.x + panel.w / 2 - (values.length * (addW + 4) - 4) / 2 + 18;
-    return {
-      goods: grid(left, goods),
-      basket: grid(right, this.basket()),
-      adds: values.map((add, i) => ({
-        add,
-        label: add === Infinity ? 'ALL' : `×${add}`,
-        x: addX + i * (addW + 4),
-        y: qtyMinus.y,
-        w: addW,
-        h: qtyMinus.h,
       })),
-      sell: { x: right.x + pad, y: right.y + right.h - pad - sellH, w: right.w - pad * 2, h: sellH },
+      // Room for the price scale on the left, the time scale below, and the sale's small print under that.
+      plot: { x: right.x + 50, y: plotTop, w: right.w - 50 - 20, h: Math.max(40, sell.y - 52 - plotTop) },
+      sell,
     };
   }
 
   private drawMarketSpread(W: number, H: number): void {
     const { ctx } = this;
-    const { panel, left, right, headH, qtyMinus } = this.tradeLayout(W, H);
-    const { goods, basket, adds, sell } = this.marketLayout(W, H);
-
-    const heading = (page: Rect, title: string, note: string): void => {
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.font = 'bold 14px "Courier New"';
-      ctx.fillStyle = LEATHER.ink;
-      ctx.fillText(title, page.x + 16, page.y + 17);
-      ctx.globalAlpha = 0.5;
-      ctx.fillRect(page.x + 8, page.y + 32, page.w - 16, 1);
-      ctx.globalAlpha = 1;
-      ctx.font = 'italic 10px "Courier New"';
-      ctx.fillStyle = LEATHER.inkDim;
-      ctx.fillText(note, page.x + 16, page.y + headH - 12, page.w - 32);
-    };
-    heading(left, 'YOUR GOODS', goods.length > 0 ? 'Click something to put it in the basket.' : 'Nothing to sell yet. Go and gather something.');
-    heading(right, 'BASKET', basket.length > 0 ? 'Click something to take it back.' : 'Empty. Click your goods or drag them here.');
-
-    for (const g of goods) this.drawMarketSlot(g, `${formatCount(MARKET_PRICES[g.item])} each`, g.count > 0);
-    let total = 0;
-    for (const b of basket) {
-      const worth = MARKET_PRICES[b.item] * b.count;
-      total += worth;
-      this.drawMarketSlot(b, `+${formatCount(worth)}`, true);
+    const { left, right, headH } = this.tradeLayout(W, H);
+    // Something is always picked, so the graph never starts out blank.
+    if (!this.marketItem) {
+      const first = this.hotbarOrder.find((item) => MARKET_PRICES[item] !== undefined);
+      if (first) this.pickMarketItem(first);
     }
+    const { goods, plot, sell } = this.marketLayout(W, H);
 
-    // The basket's edge lights up while something is carried over the book.
-    if (this.draggingIndex !== null && this.dragMoved && rectHas(panel, this.pointerX, this.pointerY)) {
-      ctx.strokeStyle = LEATHER.good;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(right.x + 5, right.y + 5, right.w - 10, right.h - 10);
-    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 14px "Courier New"';
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillText('YOUR GOODS', left.x + 16, left.y + 17);
+    ctx.globalAlpha = 0.5;
+    ctx.fillRect(left.x + 8, left.y + 32, left.w - 16, 1);
+    ctx.globalAlpha = 1;
+    ctx.font = 'italic 10px "Courier New"';
+    ctx.fillStyle = LEATHER.inkDim;
+    ctx.fillText(
+      goods.length > 0 ? 'Click an item to see its price.' : 'Nothing to sell yet. Go and gather something.',
+      left.x + 16,
+      left.y + headH - 12,
+    );
+    for (const g of goods) this.drawMarketSlot(g);
 
-    const ready = basket.length > 0;
+    const item = this.marketItem;
+    if (!item) return;
+    const price = this.marketPrice(item);
+
+    // Name on the left, price on the right with its last minute's move under it.
+    this.drawItemIcon(item, right.x + 32, right.y + 30, 32);
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 14px "Courier New"';
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillText(itemDisplayName(item), right.x + 56, right.y + 23, right.w - 170);
+    ctx.font = '10px "Courier New"';
+    ctx.fillStyle = LEATHER.inkDim;
+    ctx.fillText(`you have ${formatCount(this.inventory[item] ?? 0)}`, right.x + 56, right.y + 40);
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 20px "Courier New"';
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillText(formatPrice(price), right.x + right.w - 16, right.y + 22);
+    const trend = this.marketTrend(item);
+    ctx.font = 'bold 10px "Courier New"';
+    ctx.fillStyle = trendInk(trend);
+    ctx.fillText(`${trendArrow(trend)}${Math.abs(trend * 100).toFixed(0)}% in the last minute`, right.x + right.w - 16, right.y + 41);
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = LEATHER.ink;
+    ctx.fillRect(right.x + 8, right.y + 56, right.w - 16, 1);
+    ctx.globalAlpha = 1;
+
+    this.drawPriceGraph(plot, item, price);
+
+    // What this sale would do, then the button.
+    const count = this.marketSellCount();
+    const { earned, priceAfter } = marketSale(item, price, count);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '10px "Courier New"';
+    ctx.fillStyle = LEATHER.inkDim;
+    const note = count > 0 ? `Selling ${formatCount(count)} moves the price to ${formatPrice(priceAfter)}` : 'You have none left to sell.';
+    ctx.fillText(note, sell.x + sell.w / 2, sell.y - 12);
+
+    const ready = count > 0;
     const hover = ready && this.pointerInside(sell.x, sell.y, sell.w, sell.h);
     ctx.globalAlpha = ready ? 1 : 0.4;
     ctx.fillStyle = hover ? LEATHER.good : 'rgba(0,0,0,0)';
@@ -3186,78 +3232,154 @@ export class HUD {
     ctx.strokeStyle = ready ? LEATHER.good : LEATHER.inkDim;
     ctx.lineWidth = 2;
     ctx.strokeRect(sell.x + 1, sell.y + 1, sell.w - 2, sell.h - 2);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     ctx.font = 'bold 14px "Courier New"';
     ctx.fillStyle = hover ? LEATHER.page : ready ? LEATHER.good : LEATHER.inkDim;
-    ctx.fillText(ready ? `SELL FOR ${total.toLocaleString('en-US')} SCORE` : 'SELL', sell.x + sell.w / 2, sell.y + sell.h / 2 + 1);
+    ctx.fillText(ready ? `SELL ${formatCount(count)} FOR ${formatPrice(earned)} SCORE` : 'SELL', sell.x + sell.w / 2, sell.y + sell.h / 2 + 1);
     ctx.globalAlpha = 1;
-
-    ctx.font = 'bold 10px "Courier New"';
-    ctx.textAlign = 'right';
-    ctx.fillStyle = LEATHER.stitch;
-    ctx.fillText('ADD', adds[0].x - 8, qtyMinus.y + qtyMinus.h / 2 + 1);
-    for (const a of adds) this.drawLeatherButton(a, a.label, { active: this.marketAdd === a.add, font: 'bold 10px "Courier New"' });
-    this.drawBookHint(panel, qtyMinus.y, adds[0].x - 34, 'ADD sets how many each click moves. Shift adds 1. V or Esc closes.');
   }
 
-  /** One item's cell on either page: icon, how many, and what it's worth. */
-  private drawMarketSlot(r: Rect & { item: string; count: number }, price: string, enabled: boolean): void {
+  /**
+   * The picked item's recent prices as a line, ending at its price right now,
+   * with its usual price dashed across for comparison. Pointing at the graph
+   * reads off the price at that moment.
+   */
+  private drawPriceGraph(r: Rect, item: string, price: number): void {
     const { ctx } = this;
-    const hover = enabled && this.pointerInside(r.x, r.y, r.w, r.h);
-    ctx.globalAlpha = hover ? 0.9 : 0.5;
+    // The latest move and the price now differ only once someone has sold since.
+    const points = [...(this.marketHistory[item] ?? []), price];
+    const usual = MARKET_PRICES[item];
+    const lo = Math.min(usual, ...points);
+    const hi = Math.max(usual, ...points);
+    const pad = Math.max((hi - lo) * 0.12, usual * 0.04);
+    const min = Math.max(0, lo - pad);
+    const max = hi + pad;
+    const px = (i: number): number => r.x + r.w - ((points.length - 1 - i) / MARKET_HISTORY_POINTS) * r.w;
+    const py = (v: number): number => r.y + r.h - ((v - min) / (max - min)) * r.h;
+
+    ctx.save();
+    // Faint price lines.
+    ctx.font = '10px "Courier New"';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i <= 3; i++) {
+      const v = min + ((max - min) * i) / 3;
+      const y = Math.round(py(v));
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fillRect(r.x, y, r.w, 1);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = LEATHER.inkDim;
+      ctx.fillText(formatPrice(v), r.x - 6, y);
+    }
+    // Time scale.
+    ctx.textAlign = 'left';
+    ctx.fillText(`${Math.round((MARKET_HISTORY_POINTS * MARKET_TICK_SECONDS) / 60)} min ago`, r.x, r.y + r.h + 13);
+    ctx.textAlign = 'right';
+    ctx.fillText('now', r.x + r.w, r.y + r.h + 13);
+
+    // The usual price.
+    ctx.strokeStyle = LEATHER.inkDim;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(r.x, Math.round(py(usual)) + 0.5);
+    ctx.lineTo(r.x + r.w, Math.round(py(usual)) + 0.5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = LEATHER.gold;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    points.forEach((v, i) => (i === 0 ? ctx.moveTo(px(i), py(v)) : ctx.lineTo(px(i), py(v))));
+    ctx.stroke();
+
+    // Drawn over the line, on a patch of page, so it stays readable where they cross.
+    ctx.font = 'italic 10px "Courier New"';
+    ctx.textAlign = 'left';
+    const label = `usual price ${formatPrice(usual)}`;
+    ctx.fillStyle = LEATHER.page;
+    ctx.globalAlpha = 0.8;
+    ctx.fillRect(r.x + 2, py(usual) - 15, ctx.measureText(label).width + 6, 13);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = LEATHER.inkDim;
+    ctx.fillText(label, r.x + 5, py(usual) - 8);
+
+    const dot = (i: number): void => {
+      ctx.fillStyle = LEATHER.gold;
+      ctx.strokeStyle = LEATHER.page;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px(i), py(points[i]), 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    };
+    dot(points.length - 1);
+
+    if (rectHas(r, this.pointerX, this.pointerY)) {
+      const back = Math.round(((r.x + r.w - this.pointerX) / r.w) * MARKET_HISTORY_POINTS);
+      const i = Math.max(0, points.length - 1 - back);
+      const x = px(i);
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fillRect(Math.round(x), r.y, 1, r.h);
+      ctx.globalAlpha = 1;
+      dot(i);
+      const ago = (points.length - 1 - i) * MARKET_TICK_SECONDS;
+      const when = ago === 0 ? 'now' : ago < 60 ? `${ago}s ago` : `${Math.floor(ago / 60)}m${ago % 60 ? ` ${ago % 60}s` : ''} ago`;
+      const text = `${formatPrice(points[i])}  ${when}`;
+      ctx.font = 'bold 11px "Courier New"';
+      const w = ctx.measureText(text).width + 14;
+      const bx = Math.max(r.x, Math.min(r.x + r.w - w, x - w / 2));
+      const by = py(points[i]) - 32 < r.y ? py(points[i]) + 12 : py(points[i]) - 32;
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fill(pixelRoundRect(bx, by, w, 20, 3));
+      ctx.fillStyle = LEATHER.page;
+      ctx.textAlign = 'left';
+      ctx.fillText(text, bx + 7, by + 11);
+    }
+    ctx.restore();
+  }
+
+  /** One carried item's cell: icon, how many, and its price with which way it's heading. */
+  private drawMarketSlot(r: Rect & { item: string; count: number }): void {
+    const { ctx } = this;
+    const picked = r.item === this.marketItem;
+    const hover = this.pointerInside(r.x, r.y, r.w, r.h);
+    ctx.globalAlpha = hover || picked ? 0.9 : 0.5;
     ctx.fillStyle = LEATHER.pageShade;
     ctx.fill(pixelRoundRect(r.x, r.y, r.w, r.h, 3));
-    ctx.globalAlpha = hover ? 1 : 0.35;
-    ctx.strokeStyle = hover ? LEATHER.good : LEATHER.inkDim;
-    ctx.lineWidth = hover ? 2 : 1;
+    ctx.globalAlpha = hover || picked ? 1 : 0.35;
+    ctx.strokeStyle = picked ? LEATHER.gold : LEATHER.inkDim;
+    ctx.lineWidth = picked ? 2 : 1;
     ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
-    ctx.globalAlpha = enabled ? 1 : 0.35;
+    ctx.globalAlpha = 1;
     this.drawItemIcon(r.item, r.x + r.w / 2, r.y + (r.h - 28) / 2 + 1, Math.min(32, r.h - 34));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 12px "Courier New"';
     ctx.fillStyle = LEATHER.ink;
     ctx.fillText(`×${formatCount(r.count)}`, r.x + r.w / 2, r.y + r.h - 21);
-    ctx.font = '10px "Courier New"';
-    ctx.fillStyle = LEATHER.good;
-    ctx.fillText(price, r.x + r.w / 2, r.y + r.h - 9);
-    ctx.globalAlpha = 1;
-  }
-
-  /** The goods or basket cell under (x, y), or null. */
-  private marketSlotAt(x: number, y: number): { page: 'goods' | 'basket'; item: string; count: number } | null {
-    const { goods, basket } = this.marketLayout(this.canvas.width, this.canvas.height);
-    const g = goods.find((r) => rectHas(r, x, y));
-    if (g) return { page: 'goods', item: g.item, count: g.count };
-    const b = basket.find((r) => rectHas(r, x, y));
-    return b ? { page: 'basket', item: b.item, count: b.count } : null;
+    const trend = this.marketTrend(r.item);
+    ctx.font = 'bold 10px "Courier New"';
+    ctx.fillStyle = trendInk(trend);
+    ctx.fillText(`${trendArrow(trend)}${formatPrice(this.marketPrice(r.item))}`, r.x + r.w / 2, r.y + r.h - 9);
   }
 
   /**
-   * A click on the open Market tab: moves goods in or out of the basket,
-   * picks how many a click adds (`one` — Shift held — always adds just one),
-   * or sells. Returns what to sell (nothing, for every other click that hit
-   * something), or null when it landed on none of these.
+   * A click on the open Market tab: 'picked' when it chose an item to look
+   * at, what to sell when it hit Sell, or null when it landed on neither.
    */
-  hitTestMarket(x: number, y: number, one: boolean): { sell: { itemId: string; count: number }[] } | null {
+  hitTestMarket(x: number, y: number): 'picked' | { itemId: string; count: number } | null {
     if (!this.isMarketOpen()) return null;
-    const { adds, sell } = this.marketLayout(this.canvas.width, this.canvas.height);
-    const add = adds.find((a) => rectHas(a, x, y));
-    if (add) {
-      this.marketAdd = add.add;
-      return { sell: [] };
+    const { goods, sell } = this.marketLayout(this.canvas.width, this.canvas.height);
+    const cell = goods.find((r) => rectHas(r, x, y));
+    if (cell) {
+      this.pickMarketItem(cell.item);
+      return 'picked';
     }
-    const slot = this.marketSlotAt(x, y);
-    if (slot) {
-      if (slot.page === 'basket') this.staged.delete(slot.item);
-      else if (slot.count > 0) this.stageForSale(slot.item, one ? 1 : this.marketAdd);
-      return { sell: [] };
-    }
-    const items = this.basket();
-    if (!rectHas(sell, x, y) || items.length === 0) return null;
-    this.staged.clear();
-    return { sell: items.map(({ item, count }) => ({ itemId: item, count })) };
+    const count = this.marketSellCount();
+    return this.marketItem && count > 0 && rectHas(sell, x, y) ? { itemId: this.marketItem, count } : null;
   }
 
   // ── Chat log ───────────────────────────────────────────────────────────────
