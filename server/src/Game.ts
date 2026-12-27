@@ -2570,6 +2570,11 @@ export class Game {
 
     if (this.spectators.has(player.id)) return; // see doc comment above
 
+    // Every menu closes on death; the map is the one whose open state lives
+    // here rather than on the client (see "/camera").
+    this.cameraViewers.delete(player.id);
+    this.cameraResourceCache.delete(player.id);
+
     const socket = this.io.sockets.sockets.get(player.id);
     if (socket) socket.emit('died', died);
   }

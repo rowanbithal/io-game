@@ -2902,6 +2902,19 @@ export class HUD {
     this.tradeOpen = false;
   }
 
+  /** Closes every panel the HUD can have open — see main.ts's onDied. */
+  closeAllMenus(): void {
+    this.closeRecipeBook();
+    this.closeBestiary();
+    this.closeTrade();
+    this.closeChest();
+    this.closeStand();
+    // Normally drawTradePanel hides this, but nothing draws during the death
+    // freeze-frame — and left focused, it would swallow the player's keys.
+    this.qtyInput.blur();
+    this.qtyInput.style.display = 'none';
+  }
+
   isTradeOpen(): boolean {
     return this.tradeOpen;
   }

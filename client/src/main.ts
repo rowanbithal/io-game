@@ -62,6 +62,9 @@ class ClientGame {
 
   // Cinematic presentation state (see fx/).
   private readonly death = new DeathCinematic();
+  // From the moment of death until the death screen is dismissed — menus
+  // can't be opened behind it (see closeAllMenus).
+  private dead = false;
   private lastFrameTime = 0;
   // Shift held — a shift-click in the chest panel moves one item, not a stack.
   private shiftHeld = false;
@@ -186,10 +189,16 @@ class ClientGame {
 
     this.network.onDied((info) => {
       sound.play('death');
-      this.hud.closeChest();
+      this.dead = true;
+      const mapWasOpen = this.isMapOpen(this.state.interpolated());
+      this.closeAllMenus();
       // Freeze the frame as it was the moment before death and play it out
       // (see DeathCinematic) — the "You died" card comes in on top as it ends.
-      const me = this.state.interpolated()?.players.find((p) => p.isMe);
+      const last = this.state.interpolated();
+      // The map is painted onto the game canvas itself, so if it was up the
+      // frame has to be redrawn without it first.
+      if (last && mapWasOpen) this.renderer.render(last, this.mapSize);
+      const me = last?.players.find((p) => p.isMe);
       const focus = me ? this.camera.toScreen(me.x, me.y) : null;
       this.death.capture(
         this.canvas,
@@ -248,7 +257,7 @@ class ClientGame {
     this.chat.onClose(() => this.input.setTyping(false));
 
     window.addEventListener('keydown', (e) => {
-      if (!this.running || this.chat.isOpen()) return;
+      if (!this.running || this.dead || this.chat.isOpen()) return;
       if (e.target instanceof HTMLInputElement) return;
       if (e.code !== 'Enter' && e.code !== 'KeyT') return;
 
@@ -265,6 +274,8 @@ class ClientGame {
       // loopMenuBackdrop) — there's no hotbar/recipe book on screen to
       // toggle, and no inventory to eat from either.
       if (!this.running) return;
+      // Nor on the death screen — the key that dismisses it does only that.
+      if (this.dead) return;
       // Typing a name in the menu isn't hotbar/UI input.
       if (e.target instanceof HTMLInputElement) return;
       if (this.chat.isOpen()) return;
@@ -385,6 +396,8 @@ class ClientGame {
       // Before joining there's no HUD on screen at all (see
       // loopMenuBackdrop) — nothing here to hit-test against.
       if (!this.running) return false;
+      // The HUD isn't drawn during the death freeze-frame either.
+      if (this.dead) return false;
 
       // The animal compendium's button and (while open) its whole panel —
       // checked first since it's a full-screen modal with nothing clickable
@@ -684,6 +697,17 @@ class ClientGame {
   }
 
   /**
+   * Closes whatever's open: every HUD panel, the chat composer and the map.
+   * The server drops its side of the chest and map itself on death (see
+   * Game.checkDeath), so there's nothing to send.
+   */
+  private closeAllMenus(): void {
+    this.hud.closeAllMenus();
+    this.chat.close();
+    this.mapPredicted = null;
+  }
+
+  /**
    * While the map's closed, keeps it ready to open instantly: fetches the
    * full resource list now and then (see Game.mapResources) and lets the
    * renderer draw the map ahead of time a tile at a time (see
@@ -812,6 +836,7 @@ class ClientGame {
     // steps back into the world.
     this.daysLived = 1;
     const hide = (): void => {
+      this.dead = false;
       overlay.style.display = 'none';
       clearTimeout(timer);
       window.removeEventListener('keydown', hide);
