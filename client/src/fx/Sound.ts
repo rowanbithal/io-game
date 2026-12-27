@@ -7,11 +7,35 @@
 // player.
 //
 // Browsers only allow audio after a user gesture, so nothing starts until
-// the first click or keypress (see unlock). Muted with N, remembered per
-// browser.
+// the first click or keypress (see unlock). Muted with N; volumes set in the
+// settings menu (master, plus effects and ambience on their own). All of it
+// is remembered per browser.
 
 const STORAGE_KEY = 'io-game.muted';
+const VOLUME_KEY = 'io-game.volume';
 const MASTER_VOLUME = 0.55;
+
+/** 'master' scales everything; the other two each scale their half of the mix. */
+export type VolumeChannel = 'master' | 'effects' | 'ambience';
+
+const DEFAULT_VOLUMES: Readonly<Record<VolumeChannel, number>> = { master: 1, effects: 1, ambience: 1 };
+
+function loadVolumes(): Record<VolumeChannel, number> {
+  const volumes = { ...DEFAULT_VOLUMES };
+  try {
+    const saved = JSON.parse(localStorage.getItem(VOLUME_KEY) ?? '{}') as Partial<Record<VolumeChannel, number>> | null;
+    for (const c of Object.keys(volumes) as VolumeChannel[]) {
+      const v = saved?.[c];
+      if (typeof v === 'number' && v >= 0 && v <= 1) volumes[c] = v;
+    }
+  } catch {
+    // Storage blocked or garbled — full volume.
+  }
+  return volumes;
+}
+
+/** Slider position to gain. Squared, because loudness is heard logarithmically: half way should sound like half. */
+const volumeCurve = (v: number): number => v * v;
 
 export type SfxName =
   | 'chop'
@@ -61,6 +85,14 @@ class SoundEngine {
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private muted = loadMuted();
+  private readonly volumes = loadVolumes();
+
+  // Everything plays through one of these two, and both into master.
+  private effectsBus: GainNode | null = null;
+  private ambienceBus: GainNode | null = null;
+  // Where the building blocks below send their output — pointed at one bus
+  // or the other by whichever entry point (play / updateAmbience) is running.
+  private bus: GainNode | null = null;
 
   // Ambient loop gains, steered by updateAmbience.
   private rainGain: GainNode | null = null;
@@ -87,13 +119,48 @@ class SoundEngine {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    // Unmuting a master slider that was dragged to nothing has to make a sound.
+    if (!this.muted && this.volumes.master === 0) this.volumes.master = DEFAULT_VOLUMES.master;
+    this.volumesChanged();
+    return this.muted;
+  }
+
+  /** A channel's volume, 0..1. Master reads 0 while muted. */
+  getVolume(channel: VolumeChannel): number {
+    return channel === 'master' && this.muted ? 0 : this.volumes[channel];
+  }
+
+  /** Sets a channel's volume, 0..1. Master at 0 is the same thing as muted, and raising it unmutes. */
+  setVolume(channel: VolumeChannel, volume: number): void {
+    if (volume === this.getVolume(channel)) return;
+    this.volumes[channel] = volume;
+    if (channel === 'master') this.muted = volume === 0;
+    this.volumesChanged();
+  }
+
+  resetVolumes(): void {
+    Object.assign(this.volumes, DEFAULT_VOLUMES);
+    this.muted = false;
+    this.volumesChanged();
+  }
+
+  /** Remembers the current levels and glides the live mix to them. */
+  private volumesChanged(): void {
     try {
       localStorage.setItem(STORAGE_KEY, this.muted ? '1' : '0');
+      localStorage.setItem(VOLUME_KEY, JSON.stringify(this.volumes));
     } catch {
       // Storage blocked — the setting just won't persist.
     }
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : MASTER_VOLUME, this.ctx.currentTime, 0.05);
-    return this.muted;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.master?.gain.setTargetAtTime(this.masterGain(), now, 0.05);
+    this.effectsBus?.gain.setTargetAtTime(volumeCurve(this.volumes.effects), now, 0.05);
+    this.ambienceBus?.gain.setTargetAtTime(volumeCurve(this.volumes.ambience), now, 0.05);
+  }
+
+  private masterGain(): number {
+    return this.muted ? 0 : MASTER_VOLUME * volumeCurve(this.volumes.master);
   }
 
   private unlock(): void {
@@ -106,8 +173,14 @@ class SoundEngine {
     const ctx = new Ctor();
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : MASTER_VOLUME;
+    this.master.gain.value = this.masterGain();
     this.master.connect(ctx.destination);
+    this.effectsBus = ctx.createGain();
+    this.effectsBus.gain.value = volumeCurve(this.volumes.effects);
+    this.effectsBus.connect(this.master);
+    this.ambienceBus = ctx.createGain();
+    this.ambienceBus.gain.value = volumeCurve(this.volumes.ambience);
+    this.ambienceBus.connect(this.master);
 
     // Two seconds of white noise, shared by every noise-based sound.
     const len = ctx.sampleRate * 2;
@@ -115,6 +188,7 @@ class SoundEngine {
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
 
+    this.bus = this.ambienceBus;
     this.rainGain = this.loop('highpass', 1200, 0.4);
     this.waveGain = this.loop('lowpass', 500, 0.7);
     this.windGain = this.loop('bandpass', 380, 0.5);
@@ -132,7 +206,7 @@ class SoundEngine {
     filter.Q.value = q;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    src.connect(filter).connect(gain).connect(this.master!);
+    src.connect(filter).connect(gain).connect(this.bus!);
     src.start();
     return gain;
   }
@@ -154,7 +228,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(vol, t + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(filter).connect(gain).connect(this.master!);
+    src.connect(filter).connect(gain).connect(this.bus!);
     src.start(t, Math.random() * 1.5);
     src.stop(t + dur + 0.05);
   }
@@ -171,7 +245,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(vol, t + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(gain).connect(this.master!);
+    osc.connect(gain).connect(this.bus!);
     osc.start(t);
     osc.stop(t + dur + 0.05);
   }
@@ -206,7 +280,7 @@ class SoundEngine {
     const depth = ctx.createGain();
     depth.gain.value = 0.45;
     lfo.connect(depth).connect(wobble.gain);
-    src.connect(filter).connect(gain).connect(wobble).connect(this.master!);
+    src.connect(filter).connect(gain).connect(wobble).connect(this.bus!);
     src.start(t, Math.random() * 1.5);
     lfo.start(t);
     src.stop(t + dur + 0.05);
@@ -218,6 +292,8 @@ class SoundEngine {
   /** Plays a named effect at `volume` (0..1 — callers scale it by distance). */
   play(name: SfxName, volume = 1): void {
     if (!this.ctx || this.muted || volume <= 0.02) return;
+    // Thunder is weather, so it follows the rain's slider.
+    this.bus = name === 'thunder' ? this.ambienceBus : this.effectsBus;
     const v = Math.min(1, volume);
     const jitter = 0.92 + Math.random() * 0.16; // no two chops quite alike
     switch (name) {
@@ -325,6 +401,7 @@ class SoundEngine {
     this.windGain.gain.setTargetAtTime(wind, now, 1.5);
 
     if (this.muted) return;
+    this.bus = this.ambienceBus;
 
     // Crickets at night (not in the rain or the desert).
     const crickets = a.nightness * (1 - a.rain) * (a.inDesert || a.inTundra ? 0 : 1);

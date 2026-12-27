@@ -161,6 +161,7 @@ import {
   woodPanel,
   pixelRoundRect,
   drawCarvedBook,
+  drawCarvedCog,
   drawCarvedPaw,
   drawCarvedStand,
   LEATHER,
@@ -170,6 +171,8 @@ import {
 } from './wood';
 import { ANIMALS } from './animals';
 import { recommendRecipes } from './recommend';
+import { SettingsMenu } from './SettingsMenu';
+import { settings } from '../settings';
 import { RECIPE_BOOK_CATEGORIES, itemDisplayName, noteFor, describeItem } from './recipeBook';
 
 /** Armor items — worn via a toggle (see EquipRequest) rather than held like a tool. */
@@ -519,6 +522,11 @@ export class HUD {
   private tradeQty = 1;
   /** Which spread of the trading post is open: 0 = crops (berries/wheat), 1 = fish, 2 = market (sell anything for score). */
   private tradeSpread: TradeSpread = 0;
+  // The settings menu's panel; its corner tile is drawn here (see drawSettingsTile).
+  private readonly settingsMenu = new SettingsMenu();
+  // Smoothed frame time and when the last frame was drawn, for the FPS counter.
+  private frameMs = 0;
+  private lastFrameAt = 0;
   // Last known cursor position, fed in each frame by the game loop — the HUD
   // draws hover states for its wooden buttons, which a click-only interface
   // can't tell it about.
@@ -829,6 +837,7 @@ export class HUD {
   setPointer(x: number, y: number): void {
     this.pointerX = x;
     this.pointerY = y;
+    this.settingsMenu.drag(x, this.canvas.width, this.canvas.height);
   }
 
   private pointerInside(x: number, y: number, w: number, h: number): boolean {
@@ -902,20 +911,23 @@ export class HUD {
     this.drawChestPanel(W, H);
     this.drawInteractPrompt(W, H);
     this.drawCrafting(H);
+    this.drawSettingsTile(W);
     this.drawBookTile(W);
     this.drawBestiaryTile(W);
     this.drawTradeTile(W);
     this.drawLeaderboard(state, me, W);
-    this.drawChatLog(W);
+    if (settings.chatLog) this.drawChatLog(W);
     this.drawClock(state, W, H);
-    this.drawMinimap(state, me, W, H);
+    if (settings.minimap) this.drawMinimap(state, me, W, H);
+    this.drawFps(W, H);
     this.drawNotifications(me, W, H);
     // Last, so their dimmed backdrops sit over the rest of the HUD. Only one
-    // of the three is ever open at once (see toggleRecipeBook/toggleBestiary/
+    // of them is ever open at once (see toggleRecipeBook/toggleBestiary/
     // toggleTrade), so which one is drawn last here doesn't actually matter.
     this.drawRecipeBook(W, H);
     this.drawBestiary(W, H);
     this.drawTradePanel(W, H);
+    this.settingsMenu.draw(ctx, W, H, this.pointerX, this.pointerY);
     // Very last, so it sits over everything — including an open book.
     this.drawTooltip(W, H);
     this.drawCarriedItem();
@@ -1423,7 +1435,7 @@ export class HUD {
   private drawTooltip(W: number, H: number): void {
     const x = this.pointerX;
     const y = this.pointerY;
-    if (x < 0 || this.draggingIndex !== null) return;
+    if (x < 0 || this.draggingIndex !== null || this.settingsMenu.isOpen()) return;
 
     let itemId: string | null = null;
     let count: number | null = null;
@@ -1645,16 +1657,22 @@ export class HUD {
   }
 
   /**
-   * Screen rect of the carved book tile — top-right, tucked just left of the
+   * Screen rect of the settings tile — top-right, tucked just left of the
    * leaderboard panel (see drawLeaderboard for the matching numbers).
    */
-  private bookButtonRect(W: number): Rect {
+  private settingsButtonRect(W: number): Rect {
     return {
       x: W - LEADERBOARD_W - 12 - 8 - BOOK_TILE,
       y: 12,
       w: BOOK_TILE,
       h: BOOK_TILE,
     };
+  }
+
+  /** Screen rect of the carved book tile — just left of the settings tile, same size. */
+  private bookButtonRect(W: number): Rect {
+    const cog = this.settingsButtonRect(W);
+    return { x: cog.x - 8 - BOOK_TILE, y: cog.y, w: BOOK_TILE, h: BOOK_TILE };
   }
 
   /**
@@ -1865,7 +1883,7 @@ export class HUD {
 
   /** Scrolls the open crafting list by `px` if the pointer is over it. Returns whether it took the scroll. */
   scrollCraftList(x: number, y: number, px: number): boolean {
-    if (!this.craftListOpen || this.bookOpen || this.tradeOpen || this.bestiaryOpen) return false;
+    if (!this.craftListOpen || this.bookOpen || this.tradeOpen || this.bestiaryOpen || this.settingsMenu.isOpen()) return false;
     const { panel, rows, total } = this.craftPanel(this.canvas.height);
     if (!rectHas(panel, x, y)) return false;
     const max = total - rows.length;
@@ -1891,7 +1909,7 @@ export class HUD {
 
   /**
    * The caption under a corner tile: what it opens, then its key in a small
-   * keycap — so a new player can tell the three tiles apart without
+   * keycap — so a new player can tell the tiles apart without
    * opening each one.
    */
   private drawTileLabel(t: Rect, label: string, key: string): void {
@@ -1918,6 +1936,81 @@ export class HUD {
     return (!!recipe.requiresBench && !this.nearBench) || (!!recipe.requiresCampfire && !this.nearFire);
   }
 
+  // ── Settings ───────────────────────────────────────────────────────────────
+
+  /** The cog tile that opens the settings menu, styled to match the others. */
+  private drawSettingsTile(W: number): void {
+    const { ctx } = this;
+    const t = this.settingsButtonRect(W);
+    const hovered = this.pointerInside(t.x, t.y, t.w, t.h);
+
+    woodTile(ctx, t.x, t.y, t.w, t.h, { radius: 6, seed: 83, hover: hovered, active: this.settingsMenu.isOpen() });
+    drawCarvedCog(ctx, t.x + t.w / 2, t.y + t.h / 2 - 1, t.w - 8);
+
+    this.drawTileLabel(t, 'Settings', 'O');
+  }
+
+  /** Opens/closes the settings menu. Opening it closes the other full-screen panels. */
+  toggleSettings(): void {
+    if (this.settingsMenu.isOpen()) {
+      this.settingsMenu.close();
+      return;
+    }
+    this.bookOpen = false;
+    this.bestiaryOpen = false;
+    this.tradeOpen = false;
+    this.settingsMenu.show();
+  }
+
+  closeSettings(): void {
+    this.settingsMenu.close();
+  }
+
+  isSettingsOpen(): boolean {
+    return this.settingsMenu.isOpen();
+  }
+
+  /** The settings tile, and every click while the menu is open. Returns true when the click was spent. */
+  handleSettingsClick(x: number, y: number): boolean {
+    const W = this.canvas.width;
+    if (rectHas(this.settingsButtonRect(W), x, y)) {
+      this.toggleSettings();
+      return true;
+    }
+    if (!this.settingsMenu.isOpen()) return false;
+    this.settingsMenu.handleClick(x, y, W, this.canvas.height);
+    return true;
+  }
+
+  /** The mouse button came up — lets go of a volume slider, if one was held. */
+  endSettingsDrag(): void {
+    this.settingsMenu.endDrag();
+  }
+
+  /** The optional FPS counter, in a small plate just above the clock. */
+  private drawFps(W: number, H: number): void {
+    const now = performance.now();
+    const dt = now - this.lastFrameAt;
+    this.lastFrameAt = now;
+    // A long gap is a backgrounded tab or a death cinematic, not a slow frame.
+    if (dt < 1000) this.frameMs = this.frameMs === 0 ? dt : this.frameMs + (dt - this.frameMs) * 0.05;
+    if (!settings.fps || this.frameMs === 0) return;
+
+    const { ctx } = this;
+    const w = 64;
+    const h = 20;
+    const x = W - w - 12;
+    const y = H - 42 - 6 - h;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    this.pill(x, y, w, h, 6);
+    ctx.fill();
+    ctx.font = 'bold 11px "Courier New"';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ccc';
+    ctx.fillText(`${Math.round(1000 / this.frameMs)} FPS`, x + w / 2, y + h / 2 + 1);
+  }
+
   // ── Recipe book ────────────────────────────────────────────────────────────
 
   /** Opens/closes the full recipe catalogue. Opening it closes the bestiary/trading post — only one full-screen panel at a time. */
@@ -1926,6 +2019,7 @@ export class HUD {
     if (this.bookOpen) {
       this.bestiaryOpen = false;
       this.tradeOpen = false;
+      this.settingsMenu.close();
     }
   }
 
@@ -2430,6 +2524,7 @@ export class HUD {
     if (this.bestiaryOpen) {
       this.bookOpen = false;
       this.tradeOpen = false;
+      this.settingsMenu.close();
     }
   }
 
@@ -2788,7 +2883,9 @@ export class HUD {
     this.closeBestiary();
     this.closeTrade();
     this.closeChest();
-    this.closeStand();
+    this.closeSettings();
+    this.craftListOpen = false;
+    this.craftScroll = 0;
     // Normally drawTradePanel hides this, but nothing draws during the death
     // freeze-frame — and left focused, it would swallow the player's keys.
     this.qtyInput.blur();
@@ -2805,6 +2902,7 @@ export class HUD {
     if (this.tradeOpen) {
       this.bookOpen = false;
       this.bestiaryOpen = false;
+      this.settingsMenu.close();
       this.qtyInput.value = String(this.tradeQty);
     }
   }

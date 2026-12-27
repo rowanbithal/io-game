@@ -1,4 +1,5 @@
 import { MAP_SIZE } from '@io-game/shared';
+import { settings } from './settings';
 
 const GAMEPLAY_ZOOM = 1.6; // >1 zooms in (renders the world larger, shows less of it)
 
@@ -141,6 +142,7 @@ export class Camera {
 
   /** Adds camera trauma (0..1, clamped) — call on impacts. */
   shake(amount: number): void {
+    if (!settings.screenShake) return;
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
