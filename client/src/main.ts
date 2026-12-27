@@ -62,6 +62,9 @@ class ClientGame {
 
   // Cinematic presentation state (see fx/).
   private readonly death = new DeathCinematic();
+  // From the moment of death until the death screen is dismissed — menus
+  // can't be opened behind it (see closeAllMenus).
+  private dead = false;
   private lastFrameTime = 0;
   // Shift held — a shift-click in the chest panel moves one item, not a stack.
   private shiftHeld = false;
@@ -186,10 +189,16 @@ class ClientGame {
 
     this.network.onDied((info) => {
       sound.play('death');
-      this.hud.closeChest();
+      this.dead = true;
+      const mapWasOpen = this.isMapOpen(this.state.interpolated());
+      this.closeAllMenus();
       // Freeze the frame as it was the moment before death and play it out
       // (see DeathCinematic) — the "You died" card comes in on top as it ends.
-      const me = this.state.interpolated()?.players.find((p) => p.isMe);
+      const last = this.state.interpolated();
+      // The map is painted onto the game canvas itself, so if it was up the
+      // frame has to be redrawn without it first.
+      if (last && mapWasOpen) this.renderer.render(last, this.mapSize);
+      const me = last?.players.find((p) => p.isMe);
       const focus = me ? this.camera.toScreen(me.x, me.y) : null;
       this.death.capture(
         this.canvas,
@@ -199,6 +208,9 @@ class ClientGame {
       this.hud.updateInventory({});
       setTimeout(() => this.showDeathScreen(info), DEATH_CINEMATIC_MS * 0.6);
     });
+
+    this.network.onMarketHistory((payload) => this.hud.setMarketHistory(payload));
+    this.network.onMarketPrices((payload) => this.hud.updateMarketPrices(payload));
 
     this.network.onSystem((text) => {
       this.hud.notify(text, '#56c9ff');
@@ -248,7 +260,7 @@ class ClientGame {
     this.chat.onClose(() => this.input.setTyping(false));
 
     window.addEventListener('keydown', (e) => {
-      if (!this.running || this.chat.isOpen()) return;
+      if (!this.running || this.dead || this.chat.isOpen()) return;
       if (e.target instanceof HTMLInputElement) return;
       if (e.code !== 'Enter' && e.code !== 'KeyT') return;
 
@@ -265,6 +277,8 @@ class ClientGame {
       // loopMenuBackdrop) — there's no hotbar/recipe book on screen to
       // toggle, and no inventory to eat from either.
       if (!this.running) return;
+      // Nor on the death screen — the key that dismisses it does only that.
+      if (this.dead) return;
       // Typing a name in the menu isn't hotbar/UI input.
       if (e.target instanceof HTMLInputElement) return;
       if (this.chat.isOpen()) return;
@@ -304,22 +318,17 @@ class ClientGame {
           this.closeChest();
           return;
         }
-        if (this.hud.getOpenStandId()) {
-          this.hud.closeStand();
-          return;
-        }
         const chest = this.hud.getNearChest();
-        // No chest in reach — C talks to a marketplace merchant instead, if one is.
-        const stand = chest ? null : this.hud.getNearStand();
-        if (stand && !this.state.interpolated()?.spectating) {
-          this.hud.openStand(stand.id);
-          sound.play('click');
-          return;
-        }
         if (!chest || this.state.interpolated()?.spectating) return;
         if (chest.type === 'treasure_chest') this.expectTreasureUntil = performance.now() + 1500;
         this.network.openChest(chest.id);
         sound.play('click');
+        return;
+      }
+      // O opens/closes the settings menu — same toggle-both-ways pattern as
+      // R/B/V.
+      if (e.code === 'KeyO') {
+        this.hud.toggleSettings();
         return;
       }
       // N mutes/unmutes all sound (see fx/Sound).
@@ -336,12 +345,12 @@ class ClientGame {
         return;
       }
       if (e.code === 'Escape') {
-        if (this.hud.getOpenChestId()) {
-          this.closeChest();
+        if (this.hud.isSettingsOpen()) {
+          this.hud.closeSettings();
           return;
         }
-        if (this.hud.getOpenStandId()) {
-          this.hud.closeStand();
+        if (this.hud.getOpenChestId()) {
+          this.closeChest();
           return;
         }
         if (this.isMapOpen(this.state.interpolated())) {
@@ -375,6 +384,9 @@ class ClientGame {
     this.canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (this.state.interpolated()?.spectating) return;
+      // Firefox reports a mouse wheel in lines rather than pixels.
+      const px = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY;
+      if (this.hud.scrollCraftList(this.input.mouseX, this.input.mouseY, px)) return;
       this.hud.scrollSlot(e.deltaY > 0 ? 1 : -1);
     }, { passive: false });
 
@@ -385,28 +397,17 @@ class ClientGame {
       // Before joining there's no HUD on screen at all (see
       // loopMenuBackdrop) — nothing here to hit-test against.
       if (!this.running) return false;
+      // The HUD isn't drawn during the death freeze-frame either.
+      if (this.dead) return false;
+
+      // The settings tile, and the whole screen while its menu is open —
+      // first of all, since it draws over everything else.
+      if (this.hud.handleSettingsClick(x, y)) return true;
 
       // The animal compendium's button and (while open) its whole panel —
       // checked first since it's a full-screen modal with nothing clickable
       // behind it, same reasoning as the recipe book/trading post below.
       if (this.hud.handleBestiaryClick(x, y)) return true;
-
-      // A marketplace merchant's sell panel, while open.
-      const standId = this.hud.getOpenStandId();
-      if (standId) {
-        const hit = this.hud.hitTestMarket(x, y);
-        if (hit === 'close') {
-          this.hud.closeStand();
-          sound.play('click');
-          return true;
-        }
-        if (hit && hit !== 'panel') {
-          for (const { itemId, count } of hit.sell) this.network.marketSell(standId, itemId, count);
-          sound.play('pickup');
-          return true;
-        }
-        if (hit === 'panel') return true;
-      }
 
       // While a storage chest is open: click its items to take them, click
       // hotbar items to store them (shift-click moves just one).
@@ -444,6 +445,11 @@ class ClientGame {
       // through to the craft test below, so its entries stay clickable.
       if (this.hud.handleRecipeBookClick(x, y)) return true;
 
+      if (this.hud.handleCraftToggleClick(x, y)) {
+        sound.play('click');
+        return true;
+      }
+
       const recipeId = this.hud.hitTestCraft(x, y);
       if (recipeId) this.network.craft(recipeId);
       // Swallow clicks anywhere on the panel, so a click on an unaffordable
@@ -454,6 +460,14 @@ class ClientGame {
       // recipe book/craft test just above.
       if (this.hud.handleTradeClick(x, y)) return true;
 
+      // Its Market tab: clicking an item shows its price, Sell sells it.
+      const market = this.hud.hitTestMarket(x, y);
+      if (market) {
+        if (market !== 'picked') this.network.marketSell(market.itemId, market.count);
+        sound.play(market === 'picked' ? 'click' : 'pickup');
+        return true;
+      }
+
       const offerId = this.hud.hitTestTrade(x, y);
       if (offerId) this.network.trade(offerId, this.hud.getTradeQuantity());
       return offerId !== null || this.hud.isOverTrade(x, y);
@@ -462,6 +476,7 @@ class ClientGame {
     // Ended on window (not the canvas) so releasing the mouse off-canvas
     // still stops the drag instead of leaving it stuck active.
     window.addEventListener('mouseup', () => {
+      this.hud.endSettingsDrag();
       if (!this.hotbarDragActive) return;
       this.hotbarDragActive = false;
       const x = this.input.mouseX;
@@ -469,9 +484,9 @@ class ClientGame {
       const result = this.hud.endHotbarDrag(x, y);
       if (result?.action === 'eat') this.network.eat(result.itemId);
       else if (result?.action === 'equip') this.network.equip(result.itemId);
-      else if (result?.action === 'stage') {
-        // Dropped into a merchant's basket — the whole stack, or one with Shift.
-        this.hud.stageForSale(result.itemId, this.shiftHeld ? 1 : this.hud.getItemCount(result.itemId));
+      else if (result?.action === 'price') {
+        // Let go over the Market tab: show that item's price there.
+        this.hud.pickMarketItem(result.itemId);
         sound.play('click');
       } else if (result?.action === 'drop') {
         // Dragged out of the hotbar and let go over the world: the whole
@@ -684,6 +699,17 @@ class ClientGame {
   }
 
   /**
+   * Closes whatever's open: every HUD panel, the chat composer and the map.
+   * The server drops its side of the chest and map itself on death (see
+   * Game.checkDeath), so there's nothing to send.
+   */
+  private closeAllMenus(): void {
+    this.hud.closeAllMenus();
+    this.chat.close();
+    this.mapPredicted = null;
+  }
+
+  /**
    * While the map's closed, keeps it ready to open instantly: fetches the
    * full resource list now and then (see Game.mapResources) and lets the
    * renderer draw the map ahead of time a tile at a time (see
@@ -812,6 +838,7 @@ class ClientGame {
     // steps back into the world.
     this.daysLived = 1;
     const hide = (): void => {
+      this.dead = false;
       overlay.style.display = 'none';
       clearTimeout(timer);
       window.removeEventListener('keydown', hide);

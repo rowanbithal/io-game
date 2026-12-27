@@ -1,61 +1,11 @@
-import { MAP_SIZE, DARK_FOREST_BAND, SEA_BAND, SEA_SAND_WIDTH } from './constants';
 import { RECIPES } from './crafting';
 import { FISH_SPECIES, FishRarity } from './fish';
 
-// ── Central marketplace ──────────────────────────────────────────────────────
-// A fixed clearing in the middle of the plains — halfway between the dark
-// forest's edge and the top of the beach, centred left to right. Like the dark
-// forest band it is a pure function of MAP_SIZE, so the server (safe zone,
-// collision, selling) and the client (drawing the plaza, stands, shops and
-// NPCs) agree on every position without anything crossing the network.
-//
-// Inside MARKET_RADIUS:
-// - no resources, lakes, structures or farm plots (see World.generate and
-//   Game.isPlaceable/isTillable);
-// - no PvP — a swing never damages a player when either side is inside;
-// - spiders, foxes and beetles can't enter and won't target anyone inside.
-//
-// Each stand has a merchant who buys one family of goods for score (see
-// MarketStand.buys and Game.handleMarketSell).
+// ── Market ───────────────────────────────────────────────────────────────────
+// What the trading post's Market tab usually pays, in score, for anything a player
+// carries (see HUD.drawMarketSpread and Game.handleMarketSell). Like the
+// post's other offers it works from anywhere on the map.
 
-export const MARKET_X = MAP_SIZE / 2;
-export const MARKET_Y = Math.round((DARK_FOREST_BAND + SEA_BAND - SEA_SAND_WIDTH) / 2);
-/** The safe zone's radius — marked on the ground by a ring of fence posts. */
-export const MARKET_RADIUS = 320;
-/** Extra margin kept clear of trees/rocks/lakes around the plaza, so its edge isn't crowded. */
-export const MARKET_CLEARING_MARGIN = 60;
-/** Ring the stands sit on. */
-export const MARKET_STAND_RING = 180;
-/** How close (to a stand's centre) a player must be to trade with its merchant. */
-export const STAND_USE_RADIUS = 110;
-/** Solid radius of a stand, for players and pathing. */
-export const STAND_COLLISION_RADIUS = 36;
-/** The central well's solid radius. */
-export const FOUNTAIN_RADIUS = 24;
-
-/** Which way a stand's counter (and its merchant) faces — the side toward the plaza's centre. */
-export type Facing = 'up' | 'down' | 'left' | 'right';
-
-export interface MarketStand {
-  id: string;
-  /** The merchant's title, shown over their head and on the sell panel. */
-  name: string;
-  /** Short line on what they buy, for the sell panel's header. */
-  blurb: string;
-  x: number;
-  y: number;
-  facing: Facing;
-  /** Awning stripe colours (two alternating). */
-  awning: [string, string];
-  /** Merchant look indices — see shared/appearance.ts. */
-  look: { hair: number; skin: number; hat: number };
-  /** Lines the merchant calls out now and then. */
-  shouts: string[];
-  /** Item id → score paid per unit. */
-  buys: Record<string, number>;
-}
-
-// ── Prices ───────────────────────────────────────────────────────────────────
 // Raw goods have a fixed price; crafted goods are worth CRAFTED_MARKUP times
 // what went into them (recursively — a stone axe counts the wooden axe it was
 // upgraded from), so crafting before selling always pays a little extra.
@@ -106,147 +56,62 @@ function computePrices(): Record<string, number> {
 /** Score paid per unit of every sellable item. */
 export const MARKET_PRICES: Record<string, number> = computePrices();
 
-function buying(ids: string[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const id of ids) {
-    const p = MARKET_PRICES[id];
-    if (p !== undefined) out[id] = p;
-  }
-  return out;
-}
-
-// ── Layout ───────────────────────────────────────────────────────────────────
-
-interface StandDef extends Omit<MarketStand, 'x' | 'y' | 'facing' | 'buys'> {
-  goods: string[];
-}
-
-// Clockwise from north, evenly spaced on MARKET_STAND_RING.
-const STAND_DEFS: StandDef[] = [
-  {
-    id: 'lumber',
-    name: 'Lumber Merchant',
-    blurb: 'Wood and anything made of wood',
-    awning: ['#c0392b', '#f5e6c8'],
-    look: { hair: 2, skin: 2, hat: 2 },
-    shouts: ['Timber! Buying timber!', 'Old axes? I\'ll take them!'],
-    goods: [
-      'wood', 'wooden_axe', 'wooden_pickaxe', 'wooden_sword', 'wooden_armor', 'wall', 'campfire',
-      'crafting_bench', 'chest', 'torch', 'wooden_hoe', 'fishing_rod',
-    ],
-  },
-  {
-    id: 'mason',
-    name: 'Stonemason',
-    blurb: 'Stone and stone gear',
-    awning: ['#7f8c8d', '#ecf0f1'],
-    look: { hair: 5, skin: 1, hat: 1 },
-    shouts: ['Bring me your rocks!', 'Stone tools bought here!'],
-    goods: ['stone', 'stone_axe', 'stone_pickaxe', 'stone_sword', 'stone_armor', 'watering_can'],
-  },
-  {
-    id: 'jeweller',
-    name: 'Jeweller',
-    blurb: 'Gold, diamonds and precious gear',
-    awning: ['#f1c40f', '#8e44ad'],
-    look: { hair: 1, skin: 3, hat: 3 },
-    shouts: ['Gold and diamonds wanted!', 'Top score for shiny things!'],
-    goods: [
-      'gold', 'gold_axe', 'gold_pickaxe', 'gold_sword', 'gold_armor',
-      'diamond', 'diamond_axe', 'diamond_pickaxe', 'diamond_sword', 'diamond_armor',
-    ],
-  },
-  {
-    id: 'provisions',
-    name: 'Grocer & Fishmonger',
-    blurb: 'Food, crops and fish',
-    awning: ['#27ae60', '#f9e79f'],
-    look: { hair: 3, skin: 1, hat: 4 },
-    shouts: ['Fresh fish! Fresh berries!', 'Wheat and bread bought daily!'],
-    goods: [
-      'berry', 'mushroom', 'wheat', 'berry_seed', 'wheat_seed', 'bread', 'mushroom_stew', 'cooked_meat',
-      ...FISH_SPECIES.map((f) => f.id),
-    ],
-  },
-  {
-    id: 'curios',
-    name: 'Hides & Curios',
-    blurb: 'Cactus, ice, hides and furs',
-    awning: ['#e67e22', '#5dade2'],
-    look: { hair: 7, skin: 3, hat: 2 },
-    shouts: ['Cactus! Top score for cactus!', 'Furs and leather wanted!'],
-    goods: [
-      'cactus', 'ice', 'ice_pack', 'water_flask', 'leather', 'fur', 'string', 'meat',
-      'backpack', 'bandage', 'fur_coat', 'bedroll',
-    ],
-  },
-];
-
-function facingToCentre(angle: number): Facing {
-  // Screen angles: 0 = east, π/2 = south. The counter faces back toward the
-  // centre, i.e. opposite the stand's own direction from it. Diagonals pick
-  // the vertical side, which reads better for a top-down stall.
-  const dx = -Math.cos(angle);
-  const dy = -Math.sin(angle);
-  if (Math.abs(dx) > Math.abs(dy) + 0.01) return dx > 0 ? 'right' : 'left';
-  return dy > 0 ? 'down' : 'up';
-}
-
-export const MARKET_STANDS: MarketStand[] = STAND_DEFS.map((def, i) => {
-  const angle = -Math.PI / 2 + (i / STAND_DEFS.length) * Math.PI * 2;
-  const { goods, ...rest } = def;
-  return {
-    ...rest,
-    x: Math.round(MARKET_X + Math.cos(angle) * MARKET_STAND_RING),
-    y: Math.round(MARKET_Y + Math.sin(angle) * MARKET_STAND_RING),
-    facing: facingToCentre(angle),
-    buys: buying(goods),
-  };
-});
-
-export const MARKET_STANDS_BY_ID: Record<string, MarketStand> = Object.fromEntries(
-  MARKET_STANDS.map((s) => [s.id, s]),
-);
-
-/** Angle (radians, 0 = east) halfway between stand `i` and the next one. */
-export function marketGapAngle(i: number): number {
-  return -Math.PI / 2 + ((i + 0.5) / STAND_DEFS.length) * Math.PI * 2;
-}
-
-/** Every gap between stands is a way in. */
-export const MARKET_ENTRANCE_GAPS: number[] = STAND_DEFS.map((_, i) => i);
-
-/** Every solid circle in the market (well and stands) — shared by server collision and pathing. */
-export const MARKET_SOLIDS: { x: number; y: number; r: number }[] = [
-  { x: MARKET_X, y: MARKET_Y, r: FOUNTAIN_RADIUS },
-  ...MARKET_STANDS.map((s) => ({ x: s.x, y: s.y, r: STAND_COLLISION_RADIUS })),
-];
-
-/** True inside the market's safe zone. `margin` grows (or, negative, shrinks) the circle. */
-export function isInMarket(x: number, y: number, margin = 0): boolean {
-  const r = MARKET_RADIUS + margin;
-  const dx = x - MARKET_X;
-  const dy = y - MARKET_Y;
-  return dx * dx + dy * dy < r * r;
-}
-
-/** The stand whose merchant (x, y) is close enough to trade with, or null. */
-export function nearestStand(x: number, y: number, range = STAND_USE_RADIUS): MarketStand | null {
-  let best: MarketStand | null = null;
-  let bestDist = range;
-  for (const s of MARKET_STANDS) {
-    const d = Math.hypot(x - s.x, y - s.y);
-    if (d <= bestDist) {
-      best = s;
-      bestDist = d;
-    }
-  }
-  return best;
-}
-
-/** Sent client → server to sell `count` of `itemId` to a stand's merchant for score. */
+/** Sent client → server to sell `count` of `itemId` for score. */
 export interface MarketSellRequest {
-  standId: string;
   itemId: string;
   count: number;
+}
+
+// ── Moving prices ────────────────────────────────────────────────────────────
+// MARKET_PRICES above is each item's usual price. The live one drifts at
+// random around it and falls as players sell (see server/src/Market.ts). The
+// server owns the live prices; the maths of what a sale pays is shared, so the
+// Sell button quotes exactly what the server hands over.
+
+/** Seconds between two price moves, and so between two points on the graph. */
+export const MARKET_TICK_SECONDS = 15;
+/** How many past prices are kept per item — ten minutes' worth. */
+export const MARKET_HISTORY_POINTS = 41;
+/** However much is sold, a price never falls below this share of the usual one. */
+export const MARKET_PRICE_FLOOR = 0.3;
+
+/**
+ * How far selling one unit pushes an item's price down, as a fraction: dearer
+ * goods move more per unit, capped so that a single diamond sword doesn't
+ * crash its own market.
+ */
+export function marketImpact(itemId: string): number {
+  return Math.min(0.06, (MARKET_PRICES[itemId] ?? 0) / 2000);
+}
+
+/**
+ * What selling `count` of an item pays with its price currently at `price`,
+ * and the price it leaves behind. The price slides down smoothly over the
+ * sale, so selling in one go or bit by bit pays the same.
+ */
+export function marketSale(itemId: string, price: number, count: number): { earned: number; priceAfter: number } {
+  const floor = (MARKET_PRICES[itemId] ?? 0) * MARKET_PRICE_FLOOR;
+  const k = marketImpact(itemId);
+  if (floor <= 0 || k <= 0 || count <= 0) return { earned: 0, priceAfter: price };
+  const untilFloor = Math.max(0, Math.log(price / floor) / k);
+  const sliding = Math.min(count, untilFloor);
+  const priceAfter = Math.max(floor, price * Math.exp(-k * sliding));
+  const earned = (price * (1 - Math.exp(-k * sliding))) / k + (count - sliding) * floor;
+  return { earned, priceAfter };
+}
+
+/** Server → client on joining: every item's past prices, oldest first (the last is the latest move), and its price right now. */
+export interface MarketHistoryPayload {
+  history: Record<string, number[]>;
+  prices: Record<string, number>;
+}
+
+/**
+ * Server → clients whenever prices change. `tick` marks the regular move,
+ * which adds a point to every graph; otherwise it's just the item someone
+ * has sold.
+ */
+export interface MarketPricesPayload {
+  prices: Record<string, number>;
+  tick: boolean;
 }

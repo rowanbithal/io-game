@@ -773,6 +773,46 @@ export function drawPageSheet(
   ctx.restore();
 }
 
+// A cog for the settings tile: a toothed ring round a hub hole, on the same
+// 11-cell lattice and with the same lip/outline/fill as the other glyphs.
+const COG_SHAPE = [
+  '....###....',
+  '.##.###.##.',
+  '.#########.',
+  '..#######..',
+  '####...####',
+  '####...####',
+  '####...####',
+  '..#######..',
+  '.#########.',
+  '.##.###.##.',
+  '....###....',
+];
+
+/** The cog glyph carved into the settings tile. */
+export function drawCarvedCog(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
+  const n = COG_SHAPE.length;
+  const b = Math.max(1, Math.floor(size / n));
+  const ox = Math.round(cx - (n * b) / 2);
+  const oy = Math.round(cy - (n * b) / 2);
+  const solid = (gx: number, gy: number): boolean => COG_SHAPE[gy]?.[gx] === '#';
+  const stamp = (fill: string, offY: number, innerOnly = false): void => {
+    ctx.fillStyle = fill;
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        if (!solid(gx, gy)) continue;
+        if (innerOnly && !(solid(gx - 1, gy) && solid(gx + 1, gy) && solid(gx, gy - 1) && solid(gx, gy + 1))) continue;
+        ctx.fillRect(ox + gx * b, oy + gy * b + offY, b, b);
+      }
+    }
+  };
+  ctx.globalAlpha = 0.5;
+  stamp(WOOD.light, Math.max(1, Math.round(b / 2)));
+  ctx.globalAlpha = 1;
+  stamp(WOOD.edge, 0);
+  stamp(WOOD.nail, 0, true);
+}
+
 /**
  * A small leather tab — used for the compendium's prev/next/close controls.
  * Same two-layer edge-then-fill construction as woodTile, just in the

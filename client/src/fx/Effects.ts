@@ -15,6 +15,7 @@ import {
 import { Camera } from '../Camera';
 import { isHigh } from './quality';
 import { sound } from './Sound';
+import { settings } from '../settings';
 
 // ── Impact & ambient effects ─────────────────────────────────────────────────
 // Everything here is client-only presentation, derived by diffing the
@@ -632,6 +633,7 @@ export class Effects {
   }
 
   private addNumber(x: number, y: number, text: string, color: string): void {
+    if (!settings.damageNumbers) return;
     this.numbers.push({ x: x + rand(-6, 6), y, text, color, life: 0.85, maxLife: 0.85, drift: 34 });
   }
 

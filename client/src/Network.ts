@@ -12,6 +12,8 @@ import {
   PlayerLook,
   JoinRequest,
   ResourceState,
+  MarketHistoryPayload,
+  MarketPricesPayload,
 } from '@io-game/shared';
 
 type Listener<T> = (data: T) => void;
@@ -30,6 +32,8 @@ export class Network {
   private onChatCb: Listener<ChatMessage> | null = null;
   private onPreviewCb: Listener<PreviewState> | null = null;
   private onSystemCb: Listener<string> | null = null;
+  private onMarketHistoryCb: Listener<MarketHistoryPayload> | null = null;
+  private onMarketPricesCb: Listener<MarketPricesPayload> | null = null;
 
   constructor() {
     this.socket = io({
@@ -77,6 +81,14 @@ export class Network {
 
     this.socket.on('chestClosed', () => {
       this.onChestClosedCb?.();
+    });
+
+    this.socket.on('marketHistory', (data: MarketHistoryPayload) => {
+      this.onMarketHistoryCb?.(data);
+    });
+
+    this.socket.on('marketPrices', (data: MarketPricesPayload) => {
+      this.onMarketPricesCb?.(data);
     });
 
     this.socket.on('connect_error', (err) => {
@@ -129,9 +141,9 @@ export class Network {
     this.socket.emit('trade', { offerId, quantity });
   }
 
-  /** Sells `count` of `itemId` to a marketplace merchant for score — see Game.handleMarketSell. */
-  marketSell(standId: string, itemId: string, count: number): void {
-    this.socket.emit('marketSell', { standId, itemId, count });
+  /** Sells `count` of `itemId` for score — see Game.handleMarketSell. */
+  marketSell(itemId: string, count: number): void {
+    this.socket.emit('marketSell', { itemId, count });
   }
 
   equip(itemId: string): void {
@@ -177,5 +189,7 @@ export class Network {
   onChat(cb: Listener<ChatMessage>): void { this.onChatCb = cb; }
   /** The menu-screen backdrop, sent only before this socket has joined — see PreviewState. */
   onPreview(cb: Listener<PreviewState>): void { this.onPreviewCb = cb; }
+  onMarketHistory(cb: Listener<MarketHistoryPayload>): void { this.onMarketHistoryCb = cb; }
+  onMarketPrices(cb: Listener<MarketPricesPayload>): void { this.onMarketPricesCb = cb; }
   onSystem(cb: Listener<string>): void { this.onSystemCb = cb; }
 }
