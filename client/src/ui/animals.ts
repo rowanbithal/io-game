@@ -59,6 +59,46 @@ export const ANIMALS: AnimalEntry[] = [
     ],
   },
   {
+    id: 'pet_fox',
+    name: 'Pet Fox',
+    tagline: 'Tamed with raw meat',
+    paragraphs: [
+      'Any wild fox can be tamed. Hold raw meat and swing at it: instead of hurting it, you feed it, and it calms down for a moment. Feed it three times and it is yours, with a red collar and your name over its head.',
+      'A pet fox follows you everywhere and bites anything hostile that comes close to you: spiders, wild foxes, beetles, even bosses. Whatever it kills drops straight into your hotbar, along with the score.',
+      'It heals over time and catches up if you leave it behind. You can only have one, and it runs back to the wild if you die. Other players can still hurt it, so keep it close.',
+    ],
+  },
+  {
+    id: 'frost_wolf',
+    name: 'Frost Wolf',
+    tagline: 'Boss of the frozen tundra',
+    paragraphs: [
+      'A huge white wolf that wakes somewhere in the frozen tundra. Everyone on the server is told when it appears, and the map and minimap mark where it is.',
+      'Before it slams the ground, a red circle shows where the blow will land: step out of it. Its special move is a charge: a pale lane appears in front of it, and a moment later it lunges straight down that lane. Step sideways.',
+      'Whoever lands the killing blow gets a Frost Fang, plus fur and meat. It comes back about ten minutes after it dies.',
+    ],
+  },
+  {
+    id: 'giant_scarab',
+    name: 'Giant Scarab',
+    tagline: 'Boss of the desert',
+    paragraphs: [
+      'A beetle the size of a cart, living deep in the desert. It slams like the other bosses, with a red circle showing where.',
+      'Every so often it digs under the sand and vanishes. An orange circle follows you around: when it stops following, the scarab is about to burst up underneath it. Keep moving and get out of the circle.',
+      'Its killer gets a Scarab Shell, meat and a couple of diamonds.',
+    ],
+  },
+  {
+    id: 'spider_queen',
+    name: 'Spider Queen',
+    tagline: 'Boss of the dark forest',
+    paragraphs: [
+      'A crowned spider that rules the dark forest. Her bite is a slam with a red circle, like the other bosses.',
+      'When a purple circle appears around her, she is calling her brood: three spiders crawl out to fight beside her, up to six at a time. Deal with them, or they will wear you down while you fight her.',
+      'Her killer gets Queen’s Silk, string and gold. One trophy from each of the three bosses, plus a suit of diamond armor, makes Titan Armor, the strongest armor in the game.',
+    ],
+  },
+  {
     id: 'fish',
     name: 'Fish',
     tagline: 'Lake & sea catch',

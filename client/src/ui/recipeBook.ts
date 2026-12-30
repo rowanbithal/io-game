@@ -72,6 +72,14 @@ import {
   CONSUMABLE_COOLING_SECONDS,
   CONSUMABLE_WARMTH_RESTORE,
   CONSUMABLE_HEALTH_RESTORE,
+  DOOR_ID,
+  RAFT_ID,
+  TITAN_ARMOR_ID,
+  TITAN_ARMOR_DAMAGE_REDUCTION,
+  FROST_FANG_ID,
+  SCARAB_SHELL_ID,
+  QUEEN_SILK_ID,
+  TAME_MEAT_NEEDED,
 } from '@io-game/shared';
 
 export interface RecipeBookCategory {
@@ -103,6 +111,7 @@ export const RECIPE_BOOK_CATEGORIES: RecipeBookCategory[] = [
       DIAMOND_SWORD_ID,
       FISHING_ROD_ID,
       TORCH_ID,
+      RAFT_ID,
     ],
   },
   {
@@ -115,7 +124,7 @@ export const RECIPE_BOOK_CATEGORIES: RecipeBookCategory[] = [
     id: 'animal_drops',
     name: 'Animal Drops',
     tagline: 'What a kill or a catch leaves behind',
-    items: [RAW_MEAT_ID, LEATHER_ID, FUR_ID, 'string', ...FISH_SPECIES.map((f) => f.id)],
+    items: [RAW_MEAT_ID, LEATHER_ID, FUR_ID, 'string', FROST_FANG_ID, SCARAB_SHELL_ID, QUEEN_SILK_ID, ...FISH_SPECIES.map((f) => f.id)],
   },
   {
     id: 'food',
@@ -134,13 +143,13 @@ export const RECIPE_BOOK_CATEGORIES: RecipeBookCategory[] = [
     name: 'Placeable Items',
     short: 'Placeables',
     tagline: 'Built once, then left standing in the world',
-    items: ['campfire', CRAFTING_BENCH_ID, WALL_ID, CHEST_ID, BEDROLL_ID],
+    items: ['campfire', CRAFTING_BENCH_ID, WALL_ID, DOOR_ID, CHEST_ID, BEDROLL_ID],
   },
   {
     id: 'clothing',
     name: 'Clothing',
     tagline: 'Worn rather than held — armor and the backpack alike',
-    items: [WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, BACKPACK_ID, FUR_COAT_ID],
+    items: [WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, TITAN_ARMOR_ID, BACKPACK_ID, FUR_COAT_ID],
   },
 ];
 
@@ -159,6 +168,9 @@ const ITEM_NAMES: Record<string, string> = {
   [ICE_ID]: 'Ice',
   cactus: 'Cactus',
   [FUR_ID]: 'Fur',
+  [FROST_FANG_ID]: 'Frost Fang',
+  [SCARAB_SHELL_ID]: 'Scarab Shell',
+  [QUEEN_SILK_ID]: "Queen's Silk",
 };
 
 /** The name to print on an item's book entry, recipe or not. */
@@ -191,6 +203,9 @@ const ITEM_NOTES: Record<string, string> = {
   [ICE_ID]: 'Mined from ice formations in the frozen tundra — a pickaxe multiplies the yield. Melt it into a flask of water or pack it into an ice pack.',
   cactus: 'Cut from desert cacti — mind the spines, walking into one hurts. Sells for a good price at the trading post.',
   [FUR_ID]: 'The white winter coat of an arctic fox, from the frozen tundra.',
+  [FROST_FANG_ID]: "Trophy from the Frost Wolf, the frozen tundra's boss. Sells for a fortune, or goes into Titan Armor.",
+  [SCARAB_SHELL_ID]: "Trophy from the Giant Scarab, the desert's boss. Sells for a fortune, or goes into Titan Armor.",
+  [QUEEN_SILK_ID]: "Trophy from the Spider Queen, the dark forest's boss. Sells for a fortune, or goes into Titan Armor.",
 };
 
 /** Same idea as ITEM_NOTES, for the item's book entry when it isn't a Recipe. */
@@ -212,6 +227,10 @@ const ITEM_DESCRIPTIONS: Record<string, string> = {
   campfire: 'Warms you, heals you faster and lights the night. Burns for a minute — faster in the rain.',
   [CRAFTING_BENCH_ID]: 'Stand near it to craft stone, gold and diamond gear.',
   [WALL_ID]: 'A solid log barricade. Blocks players and animals alike.',
+  [DOOR_ID]: 'A wall only you can walk through. It blocks everyone else, animals included, and lets your pet through too.',
+  [RAFT_ID]: 'Hold it while in water to paddle: faster than wading, and you never run out of air. Reach the sea islands safely.',
+  [TITAN_ARMOR_ID]: `Blocks ${pct(TITAN_ARMOR_DAMAGE_REDUCTION)} of incoming damage, the best there is. Needs a trophy from all three bosses. Select it to wear it.`,
+  [RAW_MEAT_ID]: `Cook it at a campfire before eating. Or hold it and swing at a wild fox to feed it: ${TAME_MEAT_NEEDED} feeds tames it.`,
   [CHEST_ID]: `Stores up to ${CHEST_SLOTS} item types. Survives your death — but anyone can open it. Press C beside it.`,
   [WOODEN_AXE_ID]: `Chops ${AXE_WOOD_MULTIPLIER}× wood.`,
   [STONE_AXE_ID]: `Chops ${STONE_AXE_WOOD_MULTIPLIER}× wood.`,

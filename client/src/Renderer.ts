@@ -1,4 +1,4 @@
-import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { BossState, BOSS_DEFS, TAME_MEAT_NEEDED, GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -3526,6 +3526,111 @@ function buildEdgeFade(mapSize: number): EdgeFadeStrips {
   };
 }
 
+// ── Doors, rafts, boss trophies ──────────────────────────────────────────────
+
+/** Titan armor: icy steel trimmed with frost — the only tier past diamond. */
+const TITAN_PALETTE: Palette3 = { light: '#c9f6ff', base: '#4fb3d4', dark: '#1f5a73' };
+
+/**
+ * A wooden door seen from above: a log frame the size of a wall, planked
+ * across the middle with two iron bands. Open = its owner is beside it, so
+ * the leaf is swung aside against the frame and the gap shows.
+ */
+export function drawDoorSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK, open = false): void {
+  const h = 7;
+  // Frame
+  ctx.fillStyle = P.logDark;
+  ctx.fillRect(-h * block, -h * block, 2 * h * block, 2 * h * block);
+  ctx.fillStyle = P.log;
+  ctx.fillRect((-h + 1) * block, (-h + 1) * block, (2 * h - 2) * block, (2 * h - 2) * block);
+  if (open) {
+    // Gap through the middle, leaf folded against the left post.
+    ctx.fillStyle = 'rgba(40, 28, 16, 0.85)';
+    ctx.fillRect((-h + 2) * block, (-h + 2) * block, (2 * h - 4) * block, (2 * h - 4) * block);
+    ctx.fillStyle = P.logLight;
+    ctx.fillRect((-h + 2) * block, (-h + 2) * block, 2 * block, (2 * h - 4) * block);
+    ctx.fillStyle = P.rockShadow;
+    ctx.fillRect((-h + 2) * block, -3 * block, 2 * block, block);
+    ctx.fillRect((-h + 2) * block, 2 * block, 2 * block, block);
+    return;
+  }
+  // Planks, alternating shades
+  for (let gx = -h + 2; gx < h - 2; gx++) {
+    ctx.fillStyle = (gx & 1) === 0 ? P.logLight : P.log;
+    ctx.fillRect(gx * block, (-h + 2) * block, block, (2 * h - 4) * block);
+  }
+  // Iron bands and a latch
+  ctx.fillStyle = P.rockShadow;
+  ctx.fillRect((-h + 2) * block, -3 * block, (2 * h - 4) * block, block);
+  ctx.fillRect((-h + 2) * block, 2 * block, (2 * h - 4) * block, block);
+  ctx.fillStyle = P.rockHighlight;
+  ctx.fillRect(2 * block, -block * 0.5, block, block);
+}
+export const DOOR_SPRITE_HALF_BLOCKS = 7.5;
+
+/** A raft of five lashed logs, long along +x (the paddler's facing). */
+export function drawRaftSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  const logs = 5;
+  const logW = 2.4;
+  const len = 8;
+  for (let i = 0; i < logs; i++) {
+    const y = (i - (logs - 1) / 2) * logW * block;
+    ctx.fillStyle = P.logDark;
+    ctx.fillRect(-len * block, y - (logW / 2) * block, 2 * len * block, logW * block);
+    ctx.fillStyle = i % 2 === 0 ? P.log : P.logLight;
+    ctx.fillRect(-len * block + block * 0.5, y - (logW / 2 - 0.5) * block, (2 * len - 1) * block, (logW - 1) * block);
+  }
+  // Rope lashings
+  ctx.fillStyle = '#d9c38a';
+  const half = ((logs * logW) / 2) * block;
+  ctx.fillRect(-5 * block, -half, block, half * 2);
+  ctx.fillRect(4 * block, -half, block, half * 2);
+}
+export const RAFT_SPRITE_HALF_BLOCKS = 8.5;
+
+/** The three boss trophies' icons. */
+export function drawTrophyIcon(ctx: CanvasRenderingContext2D, itemId: string, block: number = BLOCK): void {
+  const px = (gx: number, gy: number, w = 1, h = 1): void => ctx.fillRect(gx * block, gy * block, w * block, h * block);
+  if (itemId === 'frost_fang') {
+    // A long curved fang, frosted blue at the root
+    ctx.fillStyle = '#7fd3f0';
+    px(-2, -4, 3, 2);
+    ctx.fillStyle = '#f4f8fb';
+    px(-2, -2, 3, 2);
+    px(-1, 0, 3, 2);
+    px(0, 2, 2, 1);
+    px(1, 3, 1, 1);
+    ctx.fillStyle = '#c4d3dc';
+    px(0, -2, 1, 3);
+    return;
+  }
+  if (itemId === 'scarab_shell') {
+    // Iridescent green shell split down the middle, gold rim
+    ctx.fillStyle = '#c9a227';
+    px(-3, -4, 6, 8);
+    px(-4, -3, 8, 6);
+    ctx.fillStyle = '#1f8a6a';
+    px(-3, -3, 6, 6);
+    ctx.fillStyle = '#46c79a';
+    px(-3, -3, 2, 3);
+    px(1, -3, 2, 3);
+    ctx.fillStyle = '#0f3f31';
+    px(-0.5, -3, 1, 6);
+    return;
+  }
+  // queen_silk: a pale spool wound with violet thread
+  ctx.fillStyle = '#6b4a2e';
+  px(-3, -4, 6, 1);
+  px(-3, 3, 6, 1);
+  ctx.fillStyle = '#b48ae0';
+  px(-2, -3, 4, 6);
+  ctx.fillStyle = '#e8d8ff';
+  px(-2, -2, 4, 1);
+  px(-2, 0, 4, 1);
+  px(-2, 2, 4, 1);
+}
+export const TROPHY_ICON_HALF_BLOCKS = 4.5;
+
 // ── Armor ────────────────────────────────────────────────────────────────────
 // Worn rather than held (see PlayerState.armor) — reuses the exact same
 // tiered material palettes the tools already use (wood/stone/gold), so a
@@ -3536,6 +3641,7 @@ const ARMOR_PALETTES: Record<string, Palette3> = {
   [STONE_ARMOR_ID]: STONE_PALETTE,
   [GOLD_ARMOR_ID]: GOLD_PALETTE,
   [DIAMOND_ARMOR_ID]: DIAMOND_PALETTE,
+  titan_armor: TITAN_PALETTE,
 };
 
 // A vest/chestplate silhouette for the HUD/crafting icon: a rounded torso
@@ -6263,6 +6369,7 @@ export class Renderer {
       for (const s of state.spiders) this.withFlash(s.id, () => this.drawSpider(this.fx.held(s)));
       for (const f of state.foxes) this.withFlash(f.id, () => this.drawFox(this.fx.held(f)));
       for (const b of state.beetles) this.withFlash(b.id, () => this.drawBeetle(this.fx.held(b)));
+      for (const b of state.bosses ?? []) this.drawBossMarker(b);
       this.drawMobCorpses();
       // Plain dots instead of full sprites — same self-blue/others-red
       // convention as the minimap (see HUD.drawMinimap) rather than
@@ -6498,11 +6605,19 @@ export class Renderer {
 
     // Mobs and players draw through withFlash/held: a white flash and a
     // brief freeze in place (hit-stop) when they take a hit — see fx/Effects.
+    const bosses = state.bosses ?? [];
+    if (!this.simplifyOverview) this.drawBossTelegraphs(bosses, now);
+
     for (const s of state.spiders) this.withFlash(s.id, () => this.drawSpider(this.fx.held(s)));
 
     for (const f of state.foxes) this.withFlash(f.id, () => this.drawFox(this.fx.held(f)));
 
     for (const b of state.beetles) this.withFlash(b.id, () => this.drawBeetle(this.fx.held(b)));
+
+    for (const b of bosses) {
+      if (this.simplifyOverview) this.drawBossMarker(b);
+      else this.withFlash(b.id, () => this.drawBoss(b, now));
+    }
 
     this.drawMobCorpses();
 
@@ -8399,7 +8514,7 @@ export class Renderer {
     // the campfire that reusing that one has never been worth a separate
     // entry. A wall is a different story: much bigger footprint, gets its
     // own (see SHADOW_PROFILE.wall).
-    const shadow = s.type === 'wall' ? SHADOW_PROFILE.wall : SHADOW_PROFILE.campfire;
+    const shadow = s.type === 'wall' || s.type === 'door' ? SHADOW_PROFILE.wall : SHADOW_PROFILE.campfire;
     this.drawShadow(ctx, shadow.width, shadow.length);
     this.applyPop(s.id);
     if (s.type === 'treasure_chest') drawTreasureChestSprite(this.ctx, !!s.opened);
@@ -8407,6 +8522,7 @@ export class Renderer {
     else if (s.type === CHEST_ID && s.id === this.openChestId) drawChestSprite(this.ctx, BLOCK, true);
     // Walls weather with age (see wallWearCells), each in its own pattern.
     else if (s.type === 'wall') drawWallSprite(this.ctx, BLOCK, s.age ?? 0, idSeed(s.id));
+    else if (s.type === 'door') drawDoorSprite(this.ctx, BLOCK, !!s.open);
     else this.drawStructureSprite(s.type, now);
     ctx.restore();
   }
@@ -8499,6 +8615,7 @@ export class Renderer {
   private drawStructureSprite(type: StructureState['type'], now: number): void {
     if (type === CRAFTING_BENCH_ID) drawCraftingBenchSprite(this.ctx);
     else if (type === 'wall') drawWallSprite(this.ctx);
+    else if (type === 'door') drawDoorSprite(this.ctx);
     else if (type === CHEST_ID) drawChestSprite(this.ctx);
     else if (type === 'treasure_chest') drawTreasureChestSprite(this.ctx, false);
     else if (type === 'bedroll') drawBedrollSprite(this.ctx);
@@ -9209,8 +9326,36 @@ export class Renderer {
     ctx.rotate(f.angle);
     this.applyMobPose(pose);
     this.drawFoxBody(anim.phase, anim.amp, pose.curl, !!f.arctic);
+    // A tamed fox wears a red collar behind its head.
+    if (f.ownerId) {
+      ctx.fillStyle = '#d63031';
+      ctx.fillRect(BLOCK * 1.8, -BLOCK * 1.6, BLOCK * 0.8, BLOCK * 3.2);
+      ctx.fillStyle = '#f1c40f';
+      ctx.fillRect(BLOCK * 1.9, -BLOCK * 0.3, BLOCK * 0.6, BLOCK * 0.6);
+    }
     ctx.restore();
     ctx.restore();
+
+    if (f.ownerId) {
+      ctx.save();
+      ctx.font = 'bold 11px "Courier New"';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillText(`${f.ownerName ?? ''}'s fox`, sx + 1, sy - FOX_RADIUS - 3);
+      ctx.fillStyle = '#ffe9a8';
+      ctx.fillText(`${f.ownerName ?? ''}'s fox`, sx, sy - FOX_RADIUS - 4);
+      ctx.restore();
+    } else if (f.tame) {
+      // Feeding progress toward taming, as little hearts.
+      ctx.save();
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const fed = Math.round(f.tame * TAME_MEAT_NEEDED);
+      ctx.fillText('❤'.repeat(fed) + '♡'.repeat(Math.max(0, TAME_MEAT_NEEDED - fed)), sx, sy - FOX_RADIUS - 18);
+      ctx.restore();
+    }
 
     // HP bar, only once it's been hurt — same rule as the spider's.
     if (f.hp < f.maxHp) {
@@ -9227,6 +9372,7 @@ export class Renderer {
       ctx.fillRect(bx, by, barW * Math.max(0, f.hp / f.maxHp), barH);
     }
 
+    if (f.ownerId) return; // a pet has no aggro leash to show
     // TEMP DEBUG: this fox's current aggro leash — FOX_AGGRO_RANGE while
     // idle, jumping out to the wider FOX_LOSE_INTEREST_RANGE (20% bigger —
     // see FOX_AGGRO_BOOST_MULTIPLIER) the instant it locks onto a player.
@@ -9280,6 +9426,175 @@ export class Renderer {
     ctx.fillStyle = P.foxEye;
     ctx.fillRect(BLOCK * 3.5, -BLOCK * 1.3, BLOCK * 0.6, BLOCK * 0.6);
     ctx.fillRect(BLOCK * 3.5, BLOCK * 0.7, BLOCK * 0.6, BLOCK * 0.6);
+  }
+
+  // ── Bosses ─────────────────────────────────────────────────────────────────
+  // Each boss reuses its smaller cousin's body, scaled up (frost wolf = arctic
+  // fox, giant scarab = beetle, spider queen = spider), with a dark aura, a
+  // crown for the queen, and a named health bar. Their attacks are drawn on
+  // the ground while they wind up, so players can see where to step out of.
+
+  private readonly bossAnim = new Map<string, { lastX: number; lastY: number; phase: number; amp: number; seq: number; lunge: number }>();
+
+  /** Danger zones on the ground for every boss mid wind-up. Drawn under everything that walks. */
+  private drawBossTelegraphs(bosses: BossState[], now: number): void {
+    const { ctx, camera } = this;
+    for (const b of bosses) {
+      const w = b.windup;
+      if (!w) continue;
+      const pulse = 0.5 + 0.5 * Math.sin(now / 90);
+      const p = Math.max(0, Math.min(1, w.progress));
+      ctx.save();
+      if (w.move === 'charge') {
+        const { sx, sy } = camera.toScreen(w.x, w.y);
+        ctx.translate(sx, sy);
+        ctx.rotate(w.angle ?? b.angle);
+        const len = w.length ?? 250;
+        ctx.fillStyle = `rgba(150, 210, 255, ${0.12 + 0.18 * p})`;
+        ctx.fillRect(0, -w.radius, len, w.radius * 2);
+        ctx.fillStyle = `rgba(200, 240, 255, ${0.25 + 0.2 * pulse})`;
+        ctx.fillRect(0, -w.radius, len * p, w.radius * 2);
+        ctx.strokeStyle = 'rgba(220, 245, 255, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, -w.radius, len, w.radius * 2);
+      } else {
+        const { sx, sy } = camera.toScreen(w.x, w.y);
+        const color = w.move === 'summon' ? '170, 90, 230' : w.move === 'burrow' ? '230, 170, 70' : '255, 70, 50';
+        ctx.fillStyle = `rgba(${color}, ${0.12 + 0.15 * p})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, w.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(${color}, ${0.2 + 0.15 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, w.radius * p, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(${color}, 0.9)`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, w.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawBoss(b: BossState, now: number): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(b.x, b.y);
+    let anim = this.bossAnim.get(b.id);
+    if (!anim) {
+      anim = { lastX: b.x, lastY: b.y, phase: 0, amp: 0, seq: b.attackSeq, lunge: 0 };
+      this.bossAnim.set(b.id, anim);
+    }
+    const dist = Math.hypot(b.x - anim.lastX, b.y - anim.lastY);
+    anim.lastX = b.x;
+    anim.lastY = b.y;
+    anim.amp += ((dist > 0.05 ? 1 : 0) - anim.amp) * WALK_EASE;
+    anim.phase += dist * 0.05;
+    if (b.attackSeq !== anim.seq) {
+      anim.seq = b.attackSeq;
+      anim.lunge = 1;
+    }
+    anim.lunge = Math.max(0, anim.lunge - 0.06);
+
+    if (b.burrowed) {
+      // Only a churning mound of sand where it went under.
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.fillStyle = 'rgba(120, 90, 50, 0.55)';
+      for (let i = 0; i < 6; i++) {
+        const a = i + now / 300;
+        ctx.fillRect(Math.cos(a) * 18 - 4, Math.sin(a) * 12 - 4, 8, 8);
+      }
+      ctx.restore();
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    // Dark aura so a boss reads as a boss at a glance.
+    const aura = ctx.createRadialGradient(0, 0, b.kind === 'giant_scarab' ? 20 : 15, 0, 0, 80);
+    aura.addColorStop(0, 'rgba(90, 0, 40, 0.35)');
+    aura.addColorStop(1, 'rgba(90, 0, 40, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, 80, 0, Math.PI * 2);
+    ctx.fill();
+    this.drawShadow(ctx, SHADOW_PROFILE.fox.width * 2.2, SHADOW_PROFILE.fox.length * 2.2);
+
+    ctx.rotate(b.angle);
+    // Wind-up crouch then the lunge forward when an attack lands.
+    const crouch = b.windup ? -4 * Math.min(1, b.windup.progress * 1.5) : 0;
+    ctx.translate(crouch + anim.lunge * 10, 0);
+    const curl = b.windup ? 0.6 : 0;
+    if (b.kind === 'frost_wolf') {
+      ctx.scale(2.2, 2.2);
+      this.drawFoxBody(anim.phase * 8, anim.amp, curl, true);
+      // Glowing ice-blue eyes
+      ctx.fillStyle = '#7fe3ff';
+      ctx.fillRect(BLOCK * 3.5, -BLOCK * 1.3, BLOCK * 0.6, BLOCK * 0.6);
+      ctx.fillRect(BLOCK * 3.5, BLOCK * 0.7, BLOCK * 0.6, BLOCK * 0.6);
+    } else if (b.kind === 'giant_scarab') {
+      ctx.scale(2.6, 2.6);
+      this.drawBeetleBody(anim.phase * 8, anim.amp, curl);
+      // A gold seam down the shell
+      ctx.fillStyle = 'rgba(230, 190, 60, 0.85)';
+      ctx.fillRect(-BLOCK * 3, -BLOCK * 0.25, BLOCK * 5, BLOCK * 0.5);
+    } else {
+      ctx.scale(1.9, 1.9);
+      this.drawSpiderBody(anim.phase * 8, anim.amp, curl);
+      // Crown
+      ctx.fillStyle = '#f1c40f';
+      ctx.fillRect(-BLOCK * 1.5, -BLOCK * 1.5, BLOCK * 3, BLOCK);
+      ctx.fillRect(-BLOCK * 1.5, -BLOCK * 2.5, BLOCK * 0.8, BLOCK);
+      ctx.fillRect(-BLOCK * 0.4, -BLOCK * 2.8, BLOCK * 0.8, BLOCK * 1.3);
+      ctx.fillRect(BLOCK * 0.7, -BLOCK * 2.5, BLOCK * 0.8, BLOCK);
+    }
+    ctx.restore();
+
+    // Name and a wide health bar.
+    const def = BOSS_DEFS[b.kind];
+    const barW = 90;
+    const barH = 6;
+    const by = sy - def.radius - 22;
+    ctx.save();
+    ctx.font = 'bold 12px "Courier New"';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillText(def.name, sx + 1, by - 3);
+    ctx.fillStyle = '#ffd5d5';
+    ctx.fillText(def.name, sx, by - 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(sx - barW / 2 - 1, by - 1, barW + 2, barH + 2);
+    ctx.fillStyle = '#4a1010';
+    ctx.fillRect(sx - barW / 2, by, barW, barH);
+    ctx.fillStyle = '#e0302a';
+    ctx.fillRect(sx - barW / 2, by, barW * Math.max(0, b.hp / b.maxHp), barH);
+    ctx.restore();
+  }
+
+  /** On the full-map view: a big skull-red marker per boss. */
+  private drawBossMarker(b: BossState): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(b.x, b.y);
+    const r = 9 / camera.zoom;
+    ctx.save();
+    ctx.fillStyle = '#2b0000';
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff3b3b';
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = `bold ${Math.round(12 / camera.zoom)}px "Courier New"`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(BOSS_DEFS[b.kind].name, sx, sy + r * 1.5);
+    ctx.restore();
   }
 
   // ── Beetles ────────────────────────────────────────────────────────────────
@@ -9473,6 +9788,13 @@ export class Renderer {
     ctx.translate(sx, sy);
 
     this.drawShadow(ctx, SHADOW_PROFILE.player.width * PLAYER_VISUAL_SCALE, SHADOW_PROFILE.player.length * PLAYER_VISUAL_SCALE);
+    // Afloat on a raft: the logs under them, lined up with where they face.
+    if (p.boat) {
+      ctx.save();
+      ctx.rotate(p.angle);
+      drawRaftSprite(ctx);
+      ctx.restore();
+    }
 
     // Everything above the shadow rides the breath: a one-pixel bob, so the
     // shadow staying put underneath is what sells it as the body rising.
