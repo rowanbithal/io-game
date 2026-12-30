@@ -100,7 +100,6 @@ export const HINTS: Hint[] = [
       ? 'Hungry? Click food in your hotbar to eat it'
       : 'Hungry? Pick berries and mushrooms',
   },
-  { id: 'gather', until: 'gather', seconds: Infinity, text: 'Aim at a tree and hold [Left-click] to gather wood', when: () => true },
 
   // ── What's in hand ─────────────────────────────────────────────────────────
   {
@@ -126,6 +125,7 @@ export const HINTS: Hint[] = [
     text: (c) => `Click the ${itemDisplayName(unworn(c)!).toLowerCase()} in your hotbar to wear it`,
     when: (c) => unworn(c) !== undefined,
   },
+  { id: 'gather', until: 'gather', seconds: Infinity, text: 'Aim at a tree and hold [Left-click] to gather wood', when: () => true },
   {
     id: 'craft', until: 'craft', seconds: 60, text: 'You can craft something. Click a bright item on the left',
     when: (c) => RECIPES.some((r) => canAfford(r, c.inventory) && (!r.requiresBench || c.nearBench) && (!r.requiresCampfire || c.nearFire)),

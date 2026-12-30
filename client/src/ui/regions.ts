@@ -50,7 +50,8 @@ export const REGIONS: Region[] = [
     finds: 'Diamonds, cactus',
     dangers: 'Thirst, beetles',
     advice: 'Diamonds sit in the far corner and need a gold pickaxe. Drink at the oasis.',
-    at: { x: (DESERT_BAND + MAP_SIZE) / 2, y: DARK_FOREST_BAND / 2 },
+    // Low in the desert, so the label doesn't cover the oasis at its middle.
+    at: { x: (DESERT_BAND + MAP_SIZE) / 2, y: DARK_FOREST_BAND * 0.8 },
   },
   {
     id: 'islands',
