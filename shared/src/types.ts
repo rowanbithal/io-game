@@ -148,7 +148,7 @@ export interface FoxState {
   angle: number;
   hp: number;
   maxHp: number;
-  /** True while locked onto a player (see ServerFox.targetId) — the client uses this to show the boosted FOX_LOSE_INTEREST_RANGE leash instead of the base FOX_AGGRO_RANGE. */
+  /** True while locked onto a player (see ServerFox.targetId). */
   aggro: boolean;
   /** True for the frozen tundra's white-coated arctic fox (see ARCTIC_FOX_FUR_DROP) — same AI, different coat and loot. */
   arctic?: true;
