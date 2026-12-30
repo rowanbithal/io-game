@@ -705,6 +705,7 @@ class ClientGame {
       this.prefetchMap(timestamp);
     }
     this.hud.setPointer(this.input.mouseX, this.input.mouseY);
+    this.hud.setMapSize(mapOpen ? this.renderer.getCameraOverviewSize() : null);
     this.hud.render(snapshot);
   }
 

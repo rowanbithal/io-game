@@ -1,6 +1,6 @@
 /**
  * The world's regions, in the words a player needs: what's worth going there
- * for and what will hurt them. Pure data — read by both the full map's labels
+ * for and what will hurt them. Pure data — read by both the notes around the full map
  * (see mapLabels.ts) and the guide's Regions page (see guide.ts), so a region
  * only ever has to be described here.
  */
@@ -9,13 +9,15 @@ import { MAP_SIZE, TUNDRA_BAND, DESERT_BAND, DARK_FOREST_BAND, SEA_BAND } from '
 export interface Region {
   id: string;
   name: string;
-  /** What's worth going there for. Kept short: it has to fit on the map. */
+  /** What's worth going there for. Kept short: it has to fit beside the map. */
   finds: string;
   /** What will hurt you there. */
   dangers: string;
   /** The guide's one-line advice. */
   advice: string;
-  /** World position the map label is centred on; null for places labelled one by one (the islands). */
+  /** Which side of the map its note prefers (see mapLabels.ts). */
+  side: 'left' | 'right' | 'top';
+  /** World position its note's arrow points at; null points at the nearest island. */
   at: { x: number; y: number } | null;
 }
 
@@ -26,7 +28,8 @@ export const REGIONS: Region[] = [
     finds: 'Wood, stone, wheat, berries',
     dangers: 'Spiders at night',
     advice: 'Where you start, and the only place you can farm.',
-    at: { x: MAP_SIZE / 2, y: (DARK_FOREST_BAND + SEA_BAND) / 2 },
+    side: 'left',
+    at: { x: MAP_SIZE * 0.2, y: (DARK_FOREST_BAND + SEA_BAND) / 2 },
   },
   {
     id: 'dark_forest',
@@ -34,6 +37,7 @@ export const REGIONS: Region[] = [
     finds: 'Gold, leather',
     dangers: 'Foxes, more spiders',
     advice: 'Gold lies along its north edge. Bring a stone pickaxe and a sword.',
+    side: 'top',
     at: { x: (TUNDRA_BAND + DESERT_BAND) / 2, y: DARK_FOREST_BAND / 2 },
   },
   {
@@ -42,6 +46,7 @@ export const REGIONS: Region[] = [
     finds: 'Ice, fur, rare fish',
     dangers: 'Cold, arctic foxes',
     advice: 'Cold even by day. Wear a fur coat or carry a campfire.',
+    side: 'left',
     at: { x: TUNDRA_BAND / 2, y: DARK_FOREST_BAND / 2 },
   },
   {
@@ -50,7 +55,8 @@ export const REGIONS: Region[] = [
     finds: 'Diamonds, cactus',
     dangers: 'Thirst, beetles',
     advice: 'Diamonds sit in the far corner and need a gold pickaxe. Drink at the oasis.',
-    // Low in the desert, so the label doesn't cover the oasis at its middle.
+    side: 'right',
+    // Below the oasis at the desert's middle.
     at: { x: (DESERT_BAND + MAP_SIZE) / 2, y: DARK_FOREST_BAND * 0.8 },
   },
   {
@@ -59,6 +65,7 @@ export const REGIONS: Region[] = [
     finds: 'Chests of gold and diamonds',
     dangers: 'Drowning on the way',
     advice: 'Wade out from the beach right above an island, with a full breath.',
+    side: 'right',
     at: null,
   },
 ];

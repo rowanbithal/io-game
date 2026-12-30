@@ -174,6 +174,7 @@ import { ANIMALS } from './animals';
 import { recommendRecipes } from './recommend';
 import { GUIDE_PAGES, GuideSection } from './guide';
 import { Hints } from './hints';
+import { drawMapLabels } from './mapLabels';
 import { SettingsMenu } from './SettingsMenu';
 import { settings } from '../settings';
 import { RECIPE_BOOK_CATEGORIES, itemDisplayName, noteFor, describeItem } from './recipeBook';
@@ -425,6 +426,9 @@ const CRAFT_RECOMMENDED = 4;
 // The carved book tile, top-right of the screen. LEADERBOARD_W mirrors
 // drawLeaderboard's own panel width — the tile sits just left of it.
 const LEADERBOARD_W = 180;
+const LEADERBOARD_HEAD = 30;
+const LEADERBOARD_LINE_H = 22;
+const LEADERBOARD_ROWS = 10;
 const BOOK_TILE = 42;
 /** Space either side of a key's name inside its keycap (see drawKeyText). */
 const KEYCAP_PAD = 4;
@@ -916,6 +920,7 @@ export class HUD {
     const raining = state.rainOverride ?? naturalRainAt(state.tick / TICK_RATE) > RAINING_THRESHOLD;
     this.rainCapped = !!me && raining && !isInDesert(me.x, me.y) && !isInTundra(me.x, me.y) && !this.nearFire;
 
+    this.drawMapNotes(state, W, H);
     this.drawAirBar(me, W, H);
     this.drawStatBars(me, W, H);
     this.drawHotbar(state.spectating ? me?.held ?? null : undefined, me?.armor ?? null, me?.torch ?? null, me?.backpack ?? null, me?.coat ?? null);
@@ -930,7 +935,8 @@ export class HUD {
     this.drawBestiaryTile(W);
     this.drawTradeTile(W);
     this.drawLeaderboard(state, me, W);
-    if (settings.chatLog) this.drawChatLog(W);
+    // The full map's notes take the same space (see drawMapNotes).
+    if (settings.chatLog && this.mapSize === null) this.drawChatLog(W);
     this.drawClock(state, W, H);
     if (settings.minimap) this.drawMinimap(state, me, W, H);
     this.drawFps(W, H);
@@ -1440,6 +1446,43 @@ export class HUD {
     ctx.fillText(text, W / 2, y + 13);
   }
 
+  // ── Full map ───────────────────────────────────────────────────────────────
+
+  /** Width of the full map while it's open (see Renderer.renderCameraOverview), or null. */
+  setMapSize(size: number | null): void {
+    this.mapSize = size;
+  }
+  private mapSize: number | null = null;
+
+  /** The regions' notes, in whatever room the rest of the HUD leaves around the open map. */
+  private drawMapNotes(state: GameState, W: number, H: number): void {
+    if (this.mapSize === null) return;
+    const size = Math.round(this.mapSize);
+    const map = { x: Math.round((W - size) / 2), y: Math.round((H - size) / 2), w: size, h: size };
+    const right = map.x + size;
+    // Clear of the map's torn paper edge, which spills past its square.
+    const edge = 24;
+    const leftTop = settings.minimap ? 12 + MINIMAP_SIZE + 40 : 12;
+    const leftBottom = this.craftPanel(H).panel.y - 8;
+    const rightTop = Math.max(12 + BOOK_TILE + 34, 12 + LEADERBOARD_HEAD + Math.min(LEADERBOARD_ROWS, state.players.length) * LEADERBOARD_LINE_H + 10);
+    // Above the stat bars, which reach past the map in most windows (see drawStatBars).
+    const rightBottom = H - 78 - 16 - 22 - 6;
+    const tilesLeft = this.tradeButtonRect(W).x - 8;
+    // Centred over the map, so only as wide as fits short of the corner tiles.
+    const topHalf = Math.min(size / 2, tilesLeft - W / 2);
+    drawMapLabels(
+      this.ctx,
+      {
+        map,
+        left: { x: 8, y: leftTop, w: map.x - edge - 8, h: leftBottom - leftTop },
+        right: { x: right + edge, y: rightTop, w: W - 8 - right - edge, h: rightBottom - rightTop },
+        top: { x: W / 2 - topHalf, y: 4, w: topHalf * 2, h: map.y - 14 - 4 },
+        bottom: { x: map.x, y: map.y + size + edge, w: size, h: H - map.y - size - edge },
+      },
+      this.islands,
+    );
+  }
+
   // ── Hints ──────────────────────────────────────────────────────────────────
 
   /**
@@ -1457,7 +1500,7 @@ export class HUD {
     // Spectating, `me` is someone else — nothing they do is ours to learn from.
     if (!me || state.spectating || !settings.hints) return;
 
-    const covered = this.nearChest !== null || this.chest !== null || this.isMenuOpen() || !!state.cameraMode || this.typing;
+    const covered = this.nearChest !== null || this.chest !== null || this.isMenuOpen() || this.mapSize !== null || this.typing;
     const hint = this.hints.update(
       dt,
       { me, state, held: this.getSelectedItem(), inventory: this.inventory, nearFire: this.nearFire, nearBench: this.nearBench },
@@ -3938,16 +3981,16 @@ export class HUD {
   private drawLeaderboard(state: GameState, me: PlayerState | undefined, W: number): void {
     const top10 = [...state.players]
       .sort((a, b) => b.score - a.score)
-      .slice(0, 10);
+      .slice(0, LEADERBOARD_ROWS);
 
     const { ctx } = this;
-    const panelW = 180;
-    const lineH = 22;
+    const panelW = LEADERBOARD_W;
+    const lineH = LEADERBOARD_LINE_H;
     const px = W - panelW - 12;
     const py = 12;
 
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    this.pill(px, py, panelW, 30 + top10.length * lineH, 6);
+    this.pill(px, py, panelW, LEADERBOARD_HEAD + top10.length * lineH, 6);
     ctx.fill();
 
     ctx.font = 'bold 11px "Courier New"';
