@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Survive.io</title>
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -14,7 +14,26 @@
       color: #fff;
     }
 
-    #game-canvas { display: block; }
+    #game-canvas { display: block; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+    /* ── Phone and tablet controls (see ui/TouchControls.ts) ── */
+    #touch-controls { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 20; font-family: "Courier New", monospace; }
+    #touch-controls.visible { display: block; }
+    #touch-controls button { -webkit-tap-highlight-color: transparent; touch-action: none; user-select: none; -webkit-user-select: none; }
+    /* Clear of the crafting list on the left and the hotbar along the bottom, so both stay tappable. */
+    .tc-stick-zone { position: absolute; left: calc(175px + env(safe-area-inset-left)); bottom: calc(70px + env(safe-area-inset-bottom)); width: 30vw; height: 52vh; pointer-events: auto; touch-action: none; }
+    .tc-stick-base { position: absolute; left: 80px; top: calc(100% - 80px); width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%; background: rgba(20, 14, 8, 0.28); border: 2px solid rgba(255, 235, 200, 0.35); }
+    .tc-stick-base.active { background: rgba(20, 14, 8, 0.4); }
+    .tc-stick-knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(255, 235, 200, 0.55); border: 2px solid rgba(80, 52, 28, 0.7); }
+    .tc-actions { position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(110px + env(safe-area-inset-bottom)); display: flex; gap: 14px; align-items: flex-end; pointer-events: auto; }
+    .tc-btn { border-radius: 50%; border: 2px solid rgba(80, 52, 28, 0.85); color: #fff3dc; font-weight: bold; background: rgba(120, 80, 40, 0.6); text-shadow: 0 1px 0 #000; }
+    .tc-attack { width: 84px; height: 84px; font-size: 34px; background: rgba(170, 50, 40, 0.65); }
+    .tc-attack.down { background: rgba(220, 70, 55, 0.85); transform: scale(0.95); }
+    .tc-use { width: 62px; height: 62px; font-size: 14px; margin-bottom: 40px; }
+    .tc-use:active { background: rgba(170, 120, 60, 0.85); }
+    .tc-shortcuts { position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(232px + env(safe-area-inset-bottom)); display: flex; gap: 6px; pointer-events: auto; }
+    .tc-small { padding: 0 8px; height: 32px; border-radius: 8px; border: 2px solid rgba(80, 52, 28, 0.8); background: rgba(60, 40, 22, 0.6); color: #fff3dc; font-size: 13px; font-weight: bold; }
+    .tc-small:active { background: rgba(140, 95, 50, 0.85); }
 
     /* ── Main Menu ─────────────────────────────────────────────────────── */
     #menu {

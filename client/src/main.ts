@@ -6,6 +6,7 @@ import { Renderer } from './Renderer';
 import { StateManager } from './StateManager';
 import { HUD } from './ui/HUD';
 import { ChatBox } from './ui/ChatBox';
+import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { LookPicker } from './ui/LookPicker';
 import { WeeklyLeaderboard } from './ui/WeeklyLeaderboard';
 import { deathTip } from './ui/deathTips';
@@ -50,6 +51,8 @@ class ClientGame {
   private previewLakesSet = false;
   private readonly hud: HUD;
   private readonly chat: ChatBox;
+  // On-screen joystick and buttons — phones and tablets only.
+  private readonly touch: TouchControls | null;
 
   private mapSize = MAP_SIZE;
   private lastInputSend = 0;
@@ -95,6 +98,7 @@ class ClientGame {
     this.canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
     this.network = new Network();
     this.input = new Input(this.canvas);
+    this.touch = isTouchDevice() ? new TouchControls(this.input) : null;
     this.camera = new Camera();
     this.renderer = new Renderer(this.canvas, this.camera);
     this.state = new StateManager();
@@ -597,6 +601,7 @@ class ClientGame {
     const dt = this.lastFrameTime ? Math.min((timestamp - this.lastFrameTime) / 1000, 0.1) : 0;
     this.lastFrameTime = timestamp;
     if (autoTune(dt)) this.hud.notify('Graphics lowered to keep things smooth (G to change)', '#56c9ff', 4000);
+    this.touch?.setVisible(this.running && !this.chat.isOpen());
     if (this.running) {
       this.loopGame(timestamp, dt);
     } else {

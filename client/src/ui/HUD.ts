@@ -178,7 +178,14 @@ import {
   BANDAGE_ICON_HALF_BLOCKS,
   drawBedrollSprite,
   BEDROLL_SPRITE_HALF_BLOCKS,
+  drawDoorSprite,
+  DOOR_SPRITE_HALF_BLOCKS,
+  drawRaftSprite,
+  RAFT_SPRITE_HALF_BLOCKS,
+  drawTrophyIcon,
+  TROPHY_ICON_HALF_BLOCKS,
 } from '../Renderer';
+import { sizeCanvas, viewScale } from '../viewScale';
 import {
   WOOD,
   woodTile,
@@ -204,7 +211,7 @@ import { settings } from '../settings';
 import { RECIPE_BOOK_CATEGORIES, itemDisplayName, noteFor, describeItem } from './recipeBook';
 
 /** Armor items — worn via a toggle (see EquipRequest) rather than held like a tool. */
-const ARMOR_ITEM_IDS = new Set([WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID]);
+const ARMOR_ITEM_IDS = new Set([WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, 'titan_armor']);
 
 /** The torch — same worn-via-toggle shape as armor, just a separate equip slot (see PlayerState.torch). */
 const TORCH_ITEM_IDS = new Set([TORCH_ID]);
@@ -662,8 +669,7 @@ export class HUD {
   }
 
   resize(): void {
-    this.canvas.width = window.innerWidth;
-    this.canvas.height = window.innerHeight;
+    sizeCanvas(this.canvas);
     // Resizing a canvas resets its 2D context state, smoothing included.
     this.ctx.imageSmoothingEnabled = false;
   }
@@ -3096,8 +3102,10 @@ export class HUD {
    * Renderer's *Portrait exports), reused rather than redrawn so the
    * compendium shows the same art the creature actually appears as in play.
    */
-  private drawAnimalPortrait(id: string, cx: number, cy: number, size: number): void {
+  private drawAnimalPortrait(rawId: string, cx: number, cy: number, size: number): void {
     const { ctx } = this;
+    // Pets and bosses are bigger or friendlier versions of the same animals.
+    const id = ({ pet_fox: 'fox', frost_wolf: 'arctic_fox', giant_scarab: 'beetle', spider_queen: 'spider' } as Record<string, string>)[rawId] ?? rawId;
     const px = Math.round(cx);
     const py = Math.round(cy);
 
@@ -3394,10 +3402,11 @@ export class HUD {
     const { ctx } = this;
     const { panel, close, qtyMinus, qtyBox, qtyPlus, presets, tabs, left, right, headH, pages, entries } = this.tradeLayout(W, H);
 
-    this.qtyInput.style.left = `${Math.round(qtyBox.x)}px`;
-    this.qtyInput.style.top = `${Math.round(qtyBox.y)}px`;
-    this.qtyInput.style.width = `${Math.round(qtyBox.w)}px`;
-    this.qtyInput.style.height = `${Math.round(qtyBox.h)}px`;
+    const k = viewScale();
+    this.qtyInput.style.left = `${Math.round(qtyBox.x / k)}px`;
+    this.qtyInput.style.top = `${Math.round(qtyBox.y / k)}px`;
+    this.qtyInput.style.width = `${Math.round(qtyBox.w / k)}px`;
+    this.qtyInput.style.height = `${Math.round(qtyBox.h / k)}px`;
 
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(0, 0, W, H);
@@ -4214,6 +4223,17 @@ export class HUD {
       ctx.fillRect(Math.round(toMapX(s.x)) - r, Math.round(toMapY(s.y)) - r, r * 2 + 1, r * 2 + 1);
     }
 
+    // Bosses, wherever they are: a big dark-red dot with a pale ring.
+    for (const b of state.bosses ?? []) {
+      ctx.fillStyle = '#5a0000';
+      ctx.beginPath();
+      ctx.arc(toMapX(b.x), toMapY(b.y), 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffb3b3';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
     // Other players
     for (const p of state.players) {
       if (p.isMe) continue;
@@ -4485,6 +4505,11 @@ const TUNDRA_ITEM_ICONS: Record<string, { halfBlocks: number; draw: (ctx: Canvas
   [PUMPKIN_SEED_ID]: { halfBlocks: SEED_ICON_HALF_BLOCKS, draw: drawPumpkinSeedIcon },
   [BANDAGE_ID]: { halfBlocks: BANDAGE_ICON_HALF_BLOCKS, draw: drawBandageIcon },
   [BEDROLL_ID]: { halfBlocks: BEDROLL_SPRITE_HALF_BLOCKS, draw: drawBedrollSprite },
+  door: { halfBlocks: DOOR_SPRITE_HALF_BLOCKS, draw: (ctx, block) => drawDoorSprite(ctx, block) },
+  raft: { halfBlocks: RAFT_SPRITE_HALF_BLOCKS, draw: (ctx, block) => drawRaftSprite(ctx, block) },
+  frost_fang: { halfBlocks: TROPHY_ICON_HALF_BLOCKS, draw: (ctx, block) => drawTrophyIcon(ctx, 'frost_fang', block) },
+  scarab_shell: { halfBlocks: TROPHY_ICON_HALF_BLOCKS, draw: (ctx, block) => drawTrophyIcon(ctx, 'scarab_shell', block) },
+  queen_silk: { halfBlocks: TROPHY_ICON_HALF_BLOCKS, draw: (ctx, block) => drawTrophyIcon(ctx, 'queen_silk', block) },
 };
 
 /** A recipe's name, plus how many it makes when that's more than one. */

@@ -8,6 +8,14 @@ function isTextField(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 }
 
+/** A page position in canvas pixels — the canvas can be drawn larger than it shows (see viewScale). */
+function toCanvas(canvas: HTMLCanvasElement, clientX: number, clientY: number): { x: number; y: number } {
+  const rect = canvas.getBoundingClientRect();
+  const kx = rect.width > 0 ? canvas.width / rect.width : 1;
+  const ky = rect.height > 0 ? canvas.height / rect.height : 1;
+  return { x: (clientX - rect.left) * kx, y: (clientY - rect.top) * ky };
+}
+
 export class Input {
   private keys = new Set<string>();
   private mouseDown = false; // Held, like a movement key — swings repeat every tick while true
@@ -24,6 +32,20 @@ export class Input {
   /** Mouse position in canvas pixels — used to aim structure placement. */
   mouseX = 0;
   mouseY = 0;
+
+  // ── Touch (see ui/TouchControls) ──
+  /** Set once the first touch lands: from then on aiming follows the joystick unless a finger is on the world. */
+  touchMode = false;
+  private joyX = 0;
+  private joyY = 0;
+  private touchAttack = false;
+  /** The finger currently on the canvas, and whether the HUD took it (a hotbar press/drag) or it's aiming at the world. */
+  private canvasTouch: { id: number; ui: boolean } | null = null;
+  /** Last facing while in touch mode, so it holds when the thumb lets go. */
+  private touchAngle = 0;
+  /** Where the player is on screen (canvas px), from the last getInput — touch aiming is measured from there. */
+  private aimX = 0;
+  private aimY = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
@@ -48,17 +70,15 @@ export class Input {
     });
 
     canvas.addEventListener('mousemove', (e) => {
-      const rect = canvas.getBoundingClientRect();
-      this.mouseX = e.clientX - rect.left;
-      this.mouseY = e.clientY - rect.top;
+      const p = toCanvas(canvas, e.clientX, e.clientY);
+      this.mouseX = p.x;
+      this.mouseY = p.y;
     });
 
     canvas.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return; // left button only — right-click is placement
       if (this.typing) return; // clicking the world while chatting only dismisses the box
-      const rect = canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+      const { x, y } = toCanvas(canvas, e.clientX, e.clientY);
       // Give the HUD first refusal — clicking a craft button shouldn't also
       // start swinging the tool at whatever happens to be in front of the
       // player, and shouldn't keep swinging if the button stays held there.
@@ -70,6 +90,45 @@ export class Input {
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseDown = false;
     });
+
+    // Touch on the game world: tap or hold to aim there and swing; a touch
+    // that lands on the hotbar or a menu acts like a click (and a drag) on it.
+    const touchPoint = (t: Touch): { x: number; y: number } => {
+      return toCanvas(canvas, t.clientX, t.clientY);
+    };
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      this.touchMode = true;
+      if (this.canvasTouch || this.typing) return;
+      const t = e.changedTouches[0];
+      const { x, y } = touchPoint(t);
+      this.mouseX = x;
+      this.mouseY = y;
+      const ui = !!this.clickInterceptor?.(x, y);
+      this.canvasTouch = { id: t.identifier, ui };
+      if (!ui) this.mouseDown = true;
+    }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier !== this.canvasTouch?.id) continue;
+        const { x, y } = touchPoint(t);
+        this.mouseX = x;
+        this.mouseY = y;
+      }
+    }, { passive: false });
+    const touchEnd = (e: TouchEvent): void => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier !== this.canvasTouch?.id) continue;
+        this.canvasTouch = null;
+        this.mouseDown = false;
+        // Ends a hotbar press/drag exactly the way releasing the mouse does.
+        window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+      }
+    };
+    canvas.addEventListener('touchend', touchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', touchEnd, { passive: false });
 
     // Right-click places the selected structure, or casts a fishing rod
     // (left-click is already harvest).
@@ -99,6 +158,34 @@ export class Input {
     }
   }
 
+  /** Thumb joystick, -1..1 on each axis (0, 0 when let go). */
+  setJoystick(x: number, y: number): void {
+    this.touchMode = true;
+    this.joyX = x;
+    this.joyY = y;
+    if (Math.hypot(x, y) > 0.3) this.touchAngle = Math.atan2(y, x);
+  }
+
+  /** The on-screen attack button, held like the mouse button. */
+  setTouchAttack(down: boolean): void {
+    this.touchMode = true;
+    this.touchAttack = down;
+  }
+
+  /** The on-screen Use button: the right-click action, aimed just ahead of the player. */
+  touchAltAction(): void {
+    this.touchMode = true;
+    this.aimAhead();
+    this.altActionPulse = true;
+  }
+
+  /** Puts the "mouse" a short way ahead of the player along their facing — where Use places or casts. */
+  private aimAhead(): void {
+    if (this.canvasTouch && !this.canvasTouch.ui) return; // a finger is already aiming
+    this.mouseX = this.aimX + Math.cos(this.touchAngle) * 90;
+    this.mouseY = this.aimY + Math.sin(this.touchAngle) * 90;
+  }
+
   /** True once per right-click / F press, then resets. */
   consumeAltAction(): boolean {
     const fired = this.altActionPulse;
@@ -123,17 +210,32 @@ export class Input {
    * (see Camera.follow).
    */
   getInput(held: string | null, aimX: number, aimY: number): PlayerInput {
+    this.aimX = aimX;
+    this.aimY = aimY;
+    let angle = Math.atan2(this.mouseY - aimY, this.mouseX - aimX);
+    if (this.touchMode) {
+      // A finger on the world aims there; otherwise face where the thumb
+      // last pushed the joystick, and keep the placement point just ahead.
+      if (this.canvasTouch && !this.canvasTouch.ui) this.touchAngle = angle;
+      else this.aimAhead();
+      angle = this.touchAngle;
+    }
+    // The joystick counts as a key once pushed past a small dead zone; a
+    // diagonal push presses two.
+    const jx = this.joyX;
+    const jy = this.joyY;
+    const pushed = Math.hypot(jx, jy) > 0.3;
     return {
-      up: this.keys.has('KeyW') || this.keys.has('ArrowUp'),
-      down: this.keys.has('KeyS') || this.keys.has('ArrowDown'),
-      left: this.keys.has('KeyA') || this.keys.has('ArrowLeft'),
-      right: this.keys.has('KeyD') || this.keys.has('ArrowRight'),
-      angle: Math.atan2(this.mouseY - aimY, this.mouseX - aimX),
+      up: this.keys.has('KeyW') || this.keys.has('ArrowUp') || (pushed && jy < -0.38),
+      down: this.keys.has('KeyS') || this.keys.has('ArrowDown') || (pushed && jy > 0.38),
+      left: this.keys.has('KeyA') || this.keys.has('ArrowLeft') || (pushed && jx < -0.38),
+      right: this.keys.has('KeyD') || this.keys.has('ArrowRight') || (pushed && jx > 0.38),
+      angle,
       // Held like a movement key, not a one-shot pulse — the server's own
       // HARVEST_COOLDOWN already throttles actual swings, so sending this
       // continuously while the button/key is down is what makes holding it
       // auto-repeat instead of requiring a fresh click per swing.
-      harvest: this.mouseDown || this.keys.has('KeyE') || this.keys.has('Space'),
+      harvest: this.mouseDown || this.touchAttack || this.keys.has('KeyE') || this.keys.has('Space'),
       held,
     };
   }

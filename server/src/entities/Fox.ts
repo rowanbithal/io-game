@@ -1,4 +1,4 @@
-import { FoxState, FOX_MAX_HP, FOX_MOVE_RADIUS } from '@io-game/shared';
+import { FoxState, FOX_MAX_HP, FOX_MOVE_RADIUS, TAME_MEAT_NEEDED } from '@io-game/shared';
 import { MobBody } from './mobCombat';
 
 let nextId = 0;
@@ -49,6 +49,16 @@ export class ServerFox extends MobBody {
   /** The frozen tundra's white-coated variant — same AI, leashed to the tundra instead, and drops fur (see ARCTIC_FOX_FUR_DROP). */
   readonly arctic: boolean;
 
+  /** The player who tamed this fox, or null while it's wild (see Game.updatePet). */
+  ownerId: string | null = null;
+  ownerName = '';
+
+  /** Raw meat fed so far toward taming it (see TAME_MEAT_NEEDED). */
+  tameFeeds = 0;
+
+  /** Seconds left of calm after a feed — it won't bite until this runs out. */
+  calm = 0;
+
   constructor(x: number, y: number, arctic = false) {
     super(x, y, FOX_MOVE_RADIUS);
     this.id = `fx${nextId++}`;
@@ -67,6 +77,8 @@ export class ServerFox extends MobBody {
       attackSeq: this.attackSeq,
       windup: this.windupState(),
       ...(this.arctic ? { arctic: true as const } : {}),
+      ...(this.ownerId ? { ownerId: this.ownerId, ownerName: this.ownerName } : {}),
+      ...(!this.ownerId && this.tameFeeds > 0 ? { tame: this.tameFeeds / TAME_MEAT_NEEDED } : {}),
     };
   }
 }

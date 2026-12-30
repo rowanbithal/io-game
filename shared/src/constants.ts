@@ -322,6 +322,7 @@ export const STRUCTURE_SPAN: Record<StructureType, number> = {
   chest: 36,
   treasure_chest: 44,
   bedroll: 40,
+  door: TREE_SPAN,
 };
 export const STRUCTURE_COLLISION_RADIUS: Record<StructureType, number> = {
   campfire: 14,
@@ -330,6 +331,7 @@ export const STRUCTURE_COLLISION_RADIUS: Record<StructureType, number> = {
   chest: 13,
   treasure_chest: 16,
   bedroll: 12,
+  door: TREE_COLLISION_RADIUS,
 };
 /**
  * Barriers: placed structures that wall ground off, and the health each has
@@ -339,6 +341,7 @@ export const STRUCTURE_COLLISION_RADIUS: Record<StructureType, number> = {
  */
 export const BARRIER_MAX_HP: Partial<Record<StructureType, number>> = {
   wall: 600, // 20 bare-handed swings, 6 with a diamond axe
+  door: 600,
 };
 /**
  * Two barriers with centres closer than this leave a gap no player fits
@@ -349,6 +352,10 @@ export const BARRIER_MAX_HP: Partial<Record<StructureType, number>> = {
 export const BARRIER_LINK_DISTANCE = TREE_COLLISION_RADIUS * 2 + PLAYER_RADIUS * 2;
 /** How many times over a swing counts against a barrier the swinger built — taking your own wall back down is quick. */
 export const BARRIER_OWNER_DAMAGE_MULTIPLIER = 4;
+
+// How close a door's owner has to be for it to swing open (purely visual —
+// the owner can always walk through it, see Game.pushOutOfStructures).
+export const DOOR_OPEN_RANGE = 75;
 export const PLACE_RANGE = 110; // How far from the player a structure can be placed
 export const CAMPFIRE_WARMTH_RADIUS = 190; // Distance the fire keeps you warm within
 export const CAMPFIRE_WARMTH_RATE = 6; // Temperature regained per second beside a fire

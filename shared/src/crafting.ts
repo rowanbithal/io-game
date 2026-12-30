@@ -1,4 +1,5 @@
 import { CropType, StructureType } from './types';
+import { DOOR_ID, RAFT_ID, TITAN_ARMOR_ID, FROST_FANG_ID, SCARAB_SHELL_ID, QUEEN_SILK_ID } from './companions';
 
 /**
  * A craftable item. `cost` is keyed by the inventory item types the player
@@ -177,6 +178,7 @@ export const GEAR_IDS: ReadonlySet<string> = new Set([
   WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID,
   FISHING_ROD_ID, STURDY_ROD_ID, GOLD_ROD_ID, DIAMOND_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID,
   TORCH_ID, BACKPACK_ID, FUR_COAT_ID,
+  RAFT_ID, TITAN_ARMOR_ID,
 ]);
 
 /** Wood yield multiplier while an axe is the held item. */
@@ -255,6 +257,16 @@ export const RECIPES: Recipe[] = [
     cost: { wood: 25 },
     craftTime: 2,
     placeAs: WALL_ID,
+  },
+  // A wall its builder can walk straight through — everyone else (mobs
+  // included) is stopped by it exactly like a wall. See Game.pushOutOfStructures.
+  {
+    id: DOOR_ID,
+    name: 'Wooden Door',
+    icon: '🚪',
+    cost: { wood: 35, stone: 5 },
+    craftTime: 3,
+    placeAs: DOOR_ID,
   },
   {
     id: CHEST_ID,
@@ -398,6 +410,24 @@ export const RECIPES: Recipe[] = [
     icon: '🥋',
     cost: { [GOLD_ARMOR_ID]: 1, diamond: 10, wood: 20 },
     craftTime: 20,
+    requiresBench: true,
+  },
+  // Made from all three bosses' trophies — the only way past diamond.
+  {
+    id: TITAN_ARMOR_ID,
+    name: 'Titan Armor',
+    icon: '🥋',
+    cost: { [DIAMOND_ARMOR_ID]: 1, [FROST_FANG_ID]: 1, [SCARAB_SHELL_ID]: 1, [QUEEN_SILK_ID]: 1 },
+    craftTime: 25,
+    requiresBench: true,
+  },
+  // Hold it in water to paddle instead of wade: faster, and no drowning.
+  {
+    id: RAFT_ID,
+    name: 'Raft',
+    icon: '🛶',
+    cost: { wood: 45, string: 6 },
+    craftTime: 8,
     requiresBench: true,
   },
   {
