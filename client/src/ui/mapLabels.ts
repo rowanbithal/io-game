@@ -45,6 +45,8 @@ interface Label {
   target: { x: number; y: number };
   box: Box;
   side: Side;
+  /** Bow the arrow downward, to pass under the one above it. */
+  under?: true;
 }
 
 export function drawMapLabels(ctx: CanvasRenderingContext2D, around: MapSurroundings, islands: readonly IslandState[]): void {
@@ -52,7 +54,7 @@ export function drawMapLabels(ctx: CanvasRenderingContext2D, around: MapSurround
   // The most detail that fits; a small window gets names alone.
   const labels = layout(ctx, around, islands, true) ?? layout(ctx, around, islands, false) ?? [];
   // Arrows first, so none crosses a plate.
-  for (const l of labels) drawArrow(ctx, startOf(l), l.target);
+  labels.forEach((l, i) => drawArrow(ctx, l, startOf(l), i + 1));
   for (const l of labels) drawPlate(ctx, l);
   ctx.restore();
 }
@@ -90,7 +92,10 @@ function layout(ctx: CanvasRenderingContext2D, around: MapSurroundings, islands:
   if (beside) {
     // No headroom (or the corner tiles are in the way): use the left instead.
     for (const l of labels) {
-      if (l.side === 'top' && !(l.box.h <= around.top.h && l.box.w <= around.top.w)) l.side = 'left';
+      if (l.side === 'top' && !(l.box.h <= around.top.h && l.box.w <= around.top.w)) {
+        l.side = 'left';
+        l.under = true;
+      }
     }
     return stack(labels.filter((l) => l.side === 'left'), around.left)
       && stack(labels.filter((l) => l.side === 'right'), around.right)
@@ -153,32 +158,51 @@ function startOf({ box, side, target }: Label): { x: number; y: number } {
   return { x: Math.max(box.x + 6, Math.min(box.x + box.w - 6, target.x)), y: side === 'top' ? box.y + box.h : box.y };
 }
 
-/** A cream arrow with a dark edge, so it reads over snow and forest alike. */
-function drawArrow(ctx: CanvasRenderingContext2D, from: { x: number; y: number }, to: { x: number; y: number }): void {
-  const a = Math.atan2(to.y - from.y, to.x - from.x);
-  const head = 12;
-  const neck = { x: to.x - Math.cos(a) * (head - 2), y: to.y - Math.sin(a) * (head - 2) };
+/**
+ * A loose, marker-pen arrow: a bowed line with a slight wobble and an open,
+ * uneven head. Cream over a dark edge, so it reads on snow and forest alike.
+ * `seed` varies the hand between arrows but keeps each one still from frame
+ * to frame.
+ */
+function drawArrow(ctx: CanvasRenderingContext2D, { side, under, target: to }: Label, from: { x: number; y: number }, seed: number): void {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  // Unit normal, turned so arrows from the sides arc over the top (or under, if asked).
+  const flip = (side === 'left') !== !!under ? 1 : -1;
+  const nx = (dy / len) * flip;
+  const ny = (-dx / len) * flip;
+  const bow = Math.min(70, len * (0.34 + 0.06 * Math.sin(seed * 5)));
+  const mid = { x: from.x + dx * 0.45 + nx * bow * 1.6, y: from.y + dy * 0.45 + ny * bow * 1.6 };
+
+  const line = new Path2D();
+  const steps = 28;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    // The wobble dies away at both ends, so the arrow still starts and lands where it should.
+    const wobble = Math.sin(t * 9 + seed * 2.3) * 2 * Math.sin(t * Math.PI);
+    const x = (1 - t) ** 2 * from.x + 2 * t * (1 - t) * mid.x + t * t * to.x + nx * wobble;
+    const y = (1 - t) ** 2 * from.y + 2 * t * (1 - t) * mid.y + t * t * to.y + ny * wobble;
+    if (i === 0) line.moveTo(x, y);
+    else line.lineTo(x, y);
+  }
+  // The head: two flicks of the pen, along the way the curve arrives.
+  const a = Math.atan2(to.y - mid.y, to.x - mid.x);
+  for (const [spread, size] of [[-0.6, 15], [0.5, 17]]) {
+    const ex = to.x - Math.cos(a + spread) * size;
+    const ey = to.y - Math.sin(a + spread) * size;
+    line.moveTo(to.x, to.y);
+    line.quadraticCurveTo((to.x + ex) / 2 + Math.cos(a) * 2, (to.y + ey) / 2 + Math.sin(a) * 2, ex, ey);
+  }
+
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const [color, extra] of [['rgba(20,14,8,0.9)', 3], ['#ffe9b0', 0]] as const) {
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = 2 + extra;
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(neck.x, neck.y);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(to.x, to.y);
-    ctx.lineTo(to.x - Math.cos(a - 0.45) * head, to.y - Math.sin(a - 0.45) * head);
-    ctx.lineTo(to.x - Math.cos(a + 0.45) * head, to.y - Math.sin(a + 0.45) * head);
-    ctx.closePath();
-    ctx.fill();
-    if (extra) {
-      ctx.lineWidth = extra;
-      ctx.stroke();
-    }
-  }
+  ctx.strokeStyle = 'rgba(20,14,8,0.85)';
+  ctx.lineWidth = 6;
+  ctx.stroke(line);
+  ctx.strokeStyle = '#ffe9b0';
+  ctx.lineWidth = 3;
+  ctx.stroke(line);
 }
 
 function drawPlate(ctx: CanvasRenderingContext2D, { box, lines }: Label): void {
