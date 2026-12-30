@@ -1,4 +1,4 @@
-import { StructureType } from './types';
+import { CropType, StructureType } from './types';
 
 /**
  * A craftable item. `cost` is keyed by the inventory item types the player
@@ -16,6 +16,7 @@ export interface Recipe {
   icon: string;
   cost: Record<string, number>;
   craftTime: number; // Seconds to craft
+  makes?: number; // How many one craft yields, if more than 1
   placeAs?: StructureType;
   requiresBench?: boolean;
   requiresCampfire?: boolean;
@@ -109,11 +110,26 @@ export const WATERING_CAN_ID = 'watering_can';
 // already gathered for a repeatable future supply instead of being free.
 export const BERRY_SEED_ID = 'berry_seed';
 export const WHEAT_SEED_ID = 'wheat_seed';
+export const CARROT_SEED_ID = 'carrot_seed';
+export const PUMPKIN_SEED_ID = 'pumpkin_seed';
+/** Which crop each seed grows into (see Game.handlePlant). */
+export const SEED_CROPS: Readonly<Record<string, CropType>> = {
+  [BERRY_SEED_ID]: 'berry',
+  [WHEAT_SEED_ID]: 'wheat',
+  [CARROT_SEED_ID]: 'carrot',
+  [PUMPKIN_SEED_ID]: 'pumpkin',
+};
 
 // Baked from farmed wheat at a campfire — same requiresCampfire gate as
 // cooked_meat, and the best hunger restore in the game (see
 // FOOD_HUNGER_RESTORE), rewarding the farming loop over foraging alone.
 export const BREAD_ID = 'bread';
+
+// The farm-only crops' meals. Each does something no foraged food can: the
+// cake makes you faster (see CONSUMABLE_SPEED_SECONDS), the soup keeps the
+// cold out (see CONSUMABLE_WARM_SECONDS).
+export const CARROT_CAKE_ID = 'carrot_cake';
+export const PUMPKIN_SOUP_ID = 'pumpkin_soup';
 
 // ── Frozen tundra & survival consumables ────────────────────────────────────
 // Ice is mined from the tundra's ice formations; fur drops from its arctic
@@ -427,6 +443,7 @@ export const RECIPES: Recipe[] = [
     icon: '🌰',
     cost: { berry: 3 },
     craftTime: 2,
+    makes: 3,
   },
   {
     id: WHEAT_SEED_ID,
@@ -434,6 +451,39 @@ export const RECIPES: Recipe[] = [
     icon: '🌾',
     cost: { wheat: 3 },
     craftTime: 2,
+    makes: 3,
+  },
+  {
+    id: CARROT_SEED_ID,
+    name: 'Carrot Seeds',
+    icon: '🥕',
+    cost: { carrot: 3 },
+    craftTime: 2,
+    makes: 3,
+  },
+  {
+    id: PUMPKIN_SEED_ID,
+    name: 'Pumpkin Seeds',
+    icon: '🎃',
+    cost: { pumpkin: 3 },
+    craftTime: 2,
+    makes: 3,
+  },
+  {
+    id: CARROT_CAKE_ID,
+    name: 'Carrot Cake',
+    icon: '🍰',
+    cost: { carrot: 2, wheat: 2 },
+    craftTime: 4,
+    requiresCampfire: true,
+  },
+  {
+    id: PUMPKIN_SOUP_ID,
+    name: 'Pumpkin Soup',
+    icon: '🥣',
+    cost: { pumpkin: 2 },
+    craftTime: 4,
+    requiresCampfire: true,
   },
   {
     id: BREAD_ID,

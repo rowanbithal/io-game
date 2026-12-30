@@ -94,6 +94,10 @@ export class ServerPlayer {
   coat: string | null = null;
   /** Seconds of ice-pack cooling left — see CONSUMABLE_COOLING_SECONDS and Game.getSpeedMultiplier/getThirstMultiplier. */
   cooling = 0;
+  /** Seconds of a carrot cake's speed left — see CONSUMABLE_SPEED_SECONDS and Game.getSpeedMultiplier. */
+  speedy = 0;
+  /** Seconds of a pumpkin soup's warmth left — see CONSUMABLE_WARM_SECONDS. */
+  warmed = 0;
 
   // Charges left in a held watering can, out of WATERING_CAN_MAX_CHARGES —
   // spent one per Game.handleWater, refilled to full in one tick by wading
@@ -181,6 +185,8 @@ export class ServerPlayer {
     this.backpack = null;
     this.coat = null;
     this.cooling = 0;
+    this.speedy = 0;
+    this.warmed = 0;
     this.wateringCanCharges = WATERING_CAN_MAX_CHARGES;
     this.x = MAP_SIZE * (0.3 + Math.random() * 0.4);
     this.y = MAP_SIZE * (0.3 + Math.random() * 0.4);
@@ -237,7 +243,8 @@ export class ServerPlayer {
     //
     // The frozen tundra (see cold.tundra) makes the day cold too, and the
     // night colder; a worn fur coat (cold.protection) blunts every drop.
-    const keepOut = 1 - cold.protection;
+    // A pumpkin soup (see CONSUMABLE_WARM_SECONDS) stops them altogether.
+    const keepOut = this.warmed > 0 ? 0 : 1 - cold.protection;
     if (nearFire) {
       this.temperature = Math.min(100, this.temperature + CAMPFIRE_WARMTH_RATE * dt);
     } else if (!isDay) {
@@ -280,6 +287,8 @@ export class ServerPlayer {
 
     // ── Cooldowns ────────────────────────────────────────────────────────────
     if (this.cooling > 0) this.cooling = Math.max(0, this.cooling - dt);
+    if (this.speedy > 0) this.speedy = Math.max(0, this.speedy - dt);
+    if (this.warmed > 0) this.warmed = Math.max(0, this.warmed - dt);
     if (this.harvestCooldown > 0) {
       this.harvestCooldown = Math.max(0, this.harvestCooldown - dt);
     }
@@ -334,6 +343,8 @@ export class ServerPlayer {
       backpack,
       coat,
       ...(this.cooling > 0 ? { cooling: Math.ceil(this.cooling) } : {}),
+      ...(this.speedy > 0 ? { speedy: Math.ceil(this.speedy) } : {}),
+      ...(this.warmed > 0 ? { warmed: Math.ceil(this.warmed) } : {}),
       chat: this.chat,
       look: this.look,
       isMe,

@@ -1,4 +1,4 @@
-import { TICK_RATE, MAP_SIZE, seaCoastAt, isInDesert, isInTundra, forestFactor, DiedPayload, RECIPES_BY_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, BERRY_SEED_ID, WHEAT_SEED_ID, PreviewState, ResourceState, GameState } from '@io-game/shared';
+import { TICK_RATE, MAP_SIZE, seaCoastAt, isInDesert, isInTundra, forestFactor, DiedPayload, RECIPES_BY_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, SEED_CROPS, PreviewState, ResourceState, GameState } from '@io-game/shared';
 import { Network } from './Network';
 import { Input } from './Input';
 import { Camera } from './Camera';
@@ -546,7 +546,7 @@ class ClientGame {
   /** World position a seed would be planted at — the mouse point, or null unless a seed is held. */
   private plantTarget(): { itemId: string; x: number; y: number } | null {
     const item = this.hud.getSelectedItem();
-    if (item !== BERRY_SEED_ID && item !== WHEAT_SEED_ID) return null;
+    if (!item || !SEED_CROPS[item]) return null;
     if (this.hud.getItemCount(item) < 1) return null;
 
     const { wx, wy } = this.camera.toWorld(this.input.mouseX, this.input.mouseY);

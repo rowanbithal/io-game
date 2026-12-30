@@ -76,6 +76,10 @@ import {
   FUR_COAT_ID,
   WATER_FLASK_ID,
   MUSHROOM_STEW_ID,
+  CARROT_SEED_ID,
+  PUMPKIN_SEED_ID,
+  CARROT_CAKE_ID,
+  PUMPKIN_SOUP_ID,
   BANDAGE_ID,
   BEDROLL_ID,
   MARKET_PRICES,
@@ -149,6 +153,15 @@ import {
   drawWaterFlaskIcon,
   FLASK_ICON_HALF_BLOCKS,
   drawStewIcon,
+  drawCarrotIcon,
+  CARROT_ICON_HALF_BLOCKS,
+  drawPumpkinIcon,
+  PUMPKIN_ICON_HALF_BLOCKS,
+  drawCarrotCakeIcon,
+  CARROT_CAKE_ICON_HALF_BLOCKS,
+  drawPumpkinSoupIcon,
+  drawCarrotSeedIcon,
+  drawPumpkinSeedIcon,
   STEW_ICON_HALF_BLOCKS,
   drawBandageIcon,
   BANDAGE_ICON_HALF_BLOCKS,
@@ -1098,19 +1111,24 @@ export class HUD {
       x += bW + gap;
     }
 
-    // An ice pack's cooling (see CONSUMABLE_COOLING_SECONDS) — a small tag
-    // over the thirst bar, counting down, so it's clear the desert heat is
-    // being held off and for how long.
-    if (me.cooling && me.cooling > 0) {
-      const label = `🧊 Cooled ${me.cooling}s`;
+    // What a meal or an ice pack is doing for you and for how much longer
+    // (see the CONSUMABLE_*_SECONDS maps): small tags counting down over the
+    // bars, the first above the thirst bar and any others leftwards of it.
+    const effects: { label: string; fill: string; text: string }[] = [];
+    if (me.cooling) effects.push({ label: `🧊 Cooled ${me.cooling}s`, fill: 'rgba(20,60,90,0.75)', text: '#d8f3ff' });
+    if (me.speedy) effects.push({ label: `🥕 Faster ${me.speedy}s`, fill: 'rgba(96,58,12,0.8)', text: '#ffe2b8' });
+    if (me.warmed) effects.push({ label: `🎃 Warm ${me.warmed}s`, fill: 'rgba(110,40,14,0.8)', text: '#ffd9bd' });
+    let effectRight: number | null = null;
+    for (const { label, fill, text } of effects) {
       ctx.font = 'bold 12px "Courier New"';
       const tw = ctx.measureText(label).width + 16;
-      const tx = x - gap - bW / 2 - tw / 2;
+      const tx: number = effectRight === null ? x - gap - bW / 2 - tw / 2 : effectRight - tw;
+      effectRight = tx - 6;
       const ty = y - 24;
-      ctx.fillStyle = 'rgba(20,60,90,0.75)';
+      ctx.fillStyle = fill;
       this.pill(tx, ty, tw, 18, 6);
       ctx.fill();
-      ctx.fillStyle = '#d8f3ff';
+      ctx.fillStyle = text;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, tx + tw / 2, ty + 10);
@@ -1492,7 +1510,7 @@ export class HUD {
       }
       const where = recipe.requiresBench ? 'At a crafting bench · ' : recipe.requiresCampfire ? 'At a campfire · ' : '';
       const ok = recipe.requiresBench ? this.nearBench : recipe.requiresCampfire ? this.nearFire : true;
-      lines.push({ text: `${where}${recipe.craftTime}s to craft`, color: ok ? 'rgba(255,255,255,0.5)' : '#ffb070' });
+      lines.push({ text: `${where}${recipe.craftTime}s to craft${recipe.makes ? ` ${recipe.makes}` : ''}`, color: ok ? 'rgba(255,255,255,0.5)' : '#ffb070' });
     }
 
     ctx.font = 'bold 13px "Courier New"';
@@ -1797,7 +1815,7 @@ export class HUD {
       ctx.textAlign = 'left';
       ctx.font = 'bold 11px "Courier New"';
       ctx.fillStyle = dim ? '#ccc' : '#fff';
-      ctx.fillText(recipe.name, x + 36, y + h / 2 - 6);
+      ctx.fillText(craftLabel(recipe), x + 36, y + h / 2 - 6);
 
       // Ingredients, red where the player is short. Icons rather than names,
       // and counts capped at what's needed, so three always fit in the row.
@@ -2365,7 +2383,7 @@ export class HUD {
     this.drawItemIcon(itemId, x + 16 + iconSize / 2, cy, iconSize, recipe?.icon);
     ctx.globalAlpha = 1;
 
-    const name = itemDisplayName(itemId);
+    const name = recipe ? craftLabel(recipe) : itemDisplayName(itemId);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 13px "Courier New"';
@@ -4079,7 +4097,7 @@ export class HUD {
   }
 }
 
-/** Cell-drawn icons for the tundra's materials and the survival consumables (see Renderer.ts). */
+/** Cell-drawn icons for the tundra's materials, the farm-only crops and the survival consumables (see Renderer.ts). */
 const TUNDRA_ITEM_ICONS: Record<string, { halfBlocks: number; draw: (ctx: CanvasRenderingContext2D, block: number) => void }> = {
   [ICE_ID]: { halfBlocks: ICE_ICON_HALF_BLOCKS, draw: drawIceIcon },
   cactus: { halfBlocks: CACTUS_ICON_HALF_BLOCKS, draw: drawCactusIcon },
@@ -4088,9 +4106,18 @@ const TUNDRA_ITEM_ICONS: Record<string, { halfBlocks: number; draw: (ctx: Canvas
   [FUR_COAT_ID]: { halfBlocks: FUR_COAT_ICON_HALF_BLOCKS, draw: drawFurCoatIcon },
   [WATER_FLASK_ID]: { halfBlocks: FLASK_ICON_HALF_BLOCKS, draw: drawWaterFlaskIcon },
   [MUSHROOM_STEW_ID]: { halfBlocks: STEW_ICON_HALF_BLOCKS, draw: drawStewIcon },
+  carrot: { halfBlocks: CARROT_ICON_HALF_BLOCKS, draw: drawCarrotIcon },
+  pumpkin: { halfBlocks: PUMPKIN_ICON_HALF_BLOCKS, draw: drawPumpkinIcon },
+  [CARROT_CAKE_ID]: { halfBlocks: CARROT_CAKE_ICON_HALF_BLOCKS, draw: drawCarrotCakeIcon },
+  [PUMPKIN_SOUP_ID]: { halfBlocks: STEW_ICON_HALF_BLOCKS, draw: drawPumpkinSoupIcon },
+  [CARROT_SEED_ID]: { halfBlocks: SEED_ICON_HALF_BLOCKS, draw: drawCarrotSeedIcon },
+  [PUMPKIN_SEED_ID]: { halfBlocks: SEED_ICON_HALF_BLOCKS, draw: drawPumpkinSeedIcon },
   [BANDAGE_ID]: { halfBlocks: BANDAGE_ICON_HALF_BLOCKS, draw: drawBandageIcon },
   [BEDROLL_ID]: { halfBlocks: BEDROLL_SPRITE_HALF_BLOCKS, draw: drawBedrollSprite },
 };
+
+/** A recipe's name, plus how many it makes when that's more than one. */
+const craftLabel = (r: Recipe): string => (r.makes ? `${r.name} ×${r.makes}` : r.name);
 
 // The two food types' hotbar icons, each reusing the real in-world sprite
 // (see drawItemIcon above and Renderer.ts's drawBerryIcon/etc.) rather than

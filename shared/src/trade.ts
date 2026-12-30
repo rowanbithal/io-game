@@ -1,3 +1,4 @@
+import { CARROT_SEED_ID, PUMPKIN_SEED_ID } from './crafting';
 import { FISH_SPECIES, FishRarity } from './fish';
 
 /**
@@ -53,10 +54,14 @@ export const TRADE_OFFERS: TradeOffer[] = [
   { id: 'berry_stone', give: { type: 'berry', amount: 1 }, get: { type: 'stone', amount: 1 } },
   { id: 'berry_gold', give: { type: 'berry', amount: 20 }, get: { type: 'gold', amount: 1 } },
   { id: 'berry_diamond', give: { type: 'berry', amount: 300 }, get: { type: 'diamond', amount: 1 } },
+  // The only way to get a first carrot or pumpkin seed, bar a lucky treasure
+  // chest: neither crop grows wild. After that a harvest supplies its own.
+  { id: 'berry_carrot_seed', give: { type: 'berry', amount: 5 }, get: { type: CARROT_SEED_ID, amount: 3 } },
   { id: 'wheat_wood', give: { type: 'wheat', amount: 1 * WHEAT_PER_BERRY }, get: { type: 'wood', amount: 2 } },
   { id: 'wheat_stone', give: { type: 'wheat', amount: 1 * WHEAT_PER_BERRY }, get: { type: 'stone', amount: 1 } },
   { id: 'wheat_gold', give: { type: 'wheat', amount: 20 * WHEAT_PER_BERRY }, get: { type: 'gold', amount: 1 } },
   { id: 'wheat_diamond', give: { type: 'wheat', amount: 300 * WHEAT_PER_BERRY }, get: { type: 'diamond', amount: 1 } },
+  { id: 'wheat_pumpkin_seed', give: { type: 'wheat', amount: 20 }, get: { type: PUMPKIN_SEED_ID, amount: 3 } },
   { id: 'fish_wood', give: { type: ANY_FISH, amount: 1 }, get: { type: 'wood', amount: 2 * BERRIES_PER_FISH } },
   { id: 'fish_stone', give: { type: ANY_FISH, amount: 1 }, get: { type: 'stone', amount: BERRIES_PER_FISH } },
   { id: 'fish_gold', give: { type: ANY_FISH, amount: 20 / BERRIES_PER_FISH }, get: { type: 'gold', amount: 1 } },

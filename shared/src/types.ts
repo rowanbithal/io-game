@@ -33,7 +33,7 @@ export interface ResourceState {
 // wall a plot is never solid, so it never belongs in the collision/placement
 // machinery every StructureType entry is required to answer for (see
 // STRUCTURE_SPAN/STRUCTURE_COLLISION_RADIUS in constants.ts).
-export type CropType = 'wheat' | 'berry';
+export type CropType = 'wheat' | 'berry' | 'carrot' | 'pumpkin';
 
 export interface FarmPlotState {
   id: string;
@@ -238,6 +238,10 @@ export interface PlayerState {
   // Seconds of ice-pack cooling left (see CONSUMABLE_COOLING_SECONDS), or
   // left out when not cooled.
   cooling?: number;
+  // Seconds left of a carrot cake's burst of speed / a pumpkin soup's warmth
+  // (see CONSUMABLE_SPEED_SECONDS and CONSUMABLE_WARM_SECONDS), or left out.
+  speedy?: number;
+  warmed?: number;
   // What this player last said, or null. Lives on the snapshot rather than
   // being tracked client-side off the chat event so that a player who walks
   // into view mid-message still shows their bubble, and so the server owns

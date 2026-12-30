@@ -215,8 +215,12 @@ import {
   CropType,
   WOODEN_HOE_ID,
   WATERING_CAN_ID,
-  BERRY_SEED_ID,
-  WHEAT_SEED_ID,
+  SEED_CROPS,
+  HOE_TILL_RANGE,
+  HOE_HARVEST_RANGE,
+  CONSUMABLE_SPEED_SECONDS,
+  CONSUMABLE_WARM_SECONDS,
+  SPEEDY_MULTIPLIER,
   FARM_PLOT_SPAN,
   FARM_PLOT_INTERACT_RADIUS,
   WATERING_CAN_MAX_CHARGES,
@@ -348,6 +352,8 @@ const RESOURCE_SCORE: Record<string, number> = {
   stone: 2,
   wheat: 1,
   berry: 1,
+  carrot: 1,
+  pumpkin: 3,
   gold: 10,
   diamond: 50,
   ice: 2,
@@ -454,6 +460,8 @@ const TREASURE_LOOT: { type: string; chance: number; min: number; max: number }[
   { type: 'cooked_meat', chance: 0.5, min: 2, max: 4 },
   { type: 'berry_seed', chance: 0.3, min: 3, max: 6 },
   { type: 'wheat_seed', chance: 0.3, min: 3, max: 6 },
+  { type: 'carrot_seed', chance: 0.25, min: 3, max: 6 },
+  { type: 'pumpkin_seed', chance: 0.25, min: 2, max: 4 },
 ];
 /** Score for looting an island treasure chest. */
 const TREASURE_SCORE = 150;
@@ -942,7 +950,7 @@ export class Game {
     const tx = gx * FARM_PLOT_SPAN;
     const ty = gy * FARM_PLOT_SPAN;
 
-    if (Math.hypot(tx - player.x, ty - player.y) > PLACE_RANGE || tx < 0 || ty < 0 || tx > MAP_SIZE || ty > MAP_SIZE) {
+    if (Math.hypot(tx - player.x, ty - player.y) > HOE_TILL_RANGE || tx < 0 || ty < 0 || tx > MAP_SIZE || ty > MAP_SIZE) {
       this.sendInventory(player, 'Too far away');
       return;
     }
@@ -963,7 +971,7 @@ export class Game {
     const inv = this.inventories.get(id);
     if (!player || !inv) return;
 
-    const crop: CropType | null = itemId === BERRY_SEED_ID ? 'berry' : itemId === WHEAT_SEED_ID ? 'wheat' : null;
+    const crop: CropType | null = Object.prototype.hasOwnProperty.call(SEED_CROPS, itemId) ? SEED_CROPS[itemId] : null;
     if (!crop || (inv.get(itemId) ?? 0) < 1) return;
     if (Math.hypot(x - player.x, y - player.y) > PLACE_RANGE) return;
 
@@ -1139,6 +1147,16 @@ export class Game {
     if (cooling) {
       player.cooling = Math.max(player.cooling, cooling);
       gains.push(`cooled for ${cooling}s`);
+    }
+    const speedy = CONSUMABLE_SPEED_SECONDS[itemId];
+    if (speedy) {
+      player.speedy = Math.max(player.speedy, speedy);
+      gains.push(`faster for ${speedy}s`);
+    }
+    const warmed = CONSUMABLE_WARM_SECONDS[itemId];
+    if (warmed) {
+      player.warmed = Math.max(player.warmed, warmed);
+      gains.push(`no cold for ${warmed}s`);
     }
     const health = CONSUMABLE_HEALTH_RESTORE[itemId];
     if (health && player.health > 0) {
@@ -1833,7 +1851,7 @@ export class Game {
 
     // Update each player
     for (const player of this.players.values()) {
-      const speedMultiplier = this.getSpeedMultiplier(player);
+      const speedMultiplier = this.getSpeedMultiplier(player) * (player.speedy > 0 ? SPEEDY_MULTIPLIER : 1);
       const thirstMultiplier = this.getThirstMultiplier(player);
       const inWater = this.world.isInWater(player.x, player.y);
       const maxTemperature = this.isRainingAt(player.x, player.y) ? RAIN_MAX_TEMPERATURE : 100;
@@ -2003,11 +2021,11 @@ export class Game {
    * center. Shared by resource, spider, and player targeting so all three
    * use identical reach.
    */
-  private inSwingRange(player: ServerPlayer, x: number, y: number, radius: number, angle = player.angle): boolean {
+  private inSwingRange(player: ServerPlayer, x: number, y: number, radius: number, angle = player.angle, range = HARVEST_RANGE): boolean {
     const dx = x - player.x;
     const dy = y - player.y;
     const centerDist = Math.hypot(dx, dy);
-    if (centerDist - radius > HARVEST_RANGE) return false; // nearest point is still out of range
+    if (centerDist - radius > range) return false; // nearest point is still out of range
 
     if (centerDist > radius) {
       // Angular half-width the target's own circle subtends from the
@@ -2062,13 +2080,16 @@ export class Game {
    * with (see inSwingRange), shared by processHarvest (readyOnly: true,
    * only plots with something to pick — see ServerFarmPlot.isReady) and
    * handleWater (readyOnly: false, every plot gets watered regardless of
-   * what's growing in it, bare tilled soil included).
+   * what's growing in it, bare tilled soil included). Picking with a hoe
+   * held reaches further — see HOE_HARVEST_RANGE.
    */
   private findFarmPlotsInRange(player: ServerPlayer, readyOnly: boolean): ServerFarmPlot[] {
     const targets: ServerFarmPlot[] = [];
+    const hoe = player.input.held === WOODEN_HOE_ID && (this.inventories.get(player.id)?.get(WOODEN_HOE_ID) ?? 0) >= 1;
+    const range = readyOnly && hoe ? HOE_HARVEST_RANGE : HARVEST_RANGE;
     for (const plot of this.farmPlots.values()) {
       if (readyOnly && !plot.isReady()) continue;
-      if (this.inSwingRange(player, plot.x, plot.y, FARM_PLOT_INTERACT_RADIUS)) targets.push(plot);
+      if (this.inSwingRange(player, plot.x, plot.y, FARM_PLOT_INTERACT_RADIUS, player.angle, range)) targets.push(plot);
     }
     return targets;
   }
@@ -2373,8 +2394,8 @@ export class Game {
 
     player.crafting = null;
     const inv = this.inventories.get(player.id)!;
-    const gained = this.gainItem(player, inv, craft.recipe.id, 1);
-    this.sendInventory(player, gained > 0 ? `+1 ${craft.recipe.name}` : 'Hotbar full');
+    const gained = this.gainItem(player, inv, craft.recipe.id, craft.recipe.makes ?? 1);
+    this.sendInventory(player, gained > 0 ? `+${gained} ${craft.recipe.name}` : 'Hotbar full');
   }
 
   /**
