@@ -120,6 +120,11 @@ export class Network {
     this.socket.emit('cast', { x, y });
   }
 
+  /** Reels in the line that's out — lands the catch if something is biting. */
+  reel(): void {
+    this.socket.emit('reel');
+  }
+
   till(x: number, y: number): void {
     this.socket.emit('till', { x, y });
   }

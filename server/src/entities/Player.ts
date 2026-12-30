@@ -31,6 +31,7 @@ import {
   MAP_SIZE,
   Recipe,
   FishingState,
+  Catch,
   WATERING_CAN_MAX_CHARGES,
   PlayerLook,
   sanitizeLook,
@@ -118,10 +119,10 @@ export class ServerPlayer {
   // cancelling/dying mid-craft forfeits them rather than duplicating them.
   crafting: { recipe: Recipe; remaining: number } | null = null;
 
-  // Active fishing cast, if any. `remaining` counts down to a catch and
-  // isn't part of the broadcast FishingState — `bite` is, flipping true for
-  // the last FISH_BITE_WINDOW seconds as a purely visual flourish.
-  fishing: (FishingState & { remaining: number }) | null = null;
+  // Active fishing cast, if any. `remaining` counts down to the bite, then
+  // (once `bite` flips true) to the catch getting away. `hooked` is what's on
+  // the line, decided at the bite. Only the FishingState part is broadcast.
+  fishing: (FishingState & { rod: string; age: number; remaining: number; hooked: Catch | null }) | null = null;
 
   // Message currently floating above this player's head, and the seconds left
   // before it clears. The chat log on each client is fed by the separate

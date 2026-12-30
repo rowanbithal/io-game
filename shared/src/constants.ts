@@ -540,7 +540,8 @@ export const BOT_EDGE_MARGIN = 80;
 export const CAST_RANGE = 220; // Max distance a line can be cast from the player
 export const FISH_WAIT_MIN = 2.5; // Seconds before a bite, minimum
 export const FISH_WAIT_MAX = 5; // Seconds before a bite, maximum
-export const FISH_BITE_WINDOW = 0.6; // Final stretch of the wait shown as a "bite" flourish
+// How long a bite lasts is per catch — see fish.ts's REEL_WINDOW.
+export const REEL_GRACE = 0.4; // Seconds after casting in which a reel is ignored, so a double-click doesn't pull the line straight back in
 
 // ── Dark forest biome ────────────────────────────────────────────────────────
 // A fixed, deterministic zone rather than a random per-session one (unlike

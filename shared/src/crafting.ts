@@ -47,6 +47,12 @@ export const DIAMOND_PICKAXE_ID = 'diamond_pickaxe';
 export const DIAMOND_SWORD_ID = 'diamond_sword';
 
 export const FISHING_ROD_ID = 'fishing_rod';
+// Better rods, each upgraded from the one before like every other tool: they
+// bite sooner, give longer to reel in, and pull up better catches (see
+// fish.ts's ROD_STATS).
+export const STURDY_ROD_ID = 'sturdy_rod';
+export const GOLD_ROD_ID = 'gold_rod';
+export const DIAMOND_ROD_ID = 'diamond_rod';
 
 export const WALL_ID = 'wall';
 
@@ -153,7 +159,7 @@ export const GEAR_IDS: ReadonlySet<string> = new Set([
   WOODEN_PICKAXE_ID, STONE_PICKAXE_ID, GOLD_PICKAXE_ID, DIAMOND_PICKAXE_ID,
   WOODEN_SWORD_ID, STONE_SWORD_ID, GOLD_SWORD_ID, DIAMOND_SWORD_ID,
   WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID,
-  FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID,
+  FISHING_ROD_ID, STURDY_ROD_ID, GOLD_ROD_ID, DIAMOND_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID,
   TORCH_ID, BACKPACK_ID, FUR_COAT_ID,
 ]);
 
@@ -384,6 +390,30 @@ export const RECIPES: Recipe[] = [
     icon: '🎣',
     cost: { wood: 15, string: 2 },
     craftTime: 5,
+  },
+  {
+    id: STURDY_ROD_ID,
+    name: 'Sturdy Rod',
+    icon: '🎣',
+    cost: { [FISHING_ROD_ID]: 1, stone: 20, string: 2 },
+    craftTime: 9,
+    requiresBench: true,
+  },
+  {
+    id: GOLD_ROD_ID,
+    name: 'Gold Rod',
+    icon: '🎣',
+    cost: { [STURDY_ROD_ID]: 1, gold: 15, string: 3 },
+    craftTime: 12,
+    requiresBench: true,
+  },
+  {
+    id: DIAMOND_ROD_ID,
+    name: 'Diamond Rod',
+    icon: '🎣',
+    cost: { [GOLD_ROD_ID]: 1, diamond: 5, string: 4 },
+    craftTime: 15,
+    requiresBench: true,
   },
   {
     id: TORCH_ID,

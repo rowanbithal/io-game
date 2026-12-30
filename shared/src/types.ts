@@ -170,7 +170,7 @@ export interface BeetleState {
 
 // ── Fishing ───────────────────────────────────────────────────────────────────
 // A player's active cast, if any — the bobber's world position plus whether
-// it's in its final "bite" flourish just before the fish is reeled in.
+// something is biting right now — the moment to reel in (see Game.handleReel).
 export interface FishingState {
   x: number;
   y: number;

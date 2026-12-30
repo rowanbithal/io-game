@@ -1,4 +1,4 @@
-import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, STURDY_ROD_ID, GOLD_ROD_ID, DIAMOND_ROD_ID, isFishingRod, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -410,6 +410,9 @@ const TOOL_VISUALS: Record<string, ToolVisual> = {
   [DIAMOND_PICKAXE_ID]: { shape: 'pickaxe', head: P.diamond, guard: P.diamondDark, scale: 1.5 },
   [DIAMOND_SWORD_ID]: { shape: 'sword', head: P.diamond, guard: P.diamondLight, scale: 1.5 },
   [FISHING_ROD_ID]: { shape: 'rod', head: P.rockShadow, guard: P.stringDark, scale: 1 },
+  [STURDY_ROD_ID]: { shape: 'rod', head: P.rockHighlight, guard: P.rockShadow, scale: 1.05 },
+  [GOLD_ROD_ID]: { shape: 'rod', head: P.goldHighlight, guard: P.gold, scale: 1.1 },
+  [DIAMOND_ROD_ID]: { shape: 'rod', head: P.diamondLight, guard: P.diamond, scale: 1.15 },
   [WOODEN_HOE_ID]: { shape: 'hoe', head: P.rockShadow, guard: P.logDark, scale: 1 },
   [WATERING_CAN_ID]: { shape: 'wateringcan', head: P.tinLight, guard: P.tin, scale: 1 },
 };
@@ -4929,6 +4932,18 @@ const BOBBER_CELLS: Cell[] = (() => {
   }
   return cells;
 })();
+/** A blocky "!" centred on (x, y) — hangs over a bobber while something is biting. */
+function drawBiteMark(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  const bar = (inset: number): void => {
+    ctx.fillRect(x - 6 + inset, y - 24 + inset, 12 - inset * 2, 25 - inset * 2);
+    ctx.fillRect(x - 6 + inset, y + 3 + inset, 12 - inset * 2, 12 - inset * 2);
+  };
+  ctx.fillStyle = '#3a1410';
+  bar(0);
+  ctx.fillStyle = '#ffd84a';
+  bar(2);
+}
+
 const BOBBER_PALETTE: Palette3 = { light: P.bobberRed, base: P.bobberRed, dark: P.bobberWhite };
 
 // How often the /camera overview's offscreen bitmap actually gets redrawn —
@@ -8747,7 +8762,10 @@ export class Renderer {
 
     const { ctx, camera } = this;
     const inRange = Math.hypot(target.x - me.x, target.y - me.y) <= CAST_RANGE;
-    const inWater = this.lakes.some((lk) => Math.hypot(target.x - lk.x, target.y - lk.y) < lk.radius);
+    const inWater =
+      this.lakes.some((lk) => Math.hypot(target.x - lk.x, target.y - lk.y) < lk.radius) ||
+      (target.y > seaCoastAt(target.x) &&
+        !this.islands.some((i) => Math.hypot(target.x - i.x, target.y - i.y) < i.radius));
     const { sx, sy } = camera.toScreen(target.x, target.y);
 
     ctx.save();
@@ -8884,8 +8902,11 @@ export class Renderer {
 
     ctx.save();
     ctx.translate(bobX, bobY + wobble);
+    // Tugged half under while something's on the line.
+    if (f.bite) ctx.globalAlpha = 0.6;
     drawBlockShape(ctx, BOBBER_CELLS, BOBBER_PALETTE, BLOCK * 0.6);
     ctx.restore();
+    if (f.bite) drawBiteMark(ctx, bobX, bobY - 30 + Math.sin(now / 70) * 2);
 
     ctx.restore();
 
@@ -9583,7 +9604,7 @@ export class Renderer {
     // waiting a network round-trip for it to come back.
     const held = isMe ? this.heldItem : p.held;
     const toolVisual = p.fishing
-      ? TOOL_VISUALS[FISHING_ROD_ID]
+      ? TOOL_VISUALS[isFishingRod(held) ? held : FISHING_ROD_ID]
       : held
         ? TOOL_VISUALS[held]
         : undefined;

@@ -63,10 +63,10 @@ export const ANIMALS: AnimalEntry[] = [
     name: 'Fish',
     tagline: 'Lake & sea catch',
     paragraphs: [
-      'Cast a fishing rod into any lake, or the sea along the map’s southern coast, and something will eventually bite — what you land is mostly down to chance, not skill.',
-      'Most catches are common stuff: Silverfin and Olive Perch turn up constantly. Bluegill is scarcer, Crimson Snapper and Koi rarer still, and right at the bottom of the odds sit two legendary catches — the gold-scaled Golden Carp and the near-mythical Amethyst Eel.',
-      'The tundra’s frozen lake is the one place location matters: cast onto the ice and only the commons and two cold-water species bite — the Frost Pike and the rare Glacier Char, neither of which lives anywhere else.',
-      'Whatever’s landed goes straight into the inventory like any other item — nothing is auto-eaten, so a prize catch can be kept, cooked, or handed off same as anything else.',
+      'Cast a fishing rod into any lake or the southern sea, then wait. When the bobber dips and a “!” appears, click to reel in — the rarer the catch, the less time you have.',
+      'Silverfin and Olive Perch turn up constantly. Bluegill is scarcer, Crimson Snapper and Koi rarer still, and two catches are legendary: the Golden Carp and the Amethyst Eel.',
+      'Cast onto the tundra’s frozen lake and only the commons and two cold-water species bite — the Frost Pike and the rare Glacier Char, found nowhere else.',
+      'Lines also snag stone, string, gold, the odd diamond and, very rarely, a whole tool. Better rods find more of it. Fish can be traded or sold at the trading post.',
     ],
   },
   {

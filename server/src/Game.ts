@@ -194,8 +194,13 @@ import {
   CAST_RANGE,
   FISH_WAIT_MIN,
   FISH_WAIT_MAX,
-  FISH_BITE_WINDOW,
-  pickRandomFish,
+  REEL_GRACE,
+  REEL_WINDOW,
+  ROD_STATS,
+  isFishingRod,
+  pickCatch,
+  Catch,
+  FISH_SPECIES_BY_ID,
   LEATHER_ID,
   FOX_LEATHER_DROP,
   BACKPACK_ID,
@@ -361,8 +366,10 @@ const SPIDER_KILL_SCORE = 30;
 const FOX_KILL_SCORE = 40;
 const BEETLE_KILL_SCORE = 15;
 
-// Flat score for landing a fish, regardless of species/rarity (see tickFishing).
+// Flat score for landing any catch, regardless of species/rarity (see landCatch).
 const FISH_SCORE = 200;
+/** Seconds left on a bite when a bot reels it in. */
+const BOT_REEL_AT = 0.5;
 
 // Worn armor that blocks a fraction of incoming damage — foxes, spiders, and
 // other players alike (see armorReduction). A set of valid ids too, so
@@ -1079,23 +1086,77 @@ export class Game {
     const inv = this.inventories.get(id);
     if (!player || !inv) return;
     if (player.fishing) return; // Already got a line out
-    if (player.input.held !== FISHING_ROD_ID || (inv.get(FISHING_ROD_ID) ?? 0) < 1) return;
+    const rod = player.input.held;
+    if (!isFishingRod(rod) || (inv.get(rod) ?? 0) < 1) return;
 
     if (Math.hypot(x - player.x, y - player.y) > CAST_RANGE) {
       this.sendInventory(player, 'Too far to cast');
       return;
     }
     // A frozen tundra lake takes a line too — through the ice (see
-    // tickFishing, which draws its catch from the frozen-only species).
+    // tickFishing, which draws its catch from the frozen species).
     if (!this.world.isInWater(x, y) && !this.world.isOnFrozenLake(x, y)) {
       this.sendInventory(player, 'Cast it in the water');
       return;
     }
 
-    player.fishing = { x, y, bite: false, remaining: FISH_WAIT_MIN + Math.random() * (FISH_WAIT_MAX - FISH_WAIT_MIN) };
+    const wait = (FISH_WAIT_MIN + Math.random() * (FISH_WAIT_MAX - FISH_WAIT_MIN)) * ROD_STATS[rod].wait;
+    player.fishing = { x, y, bite: false, rod, age: 0, remaining: wait, hooked: null };
     // Reuses the harvest-swing cooldown/animation for the cast fling itself
     // — same forward-lunge motion already driven by harvestCooldown client-side.
     player.startHarvestCooldown();
+  }
+
+  /**
+   * Reels in an active cast: lands whatever is biting right now, or — with
+   * nothing on the line yet — just pulls it back in empty.
+   */
+  handleReel(id: string): void {
+    if (this.spectators.has(id)) return;
+    const player = this.players.get(id);
+    const f = player?.fishing;
+    if (!player || !f || f.age < REEL_GRACE) return;
+
+    player.fishing = null;
+    if (f.bite && f.hooked) this.landCatch(player, f.hooked);
+    else this.sendInventory(player, 'Too early! Wait for the bobber to dip');
+  }
+
+  /** Hands over a reeled-in catch, and the score for it. */
+  private landCatch(player: ServerPlayer, caught: Catch): void {
+    const inv = this.inventories.get(player.id)!;
+    const name = FISH_SPECIES_BY_ID[caught.itemId]?.name ?? RECIPES_BY_ID[caught.itemId]?.name ?? caught.itemId;
+    const gained = this.gainItem(player, inv, caught.itemId, caught.count);
+
+    if (caught.kind === 'fish') {
+      if (gained === 0) {
+        this.sendInventory(player, 'Hotbar full — the fish got away');
+        return;
+      }
+      player.score += FISH_SCORE;
+      const rarityTag = caught.rarity === 'common' ? '' : ` (${caught.rarity})`;
+      this.sendInventory(player, `Caught a ${name}${rarityTag}!`);
+      return;
+    }
+
+    // Treasure is too good to lose to a full hotbar: it lands on the bank
+    // beside the player instead, on the far side from the water.
+    if (gained === 0) this.dropBeside(player, caught.itemId, caught.count, player.angle + Math.PI);
+    player.score += FISH_SCORE;
+    const what = caught.kind === 'tool' ? `a ${name}` : `${caught.count} ${name}`;
+    this.sendInventory(player, `Fished up ${what}!${gained === 0 ? ' Hotbar full, so it is on the ground' : ''}`);
+    if (caught.kind === 'tool') this.io.emit('system', `🎣 ${player.name} fished up a ${name}!`);
+  }
+
+  /** Puts a stack on the ground next to a player, clear of anything solid. */
+  private dropBeside(player: ServerPlayer, type: string, count: number, angle: number): void {
+    const clear = this.pushOutOfResources(
+      clamp(player.x + Math.cos(angle) * DROP_MIN_DISTANCE, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS),
+      clamp(player.y + Math.sin(angle) * DROP_MIN_DISTANCE, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS),
+      PLAYER_RADIUS,
+    );
+    const { x, y } = this.pushOutOfStructures(clear.x, clear.y, PLAYER_RADIUS);
+    this.addDroppedItem(type, count, x, y, player.id);
   }
 
   /**
@@ -2379,35 +2440,33 @@ export class Game {
 
   /**
    * Advances an active cast: cancels it if the player wandered off or put
-   * the rod away, flips on the "bite" flourish for the last stretch of the
-   * wait, and hands over a randomly-picked fish species (added to the
-   * inventory/hotbar, not auto-eaten) once it's up.
+   * the rod away, hooks something once the wait is up, and lets it go again
+   * if nobody reels it in before its time runs out (see handleReel).
    */
   private tickFishing(player: ServerPlayer, dt: number): void {
     const f = player.fishing;
     if (!f) return;
 
     const inv = this.inventories.get(player.id)!;
-    const stillRodded = player.input.held === FISHING_ROD_ID && (inv.get(FISHING_ROD_ID) ?? 0) >= 1;
+    const stillRodded = player.input.held === f.rod && (inv.get(f.rod) ?? 0) >= 1;
     if (!stillRodded || Math.hypot(player.x - f.x, player.y - f.y) > CAST_RANGE * 1.5) {
       player.fishing = null;
       return;
     }
 
+    f.age += dt;
     f.remaining -= dt;
-    f.bite = f.remaining <= FISH_BITE_WINDOW;
     if (f.remaining > 0) return;
 
-    player.fishing = null;
-    const caught = pickRandomFish(Math.random, this.world.isOnFrozenLake(f.x, f.y));
-    const gained = this.gainItem(player, inv, caught.id, 1);
-    if (gained > 0) {
-      player.score += FISH_SCORE;
-      const rarityTag = caught.rarity === 'common' ? '' : ` (${caught.rarity})`;
-      this.sendInventory(player, `Caught a ${caught.name}${rarityTag}!`);
-    } else {
-      this.sendInventory(player, 'Hotbar full — the fish got away');
+    if (!f.bite) {
+      f.hooked = pickCatch(f.rod, this.world.isOnFrozenLake(f.x, f.y), (id) => (inv.get(id) ?? 0) > 0);
+      f.bite = true;
+      f.remaining = REEL_WINDOW[f.hooked.rarity] + ROD_STATS[f.rod].reelBonus;
+      return;
     }
+
+    player.fishing = null;
+    this.sendInventory(player, 'It got away! Reel in as soon as it bites');
   }
 
   /** True if `id` belongs to a server-simulated bot rather than a real client. */
@@ -3291,8 +3350,10 @@ export class Game {
     // wandering off cancels the cast (see tickFishing), so there's a real
     // cost to moving here that crafting doesn't share.
     if (p.fishing) {
-      input.held = FISHING_ROD_ID;
+      input.held = p.fishing.rod;
       p.input = input;
+      // Reels in partway through the bite, about as fast as a person would.
+      if (p.fishing.bite && p.fishing.remaining < BOT_REEL_AT) this.handleReel(bot.id);
       return;
     }
 

@@ -49,6 +49,7 @@ export type SfxName =
   | 'craft'
   | 'place'
   | 'splash'
+  | 'bite'
   | 'treasure'
   | 'death'
   | 'click'
@@ -340,6 +341,12 @@ class SoundEngine {
         break;
       case 'splash':
         this.noiseHit('lowpass', 2400, 0.7, 0.45, 0.5 * v, 0, 300);
+        break;
+      case 'bite':
+        // A plop and two quick rising notes, sharp enough to catch an ear that has wandered.
+        this.noiseHit('lowpass', 1800, 0.8, 0.2, 0.45 * v, 0, 400);
+        this.tone('square', 740, 0.07, 0.1 * v, 0.02);
+        this.tone('square', 1110, 0.12, 0.1 * v, 0.1);
         break;
       case 'treasure':
         [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, 0.25, 0.18 * v, i * 0.09));

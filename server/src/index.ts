@@ -83,6 +83,10 @@ io.on('connection', (socket) => {
     game.handleCast(socket.id, req);
   });
 
+  socket.on('reel', () => {
+    game.handleReel(socket.id);
+  });
+
   socket.on('till', (req: TillRequest) => {
     game.handleTill(socket.id, req);
   });

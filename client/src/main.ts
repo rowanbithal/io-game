@@ -1,4 +1,4 @@
-import { TICK_RATE, MAP_SIZE, seaCoastAt, isInDesert, isInTundra, forestFactor, DiedPayload, RECIPES_BY_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, BERRY_SEED_ID, WHEAT_SEED_ID, PreviewState, ResourceState, GameState } from '@io-game/shared';
+import { TICK_RATE, MAP_SIZE, seaCoastAt, isInDesert, isInTundra, forestFactor, DiedPayload, RECIPES_BY_ID, isFishingRod, WOODEN_HOE_ID, WATERING_CAN_ID, BERRY_SEED_ID, WHEAT_SEED_ID, PreviewState, ResourceState, GameState } from '@io-game/shared';
 import { Network } from './Network';
 import { Input } from './Input';
 import { Camera } from './Camera';
@@ -177,6 +177,8 @@ class ClientGame {
       this.hud.updateInventory(inventory);
       if (message?.startsWith('+1 ')) sound.play('craft');
       else if (message?.endsWith(' placed')) sound.play('place');
+      else if (message?.startsWith('Caught ')) sound.play('pickup');
+      else if (message?.startsWith('Fished up ')) sound.play('treasure');
       if (message) this.hud.notify(message, '#f1c40f');
     });
 
@@ -517,8 +519,8 @@ class ClientGame {
 
   /** World position a cast would land at — the mouse point, or null unless a rod is held. */
   private castTarget(): { x: number; y: number } | null {
-    if (this.hud.getSelectedItem() !== FISHING_ROD_ID) return null;
-    if (this.hud.getItemCount(FISHING_ROD_ID) < 1) return null;
+    const rod = this.hud.getSelectedItem();
+    if (!isFishingRod(rod) || this.hud.getItemCount(rod) < 1) return null;
 
     const { wx, wy } = this.camera.toWorld(this.input.mouseX, this.input.mouseY);
     return { x: wx, y: wy };
@@ -620,6 +622,7 @@ class ClientGame {
     // selection (see Renderer's isMe-optimistic held-item rendering).
     if (snapshot.spectating) {
       this.input.consumeAltAction();
+      this.input.consumeClick();
       this.renderer.setHeldItem(me?.held ?? null);
       this.renderer.setPlacementTarget(null);
       this.renderer.setCastTarget(null);
@@ -640,7 +643,12 @@ class ClientGame {
       const watering = this.canWater();
       const plantTarget = this.plantTarget();
       const altAction = this.input.consumeAltAction();
-      if (altAction && target) {
+      const clicked = this.input.consumeClick();
+      const lineOut = !!me?.fishing;
+      if (lineOut && (altAction || clicked)) {
+        // With a line in the water, either button reels it in.
+        this.network.reel();
+      } else if (altAction && target) {
         this.network.place(this.hud.getSelectedItem()!, target.x, target.y);
       } else if (altAction && fishTarget) {
         this.network.cast(fishTarget.x, fishTarget.y);
@@ -654,7 +662,7 @@ class ClientGame {
 
       this.renderer.setHeldItem(this.hud.getSelectedItem());
       this.renderer.setPlacementTarget(target);
-      this.renderer.setCastTarget(fishTarget);
+      this.renderer.setCastTarget(lineOut ? null : fishTarget);
       this.renderer.setFarmActionTarget(
         tillTarget ? { kind: 'till', x: tillTarget.x, y: tillTarget.y } :
         watering ? { kind: 'water' } :

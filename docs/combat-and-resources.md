@@ -37,7 +37,7 @@ Hit counts are rounded up (`⌈Max HP ÷ damage⌉`) — a killing blow only nee
 | Fist (bare hands)                            |       30        |     ×1     |
 | Any axe (wooden → diamond)                   |       30        |     ×1     |
 | Any pickaxe (wooden → diamond)               |       30        |     ×1     |
-| Fishing Rod                                  |       30        |     ×1     |
+| Any fishing rod                              |       30        |     ×1     |
 | Wooden Sword                                 |       60        |     ×2     |
 | Stone Sword                                  |       90        |     ×3     |
 | Gold Sword                                   |      120        |     ×4     |
@@ -141,3 +141,20 @@ shared clock to just after sunrise/sunset, announced to everyone), `/rain`,
 `/spectate <name>` / `/unspectate` and `/camera`. The testing helpers
 `/tp x y` and `/give item n` only work when the server is started with
 `DEV_COMMANDS=1`.
+
+## Fishing
+
+Cast with right-click / F. When something bites, click (or right-click / F) to reel
+it in before it gets away; reeling early pulls the line in empty. Numbers are in
+`shared/src/fish.ts` (`ROD_STATS`, `REEL_WINDOW`, `TREASURE_CATCHES`).
+
+| Rod | Upgrade cost | Wait for a bite | Time to reel (common → legendary) | Treasure chance |
+|-----|--------------|:---------------:|:---------------------------------:|:---------------:|
+| Fishing Rod | 15 wood, 2 string | 2.5–5 s | 1.1 → 0.7 s | 8% |
+| Sturdy Rod | Fishing Rod, 20 stone, 2 string | 15% shorter | +0.1 s | 10% |
+| Gold Rod | Sturdy Rod, 15 gold, 3 string | 30% shorter | +0.2 s | 12% |
+| Diamond Rod | Gold Rod, 5 diamond, 4 string | 45% shorter | +0.3 s | 14% |
+
+Treasure is stone, string, gold, a diamond or (rarest) a stone, gold or diamond tool
+better than what the player owns. Better rods also raise the odds of rare fish,
+diamonds and tools.

@@ -15,6 +15,8 @@ export class Input {
   // sensitive — the caller decides whether it means "place" or "cast"
   // based on what's currently held.
   private altActionPulse = false;
+  // One-shot: a fresh left-click on the world, consumed by consumeClick().
+  private clickPulse = false;
   private clickInterceptor: ClickInterceptor | null = null;
   // True while the chat composer is open (see setTyping).
   private typing = false;
@@ -62,6 +64,7 @@ export class Input {
       // player, and shouldn't keep swinging if the button stays held there.
       if (this.clickInterceptor?.(x, y)) return;
       this.mouseDown = true;
+      this.clickPulse = true;
     });
 
     window.addEventListener('mouseup', (e) => {
@@ -92,6 +95,7 @@ export class Input {
       this.keys.clear();
       this.mouseDown = false;
       this.altActionPulse = false;
+      this.clickPulse = false;
     }
   }
 
@@ -99,6 +103,13 @@ export class Input {
   consumeAltAction(): boolean {
     const fired = this.altActionPulse;
     this.altActionPulse = false;
+    return fired;
+  }
+
+  /** True once per left-click on the world, then resets. */
+  consumeClick(): boolean {
+    const fired = this.clickPulse;
+    this.clickPulse = false;
     return fired;
   }
 

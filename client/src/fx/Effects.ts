@@ -232,6 +232,11 @@ export class Effects {
         this.addNumber(me.x, me.y - 24, `-${Math.round(dmg)}`, '#ff6b6b');
       }
     }
+    // Something just took the bait: the cue to reel in.
+    if (me?.fishing?.bite && !this.lastMe?.fishing?.bite) {
+      this.splash(me.fishing.x, me.fishing.y, 1);
+      sound.play('bite');
+    }
     this.lastMe = me;
 
     // Splash on stepping into water: air only drains while wading (see
