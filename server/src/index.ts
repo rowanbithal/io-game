@@ -4,7 +4,7 @@ import { Server } from 'socket.io';
 import path from 'path';
 import { Game, LOBBY_ROOM } from './Game';
 import { Leaderboard } from './Leaderboard';
-import { PlayerInput, CraftRequest, PlaceRequest, CastRequest, TillRequest, PlantRequest, TradeRequest, EatRequest, EquipRequest, ChatRequest, ChestOpenRequest, ChestMoveRequest, DropRequest, JoinRequest, MarketSellRequest } from '@io-game/shared';
+import { PlayerInput, CraftRequest, PlaceRequest, CastRequest, TillRequest, PlantRequest, TradeRequest, EatRequest, EquipRequest, ChatRequest, ChestOpenRequest, ChestMoveRequest, FuelRequest, DropRequest, JoinRequest, MarketSellRequest } from '@io-game/shared';
 
 const app = express();
 const httpServer = createServer(app);
@@ -83,6 +83,10 @@ io.on('connection', (socket) => {
     game.handleCast(socket.id, req);
   });
 
+  socket.on('reel', () => {
+    game.handleReel(socket.id);
+  });
+
   socket.on('till', (req: TillRequest) => {
     game.handleTill(socket.id, req);
   });
@@ -114,6 +118,11 @@ io.on('connection', (socket) => {
 
   socket.on('chestOpen', (req: ChestOpenRequest) => {
     game.handleChestOpen(socket.id, req);
+  });
+
+  socket.on('fuel', (req: FuelRequest) => {
+    if (!req || typeof req !== 'object') return;
+    game.handleFuel(socket.id, req);
   });
 
   socket.on('chestMove', (req: ChestMoveRequest) => {

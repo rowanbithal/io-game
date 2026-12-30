@@ -1,4 +1,5 @@
 import type { LeaderboardPayload } from '@io-game/shared';
+import { menuIcon } from './menuIcons';
 
 const REFRESH_MS = 30_000;
 
@@ -61,7 +62,11 @@ export class WeeklyLeaderboard {
       if (this.myName && li.dataset.name === this.myName) li.classList.add('me');
       const rank = document.createElement('span');
       rank.className = 'lb-rank';
-      rank.textContent = i < 3 ? ['🥇', '🥈', '🥉'][i] : `${i + 1}`;
+      if (i < 3) {
+        rank.append(menuIcon((['gold', 'silver', 'bronze'] as const)[i]));
+        rank.setAttribute('role', 'img');
+        rank.setAttribute('aria-label', `${i + 1}`);
+      } else rank.textContent = `${i + 1}`;
       const name = document.createElement('span');
       name.className = 'lb-name';
       name.textContent = entry.name;

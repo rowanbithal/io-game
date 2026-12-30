@@ -1,25 +1,13 @@
-import { SpiderState, SPIDER_MAX_HP } from '@io-game/shared';
+import { SpiderState, SPIDER_MAX_HP, SPIDER_RADIUS } from '@io-game/shared';
+import { MobBody } from './mobCombat';
 
 let nextId = 0;
 
 /** A hostile mob that chases and bites the nearest player at night (see Game.ts's spider AI). */
-export class ServerSpider {
+export class ServerSpider extends MobBody {
   readonly id: string;
-  x: number;
-  y: number;
-  angle = 0;
   hp = SPIDER_MAX_HP;
   readonly maxHp = SPIDER_MAX_HP;
-
-  /** Seconds until this spider can bite again. */
-  attackCooldown = 0;
-
-  /**
-   * Bites landed so far — bumped once per bite in Game.ts and sent as
-   * SpiderState.attackSeq, so the client can play a lunge the instant it
-   * changes (see Renderer's mob attack anim).
-   */
-  attackSeq = 0;
 
   /** Where an idle (untargeted) spider is currently ambling toward — see Game.ts's wanderSpider. Null until it first goes idle. */
   wanderTarget: { x: number; y: number } | null = null;
@@ -31,9 +19,8 @@ export class ServerSpider {
   readonly spawnedAt = Date.now();
 
   constructor(x: number, y: number) {
+    super(x, y, SPIDER_RADIUS);
     this.id = `sp${nextId++}`;
-    this.x = x;
-    this.y = y;
   }
 
   toState(): SpiderState {
@@ -45,6 +32,7 @@ export class ServerSpider {
       hp: this.hp,
       maxHp: this.maxHp,
       attackSeq: this.attackSeq,
+      windup: this.windupState(),
       age: (Date.now() - this.spawnedAt) / 1000,
     };
   }

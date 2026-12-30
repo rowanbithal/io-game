@@ -31,9 +31,11 @@ import {
   MAP_SIZE,
   Recipe,
   FishingState,
+  Catch,
   WATERING_CAN_MAX_CHARGES,
   PlayerLook,
   sanitizeLook,
+  SURVIVAL_SCORE_PER_SECOND,
 } from '@io-game/shared';
 
 /** What the environment adds to the cold this tick — see ServerPlayer.update. */
@@ -42,8 +44,10 @@ export interface PlayerColdEnv {
   tundra: boolean;
   /** 0..1 fraction of every temperature drop blocked (a worn fur coat). */
   protection: number;
+  /** How many times faster the cold bites — a blizzard, see BLIZZARD_COLD_MULTIPLIER. 1 in calm weather. */
+  chill: number;
 }
-const NO_EXTRA_COLD: PlayerColdEnv = { tundra: false, protection: 0 };
+const NO_EXTRA_COLD: PlayerColdEnv = { tundra: false, protection: 0, chill: 1 };
 
 export class ServerPlayer {
   readonly id: string;
@@ -94,6 +98,12 @@ export class ServerPlayer {
   coat: string | null = null;
   /** Seconds of ice-pack cooling left — see CONSUMABLE_COOLING_SECONDS and Game.getSpeedMultiplier/getThirstMultiplier. */
   cooling = 0;
+  /** Seconds of a carrot cake's speed left — see CONSUMABLE_SPEED_SECONDS and Game.getSpeedMultiplier. */
+  speedy = 0;
+  /** Seconds of a pumpkin soup's warmth left — see CONSUMABLE_WARM_SECONDS. */
+  warmed = 0;
+  /** Seconds left slowed by a spider's web — see Game.updateWebs. */
+  webbed = 0;
 
   // Charges left in a held watering can, out of WATERING_CAN_MAX_CHARGES —
   // spent one per Game.handleWater, refilled to full in one tick by wading
@@ -114,14 +124,18 @@ export class ServerPlayer {
 
   harvestCooldown = 0;
 
+  // Afloat on a raft this tick — set by Game before update() (in water with
+  // a raft held). Keeps the air meter full: a raft is how to cross the sea.
+  boating = false;
+
   // Active craft, if any. Ingredients are consumed up front (in Game), so
   // cancelling/dying mid-craft forfeits them rather than duplicating them.
   crafting: { recipe: Recipe; remaining: number } | null = null;
 
-  // Active fishing cast, if any. `remaining` counts down to a catch and
-  // isn't part of the broadcast FishingState — `bite` is, flipping true for
-  // the last FISH_BITE_WINDOW seconds as a purely visual flourish.
-  fishing: (FishingState & { remaining: number }) | null = null;
+  // Active fishing cast, if any. `remaining` counts down to the bite, then
+  // (once `bite` flips true) to the catch getting away. `hooked` is what's on
+  // the line, decided at the bite. Only the FishingState part is broadcast.
+  fishing: (FishingState & { rod: string; age: number; remaining: number; hooked: Catch | null }) | null = null;
 
   // Message currently floating above this player's head, and the seconds left
   // before it clears. The chat log on each client is fed by the separate
@@ -181,6 +195,9 @@ export class ServerPlayer {
     this.backpack = null;
     this.coat = null;
     this.cooling = 0;
+    this.speedy = 0;
+    this.warmed = 0;
+    this.webbed = 0;
     this.wateringCanCharges = WATERING_CAN_MAX_CHARGES;
     this.x = MAP_SIZE * (0.3 + Math.random() * 0.4);
     this.y = MAP_SIZE * (0.3 + Math.random() * 0.4);
@@ -224,7 +241,8 @@ export class ServerPlayer {
     // overrides the temperature swing below.
     if (inWater) {
       this.thirst = Math.min(MAX_THIRST, this.thirst + THIRST_REGEN_RATE_IN_WATER * dt);
-      this.air = Math.max(0, this.air - AIR_DECAY_RATE * dt);
+      if (this.boating) this.air = Math.min(MAX_AIR, this.air + AIR_REGEN_RATE * dt);
+      else this.air = Math.max(0, this.air - AIR_DECAY_RATE * dt);
     } else {
       this.thirst = Math.max(0, this.thirst - THIRST_DECAY_RATE * thirstMultiplier * dt);
       this.air = Math.min(MAX_AIR, this.air + AIR_REGEN_RATE * dt);
@@ -237,7 +255,8 @@ export class ServerPlayer {
     //
     // The frozen tundra (see cold.tundra) makes the day cold too, and the
     // night colder; a worn fur coat (cold.protection) blunts every drop.
-    const keepOut = 1 - cold.protection;
+    // A pumpkin soup (see CONSUMABLE_WARM_SECONDS) stops them altogether.
+    const keepOut = this.warmed > 0 ? 0 : (1 - cold.protection) * cold.chill;
     if (nearFire) {
       this.temperature = Math.min(100, this.temperature + CAMPFIRE_WARMTH_RATE * dt);
     } else if (!isDay) {
@@ -279,7 +298,10 @@ export class ServerPlayer {
     if (this.air <= 0) this.hurt(DROWNING_DAMAGE * dt, 'drowning');
 
     // ── Cooldowns ────────────────────────────────────────────────────────────
+    if (this.webbed > 0) this.webbed = Math.max(0, this.webbed - dt);
     if (this.cooling > 0) this.cooling = Math.max(0, this.cooling - dt);
+    if (this.speedy > 0) this.speedy = Math.max(0, this.speedy - dt);
+    if (this.warmed > 0) this.warmed = Math.max(0, this.warmed - dt);
     if (this.harvestCooldown > 0) {
       this.harvestCooldown = Math.max(0, this.harvestCooldown - dt);
     }
@@ -292,7 +314,7 @@ export class ServerPlayer {
     }
 
     // Score for surviving
-    this.score += dt * 2.5;
+    this.score += dt * SURVIVAL_SCORE_PER_SECOND;
   }
 
   /**
@@ -334,8 +356,12 @@ export class ServerPlayer {
       backpack,
       coat,
       ...(this.cooling > 0 ? { cooling: Math.ceil(this.cooling) } : {}),
+      ...(this.speedy > 0 ? { speedy: Math.ceil(this.speedy) } : {}),
+      ...(this.warmed > 0 ? { warmed: Math.ceil(this.warmed) } : {}),
+      ...(this.webbed > 0 ? { webbed: true as const } : {}),
       chat: this.chat,
       look: this.look,
+      ...(this.boating ? { boat: true as const } : {}),
       isMe,
     };
   }

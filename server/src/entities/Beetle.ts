@@ -1,25 +1,13 @@
-import { BeetleState, BEETLE_MAX_HP } from '@io-game/shared';
+import { BeetleState, BEETLE_MAX_HP, BEETLE_RADIUS } from '@io-game/shared';
+import { MobBody } from './mobCombat';
 
 let nextId = 0;
 
 /** A hostile mob that hunts players in and around the desert, day or night (see Game.ts's beetle AI). */
-export class ServerBeetle {
+export class ServerBeetle extends MobBody {
   readonly id: string;
-  x: number;
-  y: number;
-  angle = 0;
   hp = BEETLE_MAX_HP;
   readonly maxHp = BEETLE_MAX_HP;
-
-  /** Seconds until this beetle can bite again. */
-  attackCooldown = 0;
-
-  /**
-   * Bites landed so far — bumped once per bite in Game.ts and sent as
-   * BeetleState.attackSeq, so the client can play a lunge the instant it
-   * changes (see Renderer's mob attack anim).
-   */
-  attackSeq = 0;
 
   /**
    * Player this beetle is currently hunting, if any. Held onto across ticks
@@ -36,13 +24,16 @@ export class ServerBeetle {
    */
   idleTimer = 0;
 
+  /** Where an idle beetle is ambling toward — see Game.ts's wanderBeetle. */
+  wanderTarget: { x: number; y: number } | null = null;
+  wanderTimer = 0;
+
   constructor(x: number, y: number) {
+    super(x, y, BEETLE_RADIUS);
     this.id = `bt${nextId++}`;
-    this.x = x;
-    this.y = y;
   }
 
   toState(): BeetleState {
-    return { id: this.id, x: this.x, y: this.y, angle: this.angle, hp: this.hp, maxHp: this.maxHp, attackSeq: this.attackSeq };
+    return { id: this.id, x: this.x, y: this.y, angle: this.angle, hp: this.hp, maxHp: this.maxHp, attackSeq: this.attackSeq, windup: this.windupState() };
   }
 }

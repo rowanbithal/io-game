@@ -32,13 +32,14 @@ const ROWS: Row[] = [
   { kind: 'toggle', label: 'Screen shake', key: 'screenShake' },
   { kind: 'toggle', label: 'Damage numbers', key: 'damageNumbers' },
   { kind: 'heading', label: 'ON SCREEN' },
+  { kind: 'toggle', label: 'Hints', key: 'hints' },
   { kind: 'toggle', label: 'Minimap', key: 'minimap' },
   { kind: 'toggle', label: 'Chat messages', key: 'chatLog' },
   { kind: 'toggle', label: 'FPS counter', key: 'fps' },
 ];
 
 const PANEL_W = 440;
-const PANEL_H = 500;
+const PANEL_H = 530;
 const HEADER_H = 54;
 const FOOTER_H = 46;
 const PAD = 22;

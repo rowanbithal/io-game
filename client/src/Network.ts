@@ -120,6 +120,11 @@ export class Network {
     this.socket.emit('cast', { x, y });
   }
 
+  /** Reels in the line that's out — lands the catch if something is biting. */
+  reel(): void {
+    this.socket.emit('reel');
+  }
+
   till(x: number, y: number): void {
     this.socket.emit('till', { x, y });
   }
@@ -162,6 +167,11 @@ export class Network {
   /** Opens a storage chest — or loots an island treasure chest. */
   openChest(structureId: string): void {
     this.socket.emit('chestOpen', { structureId });
+  }
+
+  /** Adds wood to a campfire in reach — see Game.handleFuel. */
+  fuelFire(structureId: string): void {
+    this.socket.emit('fuel', { structureId });
   }
 
   moveChestItem(structureId: string, itemId: string, count: number, toChest: boolean): void {

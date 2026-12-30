@@ -1,4 +1,4 @@
-import { TICK_RATE, MAP_SIZE, seaCoastAt, isInDesert, isInTundra, forestFactor, DiedPayload, RECIPES_BY_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, BERRY_SEED_ID, WHEAT_SEED_ID, PreviewState, ResourceState, GameState } from '@io-game/shared';
+import { TICK_RATE, MAP_SIZE, seaCoastAt, isInDesert, isInTundra, forestFactor, DiedPayload, RECIPES_BY_ID, isFishingRod, WOODEN_HOE_ID, WATERING_CAN_ID, PreviewState, ResourceState, GameState, SEED_CROPS } from '@io-game/shared';
 import { Network } from './Network';
 import { Input } from './Input';
 import { Camera } from './Camera';
@@ -6,8 +6,12 @@ import { Renderer } from './Renderer';
 import { StateManager } from './StateManager';
 import { HUD } from './ui/HUD';
 import { ChatBox } from './ui/ChatBox';
+import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { LookPicker } from './ui/LookPicker';
 import { WeeklyLeaderboard } from './ui/WeeklyLeaderboard';
+import { mountMenuIcons } from './ui/menuIcons';
+import { deathTip } from './ui/deathTips';
+import { HintAction } from './ui/hints';
 import { DeathCinematic, DEATH_CINEMATIC_MS } from './fx/DeathCinematic';
 import { autoTune, toggleQuality } from './fx/quality';
 import { sound } from './fx/Sound';
@@ -20,6 +24,16 @@ const MAP_PREDICTION_TIMEOUT_MS = 2000;
 // time, and how often its resource list is refreshed while it's closed.
 const MAP_PREFETCH_DELAY_MS = 1500;
 const MAP_PREFETCH_INTERVAL_MS = 20000;
+
+/** What the server's confirmation of an action teaches (see ui/hints.ts), by how its message reads. */
+const HINT_FOR_MESSAGE: [RegExp, HintAction][] = [
+  [/ placed$/, 'place'],
+  [/^Tilled /, 'till'],
+  [/^Planted /, 'plant'],
+  [/^Watered /, 'water'],
+  [/^(Caught|Fished up) /, 'reel'],
+  [/Tamed!/, 'tame'],
+];
 
 class ClientGame {
   private readonly canvas: HTMLCanvasElement;
@@ -40,6 +54,8 @@ class ClientGame {
   private previewLakesSet = false;
   private readonly hud: HUD;
   private readonly chat: ChatBox;
+  // On-screen joystick and buttons — phones and tablets only.
+  private readonly touch: TouchControls | null;
 
   private mapSize = MAP_SIZE;
   private lastInputSend = 0;
@@ -85,6 +101,7 @@ class ClientGame {
     this.canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
     this.network = new Network();
     this.input = new Input(this.canvas);
+    this.touch = isTouchDevice() ? new TouchControls(this.input) : null;
     this.camera = new Camera();
     this.renderer = new Renderer(this.canvas, this.camera);
     this.state = new StateManager();
@@ -169,6 +186,7 @@ class ClientGame {
     this.network.onHarvest(({ drops, inventory }) => {
       this.hud.updateInventory(inventory);
       this.flyPickups(drops);
+      if (drops.length > 0) this.hud.hints.did(performance.now() < this.expectTreasureUntil ? 'loot' : 'gather');
       if (drops.length > 0) sound.play(performance.now() < this.expectTreasureUntil ? 'treasure' : 'pickup');
       if (drops.length > 0) this.hud.notifyPickups(drops);
     });
@@ -177,6 +195,11 @@ class ClientGame {
       this.hud.updateInventory(inventory);
       if (message?.startsWith('+1 ')) sound.play('craft');
       else if (message?.endsWith(' placed')) sound.play('place');
+      else if (message?.startsWith('Caught ')) sound.play('pickup');
+      else if (message?.startsWith('Fished up ')) sound.play('treasure');
+      for (const [pattern, action] of HINT_FOR_MESSAGE) {
+        if (message && pattern.test(message)) this.hud.hints.did(action);
+      }
       if (message) this.hud.notify(message, '#f1c40f');
     });
 
@@ -224,6 +247,7 @@ class ClientGame {
     const picker = new LookPicker();
     if (!nameInput.value) nameInput.value = LookPicker.savedName();
     // The weekly score board beside the menu; your own row lights up as you type.
+    mountMenuIcons();
     this.leaderboard = new WeeklyLeaderboard();
     this.leaderboard.setMyName(nameInput.value);
     nameInput.addEventListener('input', () => this.leaderboard?.setMyName(nameInput.value));
@@ -256,8 +280,14 @@ class ClientGame {
    * this only relays what comes back out of it.
    */
   private setupChat(): void {
-    this.chat.onSubmit((text) => this.network.chat(text));
-    this.chat.onClose(() => this.input.setTyping(false));
+    this.chat.onSubmit((text) => {
+      this.network.chat(text);
+      this.hud.hints.did('chat');
+    });
+    this.chat.onClose(() => {
+      this.input.setTyping(false);
+      this.hud.setTyping(false);
+    });
 
     window.addEventListener('keydown', (e) => {
       if (!this.running || this.dead || this.chat.isOpen()) return;
@@ -267,6 +297,7 @@ class ClientGame {
       // Otherwise the keypress that opened the box lands inside it as text.
       e.preventDefault();
       this.input.setTyping(true);
+      this.hud.setTyping(true);
       this.chat.show();
     });
   }
@@ -304,6 +335,11 @@ class ClientGame {
         this.hud.toggleTrade();
         return;
       }
+      // H opens/closes the guide — same toggle-both-ways pattern again.
+      if (e.code === 'KeyH') {
+        this.hud.toggleGuide();
+        return;
+      }
       // M opens/closes the full-map view — same toggle either way (see
       // handleSlashCommand), so there's no separate on/off branch to pick
       // between the way Escape below has to.
@@ -311,15 +347,21 @@ class ClientGame {
         this.toggleMap();
         return;
       }
-      // C opens the storage chest in reach (or closes the open one), or
-      // loots an island treasure chest — see HUD.getNearChest.
+      // C uses the nearest thing in reach: opens a storage chest (or closes
+      // the open one), loots an island treasure chest, or puts wood on a
+      // campfire — see HUD.getNearUsable.
       if (e.code === 'KeyC') {
         if (this.hud.getOpenChestId()) {
           this.closeChest();
           return;
         }
-        const chest = this.hud.getNearChest();
+        const chest = this.hud.getNearUsable();
         if (!chest || this.state.interpolated()?.spectating) return;
+        if (chest.type === 'campfire') {
+          this.network.fuelFire(chest.id);
+          sound.play('click');
+          return;
+        }
         if (chest.type === 'treasure_chest') this.expectTreasureUntil = performance.now() + 1500;
         this.network.openChest(chest.id);
         sound.play('click');
@@ -364,6 +406,7 @@ class ClientGame {
         this.hud.closeRecipeBook();
         this.hud.closeBestiary();
         this.hud.closeTrade();
+        this.hud.closeGuide();
         return;
       }
 
@@ -377,8 +420,8 @@ class ClientGame {
       const match = e.code.match(/^Digit([1-9])$/);
       if (!match) return;
       const result = this.hud.selectSlot(Number(match[1]) - 1);
-      if (result?.action === 'eat') this.network.eat(result.itemId);
-      else if (result?.action === 'equip') this.network.equip(result.itemId);
+      if (result?.action === 'eat') this.eat(result.itemId);
+      else if (result?.action === 'equip') this.equip(result.itemId);
     });
 
     this.canvas.addEventListener('wheel', (e) => {
@@ -403,6 +446,9 @@ class ClientGame {
       // The settings tile, and the whole screen while its menu is open —
       // first of all, since it draws over everything else.
       if (this.hud.handleSettingsClick(x, y)) return true;
+
+      // The guide's tile and (while open) its book — a full-screen modal too.
+      if (this.hud.handleGuideClick(x, y)) return true;
 
       // The animal compendium's button and (while open) its whole panel —
       // checked first since it's a full-screen modal with nothing clickable
@@ -482,8 +528,8 @@ class ClientGame {
       const x = this.input.mouseX;
       const y = this.input.mouseY;
       const result = this.hud.endHotbarDrag(x, y);
-      if (result?.action === 'eat') this.network.eat(result.itemId);
-      else if (result?.action === 'equip') this.network.equip(result.itemId);
+      if (result?.action === 'eat') this.eat(result.itemId);
+      else if (result?.action === 'equip') this.equip(result.itemId);
       else if (result?.action === 'price') {
         // Let go over the Market tab: show that item's price there.
         this.hud.pickMarketItem(result.itemId);
@@ -517,8 +563,8 @@ class ClientGame {
 
   /** World position a cast would land at — the mouse point, or null unless a rod is held. */
   private castTarget(): { x: number; y: number } | null {
-    if (this.hud.getSelectedItem() !== FISHING_ROD_ID) return null;
-    if (this.hud.getItemCount(FISHING_ROD_ID) < 1) return null;
+    const rod = this.hud.getSelectedItem();
+    if (!isFishingRod(rod) || this.hud.getItemCount(rod) < 1) return null;
 
     const { wx, wy } = this.camera.toWorld(this.input.mouseX, this.input.mouseY);
     return { x: wx, y: wy };
@@ -546,7 +592,7 @@ class ClientGame {
   /** World position a seed would be planted at — the mouse point, or null unless a seed is held. */
   private plantTarget(): { itemId: string; x: number; y: number } | null {
     const item = this.hud.getSelectedItem();
-    if (item !== BERRY_SEED_ID && item !== WHEAT_SEED_ID) return null;
+    if (!item || !SEED_CROPS[item]) return null;
     if (this.hud.getItemCount(item) < 1) return null;
 
     const { wx, wy } = this.camera.toWorld(this.input.mouseX, this.input.mouseY);
@@ -559,6 +605,7 @@ class ClientGame {
     const dt = this.lastFrameTime ? Math.min((timestamp - this.lastFrameTime) / 1000, 0.1) : 0;
     this.lastFrameTime = timestamp;
     if (autoTune(dt)) this.hud.notify('Graphics lowered to keep things smooth (G to change)', '#56c9ff', 4000);
+    this.touch?.setVisible(this.running && !this.chat.isOpen());
     if (this.running) {
       this.loopGame(timestamp, dt);
     } else {
@@ -585,7 +632,9 @@ class ClientGame {
       const aim = me ? this.camera.toScreen(me.x, me.y) : null;
       const aimX = aim ? aim.sx * this.camera.zoom : this.canvas.width / 2;
       const aimY = aim ? aim.sy * this.camera.zoom : this.canvas.height / 2;
-      this.network.sendInput(this.input.getInput(this.hud.getSelectedItem(), aimX, aimY));
+      const input = this.input.getInput(this.hud.getSelectedItem(), aimX, aimY);
+      if (input.up || input.down || input.left || input.right) this.hud.hints.did('move');
+      this.network.sendInput(input);
       this.lastInputSend = timestamp;
     }
 
@@ -620,6 +669,7 @@ class ClientGame {
     // selection (see Renderer's isMe-optimistic held-item rendering).
     if (snapshot.spectating) {
       this.input.consumeAltAction();
+      this.input.consumeClick();
       this.renderer.setHeldItem(me?.held ?? null);
       this.renderer.setPlacementTarget(null);
       this.renderer.setCastTarget(null);
@@ -640,7 +690,12 @@ class ClientGame {
       const watering = this.canWater();
       const plantTarget = this.plantTarget();
       const altAction = this.input.consumeAltAction();
-      if (altAction && target) {
+      const clicked = this.input.consumeClick();
+      const lineOut = !!me?.fishing;
+      if (lineOut && (altAction || clicked)) {
+        // With a line in the water, either button reels it in.
+        this.network.reel();
+      } else if (altAction && target) {
         this.network.place(this.hud.getSelectedItem()!, target.x, target.y);
       } else if (altAction && fishTarget) {
         this.network.cast(fishTarget.x, fishTarget.y);
@@ -654,7 +709,7 @@ class ClientGame {
 
       this.renderer.setHeldItem(this.hud.getSelectedItem());
       this.renderer.setPlacementTarget(target);
-      this.renderer.setCastTarget(fishTarget);
+      this.renderer.setCastTarget(lineOut ? null : fishTarget);
       this.renderer.setFarmActionTarget(
         tillTarget ? { kind: 'till', x: tillTarget.x, y: tillTarget.y } :
         watering ? { kind: 'water' } :
@@ -673,6 +728,7 @@ class ClientGame {
       this.prefetchMap(timestamp);
     }
     this.hud.setPointer(this.input.mouseX, this.input.mouseY);
+    this.hud.setMapSize(mapOpen ? this.renderer.getCameraOverviewSize() : null);
     this.hud.render(snapshot);
   }
 
@@ -691,11 +747,22 @@ class ClientGame {
     return this.mapPredicted;
   }
 
+  private eat(itemId: string): void {
+    this.network.eat(itemId);
+    this.hud.hints.did('eat');
+  }
+
+  private equip(itemId: string): void {
+    this.network.equip(itemId);
+    this.hud.hints.did('wear');
+  }
+
   /** Opens or closes the full-map view at once, telling the server (see Game's "/camera"). */
   private toggleMap(): void {
     this.mapPredicted = !this.isMapOpen(this.state.interpolated());
     this.mapPredictedAt = performance.now();
     this.network.chat('/camera');
+    this.hud.hints.did('map');
   }
 
   /**
@@ -774,6 +841,7 @@ class ClientGame {
     }
     sound.updateAmbience(dt, {
       rain: this.renderer.atmosphere.rain,
+      storm: this.renderer.atmosphere.storm,
       nightness: this.renderer.nightLevel,
       seaDistance: Math.max(0, seaCoastAt(x) - y),
       fireDistance,
@@ -828,6 +896,7 @@ class ClientGame {
   private showDeathScreen(info: DiedPayload): void {
     const overlay = document.getElementById('death-overlay')!;
     document.getElementById('death-cause')!.textContent = `Killed by ${info.cause}`;
+    document.getElementById('death-tip')!.textContent = deathTip(info.cause);
     document.getElementById('death-score')!.textContent = info.score.toLocaleString();
     const m = Math.floor(info.survived / 60);
     const s = info.survived % 60;
@@ -845,7 +914,7 @@ class ClientGame {
       overlay.removeEventListener('pointerdown', hide);
       this.showTitleCard(this.daysLived);
     };
-    const timer = setTimeout(hide, 8000);
+    const timer = setTimeout(hide, 12000);
     // Armed a beat late, so a key held at the moment of death doesn't skip it.
     setTimeout(() => {
       window.addEventListener('keydown', hide);

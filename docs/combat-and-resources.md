@@ -30,6 +30,31 @@ can pick it up for 60 seconds. Tools, weapons, armor and other worn gear
 Hit counts are rounded up (`⌈Max HP ÷ damage⌉`) — a killing blow only needs to
 *reach* 0 HP, not land exactly on it.
 
+Beetles have 150 HP. Rabbits (30 HP) and deer (90 HP) never fight back.
+
+### Animal attacks
+
+Defined in `shared/src/mobs.ts`. Every attack locks its direction, winds up
+visibly, then strikes along that line, so stepping sideways dodges it.
+
+| Animal | Bite | Special move | Special damage |
+|--------|:----:|--------------|:--------------:|
+| Fox    | 11 | Pounce: a fast leap, then a 0.6 s pause | 16 |
+| Spider | 15 | Web: slows you to 40% speed for 2.5 s while it rushes in | 0 |
+| Beetle | 9  | Charge: a long straight run, then a 0.7 s pause | 14 |
+
+Hits knock animals back slightly, unless they are already winding up or striking.
+
+### Kill rewards
+
+| Animal | Score | Drops |
+|--------|------:|-------|
+| Fox (and arctic fox) | 150 | 2 raw meat, 2 leather (arctic: also 2 fur) |
+| Spider | 120 | 2 string |
+| Beetle | 60 | 1 raw meat |
+| Deer | 40 | 2 raw meat, 1 leather |
+| Rabbit | 15 | 1 raw meat |
+
 ## 2. Damage per hit, by weapon/item
 
 | Weapon / Item                              | Damage per hit | Multiplier |
@@ -37,7 +62,7 @@ Hit counts are rounded up (`⌈Max HP ÷ damage⌉`) — a killing blow only nee
 | Fist (bare hands)                            |       30        |     ×1     |
 | Any axe (wooden → diamond)                   |       30        |     ×1     |
 | Any pickaxe (wooden → diamond)               |       30        |     ×1     |
-| Fishing Rod                                  |       30        |     ×1     |
+| Any fishing rod                              |       30        |     ×1     |
 | Wooden Sword                                 |       60        |     ×2     |
 | Stone Sword                                  |       90        |     ×3     |
 | Gold Sword                                   |      120        |     ×4     |
@@ -59,11 +84,13 @@ berries, and a tree's bonus berry drop is unaffected by axe tier.
 |----------------------|----:|:--------------:|-------------------------------|:-----------:|:----------:|:---------:|:------------:|
 | Tree                 |  90 |     3 hits      | 3 wood + 1 berry               |  5 wood †    |  6 wood     |  8 wood †  | 11 wood †    |
 | Rock                 | 150 |     5 hits      | 3 stone                        |  5 stone †   |  6 stone    |  8 stone † | 11 stone †   |
-| Gold Deposit         | 260 |     9 hits      | **0** — wrong tool bounces off ‡ |     —      |  2 gold ⁂   |  4 gold    |  6 gold      |
+| Gold Deposit         | 210 |     7 hits      | **0** — wrong tool bounces off ‡ |     —      |  2 gold ⁂   |  4 gold    |  6 gold      |
 | Diamond Deposit      | 340 |    12 hits      | **0** — needs a gold pickaxe   |     —       |     —      | 2 diamond  | 4 diamond    |
 | Berry Bush           |  30 |     1 hit       | 1 berry                        |      —      |     —      |     —     |
 | Mushroom             |  20 |     1 hit       | 1 mushroom                     |      —      |     —      |     —     |
 | Wheat                |  15 |     1 hit       | 2 wheat                        |      —      |     —      |     —     |
+| Carrot (wild)        |  15 |     1 hit       | 1 carrot                       |      —      |     —      |     —     |
+| Pumpkin (wild)       |  60 |     2 hits      | 1 pumpkin                      |      —      |     —      |     —     |
 | Purple Berry (forest)|  30 |     1 hit       | 1 purple berry                 |      —      |     —      |     —     |
 
 *"Wooden/Stone/Gold tier" means axe for wood, pickaxe for stone/gold.*
@@ -130,14 +157,61 @@ top-left corner) is snow. Lakes there are frozen solid.
 |---|---|---|
 | Flask of Water | 2 ice, at a campfire | +40 thirst |
 | Mushroom Stew | 2 mushroom + 2 berry, at a campfire | +10 hunger, +45 warmth |
+| Carrot Cake | 2 carrot + 2 wheat, at a campfire | +14 hunger, 20% faster for 60 s |
+| Pumpkin Soup | 2 pumpkin, at a campfire | +16 hunger, +20 warmth, no cold for 90 s |
 | Bandage | 1 leather + 2 string | +30 health |
 | Fur Coat | 6 fur + 2 leather + 2 string, at a bench | worn: blocks 50% of the cold |
 | Bedroll | 3 fur + 10 wheat + 10 wood | placeable respawn point; survives death; one per player |
 
-## 7. Chat commands
+## 7. Farming
+
+Till grass with a hoe, plant a seed, water it (wet soil grows twice as fast) and
+pick it with a swing. Every seed recipe turns 3 of the crop into 3 seeds.
+
+| Crop | Grow time, dry / wet | Each harvest | First seeds |
+|---|---|---|---|
+| Wheat | 50 s / 25 s | 4 | 3 wheat → 3 seeds |
+| Berries | 70 s / 35 s, then every 40 s / 20 s | 1, never needs replanting | 3 berries → 3 seeds |
+| Carrots | 45 s / 22.5 s | 3 | wild patches, 5 berries → 3 seeds at the trading post, or a treasure chest |
+| Pumpkins | 110 s / 55 s, then the same again | 3, never needs replanting | wild patches, 20 wheat → 3 seeds at the trading post, or a treasure chest |
+
+Holding the hoe tills up to 180 away (110 for placing anything else) and picks
+ripe crops up to 120 away (65 for any other swing). It hits nothing else further off.
+
+## 8. Walls, campfires and storms
+
+| Thing | Value |
+|---|---|
+| Wall health | 600 (`BARRIER_MAX_HP`); 20 bare-handed swings, fewer with an axe (its wood bonus applies), swords get no bonus |
+| Hitting your own wall | counts 4×, only when the swing hits nothing else; you get the wall back |
+| Gap between walls | solid when their centres are under 92 units apart (`BARRIER_LINK_DISTANCE`) |
+| Adding wood to a fire | C, up to 5 wood a press, +3 s each, up to 180 s of burning |
+| Storm timing | 60% chance in every 200 s, lasts 45 s, 15 s of warning, separately for each biome |
+| Sandstorm (desert) | 0.7× speed, 1.5× thirst, short sight |
+| Blizzard (tundra) | 0.7× speed, 2× cold, short sight |
+| Shelter | by a lit campfire (190 units) or within 70 units of a wall: no slowdown, thirst or extra cold |
+
+## 9. Chat commands
 
 Anyone can use `/help` (lists the commands), `/day` and `/night` (jump the
 shared clock to just after sunrise/sunset, announced to everyone), `/rain`,
 `/spectate <name>` / `/unspectate` and `/camera`. The testing helpers
-`/tp x y` and `/give item n` only work when the server is started with
+`/tp x y`, `/give item n` and `/storm` (skip to the next storm) only work when the server is started with
 `DEV_COMMANDS=1`.
+
+## Fishing
+
+Cast with right-click / F. When something bites, click (or right-click / F) to reel
+it in before it gets away; reeling early pulls the line in empty. Numbers are in
+`shared/src/fish.ts` (`ROD_STATS`, `REEL_WINDOW`, `TREASURE_CATCHES`).
+
+| Rod | Upgrade cost | Wait for a bite | Time to reel (common → legendary) | Treasure chance |
+|-----|--------------|:---------------:|:---------------------------------:|:---------------:|
+| Fishing Rod | 15 wood, 2 string | 2.5–5 s | 1.1 → 0.7 s | 8% |
+| Sturdy Rod | Fishing Rod, 20 stone, 2 string | 15% shorter | +0.1 s | 10% |
+| Gold Rod | Sturdy Rod, 15 gold, 3 string | 30% shorter | +0.2 s | 12% |
+| Diamond Rod | Gold Rod, 5 diamond, 4 string | 45% shorter | +0.3 s | 14% |
+
+Treasure is stone, string, gold, a diamond or (rarest) a stone, gold or diamond tool
+better than what the player owns. Better rods also raise the odds of rare fish,
+diamonds and tools.

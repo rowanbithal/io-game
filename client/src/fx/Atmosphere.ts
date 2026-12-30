@@ -1,4 +1,4 @@
-import { TICK_RATE, MAP_SIZE, isInDesert, isInTundra, clamp01, smoothstep, mulberry32, naturalRainAt, morningFogAt, lightningSlotAt, lightningInSlot, LIGHTNING_MIN_RAIN } from '@io-game/shared';
+import { TICK_RATE, MAP_SIZE, isInDesert, isInTundra, clamp01, smoothstep, mulberry32, naturalRainAt, stormAt, stormKindAt, StormKind, morningFogAt, lightningSlotAt, lightningInSlot, LIGHTNING_MIN_RAIN } from '@io-game/shared';
 import { Camera } from '../Camera';
 import { Effects } from './Effects';
 import { isHigh } from './quality';
@@ -51,6 +51,12 @@ const LIGHTNING_COLOR = [214, 224, 255];
 /** Don't replay a strike that happened longer ago than this (e.g. one that landed while the tab was loading). */
 const LIGHTNING_LATE = 0.6;
 
+/** World units around the player a storm at full strength leaves readable, and where its haze is thickest. */
+const STORM_CLEAR_RADIUS = 70;
+const STORM_BLIND_RADIUS = 330;
+const STORM_SAND_HAZE = [205, 164, 96];
+const STORM_SNOW_HAZE = [226, 236, 246];
+
 interface Drop {
   x: number;
   y: number;
@@ -84,6 +90,9 @@ const RAIN_DESATURATE = 0.1;
 export class Atmosphere {
   /** Current eased rain strength 0..1 — read by the grade, clouds, vignette and HUD. */
   rain = 0;
+  /** Eased strength 0..1 of the sandstorm or blizzard over the view (see drawStorm). */
+  storm = 0;
+  private stormKind: StormKind = 'sandstorm';
   /** Current eased morning-fog strength 0..1. */
   fog = 0;
 
@@ -127,6 +136,13 @@ export class Atmosphere {
     const seconds = tick / TICK_RATE;
     const fogTarget = dayTime === undefined ? 0 : morningFogAt(seconds, dayTime) * this.dryness;
     this.fog += (fogTarget - this.fog) * (1 - Math.exp(-dt * 0.5));
+
+    // Sandstorms and blizzards belong to their own biome, so walking out of
+    // one leaves it behind — eased, like the rain.
+    const kind = stormKindAt(cx, cy);
+    const blowing = kind ? stormAt(kind, seconds)?.strength ?? 0 : 0;
+    if (kind && blowing > 0) this.stormKind = kind;
+    this.storm += (blowing - this.storm) * (1 - Math.exp(-dt * 1.5));
 
     this.updateLightning(dt, seconds);
     this.updateDrops(dt, camera, viewW, viewH, effects);
@@ -323,6 +339,47 @@ export class Atmosphere {
         const t = (k / steps) * d.len;
         ctx.fillRect(Math.round(x - t * 0.22), Math.round(y - t), 1.5, 2.5);
       }
+    }
+    ctx.restore();
+  }
+
+  // ── Sandstorms and blizzards ───────────────────────────────────────────────
+
+  /**
+   * A storm over the whole view: driven sand or snow, and a haze that closes
+   * in around the player so only what's near them can be made out (see
+   * STORM_CLEAR_RADIUS). World space, before the night tint. `me` is who the
+   * clear patch is centred on — the middle of the view if there's nobody.
+   */
+  drawStorm(ctx: CanvasRenderingContext2D, camera: Camera, viewW: number, viewH: number, me?: { x: number; y: number }): void {
+    if (this.storm < 0.01) return;
+    const sand = this.stormKind === 'sandstorm';
+    const px = me ? me.x - camera.x : viewW / 2;
+    const py = me ? me.y - camera.y : viewH / 2;
+    ctx.save();
+
+    const haze = sand ? STORM_SAND_HAZE : STORM_SNOW_HAZE;
+    const grad = ctx.createRadialGradient(px, py, STORM_CLEAR_RADIUS, px, py, STORM_BLIND_RADIUS);
+    grad.addColorStop(0, rgba(haze, 0.22 * this.storm));
+    grad.addColorStop(0.5, rgba(haze, 0.68 * this.storm));
+    grad.addColorStop(1, rgba(haze, 0.94 * this.storm));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Streaks repeat over a tile a little bigger than the view, anchored to
+    // the world so they don't slide along with the camera.
+    const tileW = viewW + 80;
+    const tileH = viewH + 80;
+    const count = Math.round((isHigh() ? 420 : 140) * this.storm);
+    ctx.fillStyle = sand ? 'rgba(244,214,150,0.75)' : 'rgba(255,255,255,0.9)';
+    for (let i = 0; i < count; i++) {
+      const speed = 420 + ((i * 97) % 260);
+      const x = i * 137.51 + this.time * speed - camera.x;
+      const y = i * 71.93 + this.time * speed * (sand ? 0.12 : 0.45) + Math.sin(this.time * 3 + i) * 6 - camera.y;
+      const sx = Math.round((((x % tileW) + tileW) % tileW) - 40);
+      const sy = Math.round((((y % tileH) + tileH) % tileH) - 40);
+      if (sand) ctx.fillRect(sx, sy, 6 + (i % 3) * 5, 1.5);
+      else ctx.fillRect(sx, sy, i % 4 === 0 ? 4 : 2.5, i % 4 === 0 ? 4 : 2.5);
     }
     ctx.restore();
   }

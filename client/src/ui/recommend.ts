@@ -29,6 +29,9 @@ import {
   DIAMOND_SWORD_ID,
   DIAMOND_ARMOR_ID,
   FISHING_ROD_ID,
+  STURDY_ROD_ID,
+  GOLD_ROD_ID,
+  DIAMOND_ROD_ID,
   TORCH_ID,
   COOKED_MEAT_ID,
   BACKPACK_ID,
@@ -36,12 +39,19 @@ import {
   WATERING_CAN_ID,
   BERRY_SEED_ID,
   WHEAT_SEED_ID,
+  CARROT_SEED_ID,
+  PUMPKIN_SEED_ID,
+  CARROT_CAKE_ID,
+  PUMPKIN_SOUP_ID,
   BREAD_ID,
   WATER_FLASK_ID,
   ICE_PACK_ID,
   MUSHROOM_STEW_ID,
   BANDAGE_ID,
   FUR_COAT_ID,
+  TITAN_ARMOR_ID,
+  RAFT_ID,
+  DOOR_ID,
 } from '@io-game/shared';
 
 const CAMPFIRE_ID = 'campfire';
@@ -53,15 +63,16 @@ const CAMPFIRE_ID = 'campfire';
  * here is still recommendable, just after everything that's listed.
  */
 const PRIORITY = [
+  TITAN_ARMOR_ID,
   DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, DIAMOND_ARMOR_ID, DIAMOND_AXE_ID,
   GOLD_PICKAXE_ID, GOLD_SWORD_ID, GOLD_ARMOR_ID, GOLD_AXE_ID,
   STONE_PICKAXE_ID, STONE_AXE_ID, STONE_SWORD_ID, STONE_ARMOR_ID,
   WOODEN_PICKAXE_ID, WOODEN_AXE_ID, WOODEN_SWORD_ID,
   CAMPFIRE_ID, BACKPACK_ID, FUR_COAT_ID, WOODEN_ARMOR_ID, CRAFTING_BENCH_ID,
-  COOKED_MEAT_ID, MUSHROOM_STEW_ID, BREAD_ID, WATER_FLASK_ID, BANDAGE_ID,
-  FISHING_ROD_ID, BEDROLL_ID, CHEST_ID, TORCH_ID,
-  WOODEN_HOE_ID, WATERING_CAN_ID, ICE_PACK_ID, WALL_ID,
-  BERRY_SEED_ID, WHEAT_SEED_ID,
+  COOKED_MEAT_ID, PUMPKIN_SOUP_ID, CARROT_CAKE_ID, MUSHROOM_STEW_ID, BREAD_ID, WATER_FLASK_ID, BANDAGE_ID,
+  DIAMOND_ROD_ID, GOLD_ROD_ID, STURDY_ROD_ID, FISHING_ROD_ID, BEDROLL_ID, CHEST_ID, TORCH_ID, RAFT_ID,
+  WOODEN_HOE_ID, WATERING_CAN_ID, ICE_PACK_ID, WALL_ID, DOOR_ID,
+  CARROT_SEED_ID, PUMPKIN_SEED_ID, BERRY_SEED_ID, WHEAT_SEED_ID,
 ];
 const RANK = new Map(PRIORITY.map((id, i) => [id, i]));
 
@@ -109,7 +120,7 @@ export function recommendRecipes(inventory: Record<string, number>, ctx: CraftCo
   const worthMaking = (r: Recipe): boolean => {
     if (r.id === ctx.craftingId) return false; // Added separately, on top
     if (GEAR_IDS.has(r.id) && ownsOrBetter(r.id)) return false;
-    if (r.placeAs && r.id !== WALL_ID && has(r.id)) return false;
+    if (r.placeAs && r.id !== WALL_ID && r.id !== DOOR_ID && has(r.id)) return false;
     if (r.id === CRAFTING_BENCH_ID && ctx.nearBench) return false;
     if (r.id === CAMPFIRE_ID && ctx.nearFire) return false;
     // An upgrade isn't a next step until there's something to upgrade.

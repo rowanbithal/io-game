@@ -1,4 +1,5 @@
-import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { sizeCanvas } from './viewScale';
+import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, STURDY_ROD_ID, GOLD_ROD_ID, DIAMOND_ROD_ID, isFishingRod, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic, WILD_CROP_SPAN, HOE_TILL_RANGE, HOE_HARVEST_RANGE, CROP_REGROW_TIME, STRUCTURE_COLLISION_RADIUS, PreyState, PreyKind, WebState, MobWindup, PREY, BossState, BOSS_DEFS, TAME_MEAT_NEEDED } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -218,6 +219,22 @@ const P = {
   beetleLeg: '#a3803f',
   beetleEye: '#ff2d2d',
 
+  // Rabbit and deer — soft, warm browns with pale undersides, so they read
+  // as harmless next to the hunters' stronger colours.
+  rabbitFurLight: '#c9ad88',
+  rabbitFur: '#a88a66',
+  rabbitFurDark: '#7d6447',
+  rabbitEar: '#d99c8f',
+  deerCoatLight: '#c08a54',
+  deerCoat: '#a06c3a',
+  deerCoatDark: '#754b26',
+  deerHoof: '#3e2918',
+  deerAntler: '#dcc7a0',
+  preyPaleLight: '#fffaf0',
+  preyPale: '#efe3cd',
+  preyPaleDark: '#cdbd9f',
+  preyEye: '#1f1610',
+
   // Campfire
   emberLight: '#ffd76b',
   ember: '#ff9b2f',
@@ -321,6 +338,21 @@ const P = {
   berrySeed: '#8f3348',
   berrySeedDark: '#5c1f2d',
 
+  // Carrots and pumpkins (see drawCarrotIcon/drawPumpkinIcon) and what's
+  // cooked from them.
+  carrotLight: '#ffb054',
+  carrot: '#f0842c',
+  carrotDark: '#c25c14',
+  pumpkinLight: '#f7a13c',
+  pumpkin: '#dd7418',
+  pumpkinDark: '#a94f0c',
+  cakeLight: '#fff3df',
+  cake: '#c98a4e',
+  cakeDark: '#8f5b2c',
+  pumpkinSeedLight: '#fbf3da',
+  pumpkinSeed: '#e6d6a4',
+  pumpkinSeedDark: '#b9a46c',
+
   // ── Frozen tundra ──────────────────────────────────────────────────────────
   // Snow ground (see drawTundraGround) — faintly blue-white so a sunlit drift
   // still reads apart from pure white highlights and UI text.
@@ -410,6 +442,9 @@ const TOOL_VISUALS: Record<string, ToolVisual> = {
   [DIAMOND_PICKAXE_ID]: { shape: 'pickaxe', head: P.diamond, guard: P.diamondDark, scale: 1.5 },
   [DIAMOND_SWORD_ID]: { shape: 'sword', head: P.diamond, guard: P.diamondLight, scale: 1.5 },
   [FISHING_ROD_ID]: { shape: 'rod', head: P.rockShadow, guard: P.stringDark, scale: 1 },
+  [STURDY_ROD_ID]: { shape: 'rod', head: P.rockHighlight, guard: P.rockShadow, scale: 1.05 },
+  [GOLD_ROD_ID]: { shape: 'rod', head: P.goldHighlight, guard: P.gold, scale: 1.1 },
+  [DIAMOND_ROD_ID]: { shape: 'rod', head: P.diamondLight, guard: P.diamond, scale: 1.15 },
   [WOODEN_HOE_ID]: { shape: 'hoe', head: P.rockShadow, guard: P.logDark, scale: 1 },
   [WATERING_CAN_ID]: { shape: 'wateringcan', head: P.tinLight, guard: P.tin, scale: 1 },
 };
@@ -2696,7 +2731,7 @@ const BRANCH_THICK = BLOCK * 2;
 // low, so tall things (trees) get dramatically longer shadows than squat
 // ones (mushrooms) even where their footprints are similar in size.
 interface ShadowProfile { width: number; length: number }
-const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wall' | 'spider' | 'fox' | 'beetle', ShadowProfile> = {
+const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wall' | 'spider' | 'fox' | 'beetle' | PreyKind, ShadowProfile> = {
   campfire: { width: 30, length: 10 },
   wall: { width: 56, length: 20 }, // squat but wide — same footprint class as a tree, without a tree's height
 
@@ -2710,9 +2745,13 @@ const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wa
   purple_berry: { width: 18, length: 10 },
   mushroom: { width: 14, length: 8 },
   wheat: { width: 10, length: 4 }, // low crop, barely any shadow
+  carrot: { width: 14, length: 6 },
+  pumpkin: { width: 24, length: 8 },
   player: { width: 18, length: 20 },
   spider: { width: 34, length: 14 }, // wide and low-slung
   fox: { width: 30, length: 12 }, // long-bodied quadruped, close to the ground
+  rabbit: { width: 16, length: 7 },
+  deer: { width: 34, length: 20 }, // long-legged, so it throws a longer shadow than a fox
   beetle: { width: 26, length: 12 }, // small and low-slung, like the spider but tighter
 };
 
@@ -3526,6 +3565,177 @@ function buildEdgeFade(mapSize: number): EdgeFadeStrips {
   };
 }
 
+// ── Doors, rafts, boss trophies ──────────────────────────────────────────────
+
+/** Titan armor: icy steel trimmed with frost — the only tier past diamond. */
+const TITAN_PALETTE: Palette3 = { light: '#c9f6ff', base: '#4fb3d4', dark: '#1f5a73' };
+
+/** Rope, for the raft's lashings and the door's pull. */
+const ROPE_PALETTE: Palette3 = { light: '#e0cb94', base: '#bfa468', dark: '#84693a' };
+
+interface WoodCells { bark: Cell[]; sapwood: Cell[]; heartwood: Cell[]; rope: Cell[] }
+
+function drawWoodCells(ctx: CanvasRenderingContext2D, cells: WoodCells, block: number): void {
+  drawBlockShape(ctx, cells.bark, WALL_BARK_PALETTE, block);
+  drawBlockShape(ctx, cells.sapwood, WALL_SAPWOOD_PALETTE, block);
+  drawBlockShape(ctx, cells.heartwood, WALL_HEARTWOOD_PALETTE, block);
+  drawBlockShape(ctx, cells.rope, ROPE_PALETTE, block);
+}
+
+/**
+ * A door is a wall log hollowed out and boarded over: the same round, rough
+ * bark rim (see wallCells), filled with upright planks held by two darker
+ * crossbars, with a loop of rope to pull it by. Open, the boards are slid
+ * aside against the left of the rim and the ground shows through.
+ */
+function doorCells(seed: number, open: boolean): WoodCells {
+  const rng = mulberry32(seed ^ 0x3c6ef372);
+  const half = WALL_HALF_BLOCKS;
+  const maxR = half + 0.4;
+  const out: WoodCells = { bark: [...getWallCells(seed).bark], sapwood: [], heartwood: [], rope: [] };
+  const rim = new Set(out.bark.map((c) => `${c.gx},${c.gy}`));
+  // Boards three cells wide plus a dark seam, each its own tone and grain.
+  const boards = Array.from({ length: 6 }, () => ({ pale: rng() < 0.5, grain: rng() < 0.5 ? 0 : 1, knot: Math.round((rng() - 0.5) * 10) }));
+  const slideTo = -half + 5; // where the open boards end
+  for (let gy = -half; gy <= half; gy++) {
+    for (let gx = -half; gx <= half; gx++) {
+      const roll = rng();
+      if (Math.hypot(gx, gy) > maxR - 0.7 || rim.has(`${gx},${gy}`)) continue;
+      if (open && gx > slideTo) continue;
+      const col = gx + half + 1;
+      const board = boards[Math.floor(col / 4)];
+      const across = col % 4; // 3 is the seam
+      if (open && gx === slideTo) {
+        out.bark.push({ gx, gy, shade: 'dark' });
+        continue;
+      }
+      // Crossbars, lit along the top and shadowed underneath.
+      const bar = Math.min(Math.abs(gy + 4), Math.abs(gy - 4));
+      if (bar <= 1) {
+        const top = gy === -5 || gy === 3;
+        const under = gy === -3 || gy === 5;
+        const peg = !top && !under && across === 1;
+        out.heartwood.push({ gx, gy, shade: peg || under ? 'dark' : top ? 'light' : 'base' });
+        continue;
+      }
+      if (across === 3) {
+        out.sapwood.push({ gx, gy, shade: 'dark' });
+        continue;
+      }
+      let shade: Shade = board.pale ? 'light' : 'base';
+      if (across === board.grain && roll < 0.35) shade = board.pale ? 'base' : 'dark';
+      if (across === 1 && gy === board.knot) shade = 'dark';
+      out.sapwood.push({ gx, gy, shade });
+    }
+  }
+  if (!open) {
+    for (const [gx, gy, shade] of [[4, -1, 'light'], [5, -1, 'base'], [3, 0, 'light'], [6, 0, 'dark'], [4, 1, 'base'], [5, 1, 'dark']] as [number, number, Shade][]) {
+      out.rope.push({ gx, gy, shade });
+    }
+  }
+  return out;
+}
+
+const doorCellsCache = new Map<string, WoodCells>();
+
+export function drawDoorSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK, open = false, seed = 0): void {
+  const key = `${seed}:${open}`;
+  let cells = doorCellsCache.get(key);
+  if (!cells) {
+    if (doorCellsCache.size > WALL_CELLS_CACHE_MAX) doorCellsCache.clear();
+    cells = doorCells(seed, open);
+    doorCellsCache.set(key, cells);
+  }
+  drawWoodCells(ctx, cells, block);
+}
+export const DOOR_SPRITE_HALF_BLOCKS = WALL_SPRITE_HALF_BLOCKS;
+
+/**
+ * Five of the same logs laid side by side and lashed with rope, long along
+ * +x (the paddler's facing): bark down the seams, streaky sapwood on top,
+ * a ring of heartwood at each sawn end, and no two quite the same length.
+ */
+const RAFT_CELLS: WoodCells = (() => {
+  const rng = mulberry32(7);
+  const out: WoodCells = { bark: [], sapwood: [], heartwood: [], rope: [] };
+  const logs = [[-8, 8], [-9, 9], [-8, 10], [-10, 9], [-8, 8]];
+  const lashings = [-5, 5];
+  logs.forEach(([from, to], i) => {
+    const top = -7 + i * 3;
+    const knot = -3 + Math.floor(rng() * 7);
+    for (let row = 0; row < 3; row++) {
+      const gy = top + row;
+      for (let gx = from; gx <= to; gx++) {
+        const roll = rng();
+        const seam = row === 2;
+        const end = gx === from || gx === to;
+        // Rope sinks into the seams and rides over the logs.
+        if (lashings.some((l) => gx === l || gx === l + 1)) {
+          out.rope.push({ gx, gy, shade: seam ? 'dark' : lashings.includes(gx) ? 'light' : 'base' });
+        } else if (seam || (end && row === 0) || (i === 0 && row === 0)) {
+          out.bark.push({ gx, gy, shade: seam && roll < 0.6 ? 'dark' : roll > 0.8 ? 'light' : 'base' });
+        } else if (end || gx === from + 1 || gx === to - 1) {
+          out.heartwood.push({ gx, gy, shade: end ? 'dark' : row === 0 ? 'light' : 'base' });
+        } else {
+          let shade: Shade = row === 0 ? 'light' : 'base';
+          if (roll < 0.14) shade = row === 0 ? 'base' : 'dark';
+          if (gx === knot && row === 1) shade = 'dark';
+          out.sapwood.push({ gx, gy, shade });
+        }
+      }
+    }
+  });
+  return out;
+})();
+
+export function drawRaftSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawWoodCells(ctx, RAFT_CELLS, block);
+}
+export const RAFT_SPRITE_HALF_BLOCKS = 10.5;
+
+/** The three boss trophies' icons. */
+export function drawTrophyIcon(ctx: CanvasRenderingContext2D, itemId: string, block: number = BLOCK): void {
+  const px = (gx: number, gy: number, w = 1, h = 1): void => ctx.fillRect(gx * block, gy * block, w * block, h * block);
+  if (itemId === 'frost_fang') {
+    // A long curved fang, frosted blue at the root
+    ctx.fillStyle = '#7fd3f0';
+    px(-2, -4, 3, 2);
+    ctx.fillStyle = '#f4f8fb';
+    px(-2, -2, 3, 2);
+    px(-1, 0, 3, 2);
+    px(0, 2, 2, 1);
+    px(1, 3, 1, 1);
+    ctx.fillStyle = '#c4d3dc';
+    px(0, -2, 1, 3);
+    return;
+  }
+  if (itemId === 'scarab_shell') {
+    // Iridescent green shell split down the middle, gold rim
+    ctx.fillStyle = '#c9a227';
+    px(-3, -4, 6, 8);
+    px(-4, -3, 8, 6);
+    ctx.fillStyle = '#1f8a6a';
+    px(-3, -3, 6, 6);
+    ctx.fillStyle = '#46c79a';
+    px(-3, -3, 2, 3);
+    px(1, -3, 2, 3);
+    ctx.fillStyle = '#0f3f31';
+    px(-0.5, -3, 1, 6);
+    return;
+  }
+  // queen_silk: a pale spool wound with violet thread
+  ctx.fillStyle = '#6b4a2e';
+  px(-3, -4, 6, 1);
+  px(-3, 3, 6, 1);
+  ctx.fillStyle = '#b48ae0';
+  px(-2, -3, 4, 6);
+  ctx.fillStyle = '#e8d8ff';
+  px(-2, -2, 4, 1);
+  px(-2, 0, 4, 1);
+  px(-2, 2, 4, 1);
+}
+export const TROPHY_ICON_HALF_BLOCKS = 4.5;
+
 // ── Armor ────────────────────────────────────────────────────────────────────
 // Worn rather than held (see PlayerState.armor) — reuses the exact same
 // tiered material palettes the tools already use (wood/stone/gold), so a
@@ -3536,6 +3746,7 @@ const ARMOR_PALETTES: Record<string, Palette3> = {
   [STONE_ARMOR_ID]: STONE_PALETTE,
   [GOLD_ARMOR_ID]: GOLD_PALETTE,
   [DIAMOND_ARMOR_ID]: DIAMOND_PALETTE,
+  titan_armor: TITAN_PALETTE,
 };
 
 // A vest/chestplate silhouette for the HUD/crafting icon: a rounded torso
@@ -3888,6 +4099,76 @@ export function drawWheatSeedIcon(ctx: CanvasRenderingContext2D, block: number =
   drawBlockShape(ctx, SEED_ICON_CELLS, WHEAT_PALETTE, block);
 }
 export const SEED_ICON_HALF_BLOCKS = 2.2;
+
+export function drawCarrotSeedIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, SEED_ICON_CELLS, CARROT_PALETTE, block);
+}
+export function drawPumpkinSeedIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, SEED_ICON_CELLS, PUMPKIN_SEED_PALETTE, block);
+}
+
+// ── Farm-only crops ──────────────────────────────────────────────────────────
+
+/** Turns rows of l/b/d (light/base/dark, anything else empty) into cells centred on the origin. */
+function cellsFromRows(rows: string[]): Cell[] {
+  const shades: Record<string, Shade> = { l: 'light', b: 'base', d: 'dark' };
+  const cells: Cell[] = [];
+  rows.forEach((row, y) => {
+    [...row].forEach((ch, x) => {
+      if (shades[ch]) cells.push({ gx: x - (row.length - 1) / 2, gy: y - (rows.length - 1) / 2, shade: shades[ch] });
+    });
+  });
+  return cells;
+}
+
+const CARROT_PALETTE: Palette3 = { light: P.carrotLight, base: P.carrot, dark: P.carrotDark };
+const PUMPKIN_PALETTE: Palette3 = { light: P.pumpkinLight, base: P.pumpkin, dark: P.pumpkinDark };
+const CAKE_PALETTE: Palette3 = { light: P.cakeLight, base: P.cake, dark: P.cakeDark };
+const PUMPKIN_SEED_PALETTE: Palette3 = { light: P.pumpkinSeedLight, base: P.pumpkinSeed, dark: P.pumpkinSeedDark };
+
+/** A carrot's feathery top, and the root below it. Both share one 5×7 grid, so they line up. */
+const CARROT_LEAF_CELLS = cellsFromRows(['l.b.l', 'b.b.d', '.bdb.', '.....', '.....', '.....', '.....']);
+const CARROT_ROOT_CELLS = cellsFromRows(['.....', '.....', '.....', 'lbbbd', '.lbd.', '.lbd.', '..d..']);
+
+export function drawCarrotIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, CARROT_LEAF_CELLS, SPROUT_PALETTE, block);
+  drawBlockShape(ctx, CARROT_ROOT_CELLS, CARROT_PALETTE, block);
+}
+export const CARROT_ICON_HALF_BLOCKS = 3.5;
+
+/** A squat ribbed pumpkin with a green stalk, on one 7×6 grid. */
+const PUMPKIN_STALK_CELLS = cellsFromRows(['...bd..', '.......', '.......', '.......', '.......', '.......']);
+const PUMPKIN_BODY_CELLS = cellsFromRows(['.......', '.ldlbd.', 'lbdlbdb', 'lbdbbdb', 'bbdbbdd', '.bdbdd.']);
+
+export function drawPumpkinIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, PUMPKIN_STALK_CELLS, SPROUT_PALETTE, block);
+  drawBlockShape(ctx, PUMPKIN_BODY_CELLS, PUMPKIN_PALETTE, block);
+}
+export const PUMPKIN_ICON_HALF_BLOCKS = 3.5;
+
+/** Snow settled on a wild carrot's leaves / a wild pumpkin's shoulders out in the tundra (see drawWildCrop), on the crops' own grids. */
+const CARROT_SNOW_CELLS = cellsFromRows(['l.l.b', '..b..', '.....', 'l....', '.....', '.....', '.....']);
+const PUMPKIN_SNOW_CELLS = cellsFromRows(['.......', '.ll.lb.', 'lb...d.', '.......', '.......', '.......']);
+
+/** Carrot cake: an iced slice seen side-on, with a little carrot on top. */
+const CARROT_CAKE_CELLS = cellsFromRows(['.......', '.......', 'lllllll', 'bbbbbbd', 'lllllll', 'bbbbbbd', 'ddddddd']);
+export function drawCarrotCakeIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, CARROT_CAKE_CELLS, CAKE_PALETTE, block);
+  ctx.fillStyle = P.carrot;
+  ctx.fillRect(-block, -block * 2.5, block * 2, block);
+  ctx.fillStyle = P.sprout;
+  ctx.fillRect(block, -block * 3, block, block);
+}
+export const CARROT_CAKE_ICON_HALF_BLOCKS = 3.5;
+
+/** Pumpkin soup: the mushroom stew's wooden bowl, full of orange, with a swirl of cream. */
+export function drawPumpkinSoupIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, STEW_BOWL_CELLS, LOG_PALETTE, block);
+  drawBlockShape(ctx, STEW_CELLS, PUMPKIN_PALETTE, block);
+  ctx.fillStyle = P.cakeLight;
+  ctx.fillRect(-block, -block * 0.8, block * 1.6, block * 0.6);
+  ctx.fillRect(block * 0.2, -block * 0.2, block * 0.8, block * 0.6);
+}
 
 // ── Frozen tundra items ──────────────────────────────────────────────────────
 // Icons for the tundra's materials and the new consumables, in the same
@@ -4279,7 +4560,7 @@ interface MobPose {
 
 const NEUTRAL_POSE: MobPose = { forward: 0, roll: 0, scaleX: 1, scaleY: 1, curl: 0 };
 
-type MobKind = 'spider' | 'fox' | 'beetle';
+type MobKind = 'spider' | 'fox' | 'beetle' | PreyKind;
 
 /** A mob that just died — drawn where it fell for MOB_CORPSE_SECONDS, then dropped. */
 interface MobCorpse {
@@ -4502,6 +4783,103 @@ export function drawBeetlePortrait(ctx: CanvasRenderingContext2D, block: number 
 
 /** Half-width of the beetle portrait (legs included), in blocks — used to size HUD icons. */
 export const BEETLE_PORTRAIT_HALF_BLOCKS = 5.5;
+
+// ── Rabbit and deer ──────────────────────────────────────────────────────────
+// The peaceful animals, seen from above like the rest and turned to face
+// their heading. +x is forward, +y is the animal's right side.
+
+const RABBIT_BLOCK = BLOCK * 0.62; // finer than a fox's blocks — a rabbit is tiny
+const DEER_BLOCK = BLOCK;
+const RABBIT_PALETTE: Palette3 = { light: P.rabbitFurLight, base: P.rabbitFur, dark: P.rabbitFurDark };
+const DEER_PALETTE: Palette3 = { light: P.deerCoatLight, base: P.deerCoat, dark: P.deerCoatDark };
+const PREY_PALE_PALETTE: Palette3 = { light: P.preyPaleLight, base: P.preyPale, dark: P.preyPaleDark };
+
+const RABBIT_BODY = blockCircle(2, 1.4).map((c) => ({ ...c, gx: c.gx - 1 }));
+const RABBIT_HEAD = blockCircle(1.3).map((c) => ({ ...c, gx: c.gx + 2.6 }));
+const RABBIT_TAIL = blockCircle(1).map((c) => ({ ...c, gx: c.gx - 4.2 }));
+
+const DEER_BODY = blockCircle(2, 1.8).map((c) => ({ ...c, gx: c.gx - 1 }));
+const DEER_NECK = blockCircle(1).map((c) => ({ ...c, gx: c.gx + 3 }));
+const DEER_HEAD = blockCircle(1, 1.4).map((c) => ({ ...c, gx: c.gx + 4.6 }));
+const DEER_TAIL: Cell[] = [{ gx: -4.6, gy: 0, shade: 'light' }];
+/** Pale dapples over the back, in blocks. */
+const DEER_SPOTS = [[-2.6, -0.8], [-1.2, 0.7], [-0.2, -0.9], [-3, 0.7], [0.8, 0.5]];
+/** One antler's branches (the other side is mirrored): x, y, width, height in blocks. */
+const DEER_ANTLER = [[3.3, 1, 0.45, 1.5], [2.5, 2.1, 1.3, 0.45], [3.7, 1.7, 1.2, 0.45]];
+const DEER_LEGS = [[1.2, 0], [-3, Math.PI]];
+
+/** A rabbit or deer in its own frame; `phase`/`amp` drive its hop or gait, as for a fox. */
+function drawPreyShape(ctx: CanvasRenderingContext2D, kind: PreyKind, scale: number, phase: number, amp: number, curl: number): void {
+  if (kind === 'rabbit') {
+    const b = RABBIT_BLOCK * scale;
+    // Both hind feet kick out together, which is what makes it a hop.
+    const kick = Math.max(0, Math.sin(phase)) * amp * 1.6;
+    ctx.fillStyle = P.rabbitFurDark;
+    for (const side of [-1, 1]) {
+      const y = side * 1.7 * (1 - 0.4 * curl);
+      ctx.fillRect((-3 - kick) * b, (y - 0.5) * b, b * 2, b);
+      ctx.fillRect((1.2 + kick * 0.5) * b, (y * 0.7 - 0.4) * b, b * 1.2, b * 0.8);
+    }
+    drawBlockShape(ctx, RABBIT_TAIL, PREY_PALE_PALETTE, b);
+    drawBlockShape(ctx, RABBIT_BODY, RABBIT_PALETTE, b);
+    drawBlockShape(ctx, RABBIT_HEAD, RABBIT_PALETTE, b);
+    // Long ears laid back over the shoulders.
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = P.rabbitFurDark;
+      ctx.fillRect(-0.9 * b, (side * 1.05 - 0.55) * b, b * 3.4, b * 1.1);
+      ctx.fillStyle = P.rabbitEar;
+      ctx.fillRect(-0.3 * b, (side * 1.05 - 0.2) * b, b * 2.2, b * 0.4);
+    }
+    ctx.fillStyle = P.preyEye;
+    ctx.fillRect(3 * b, -1.6 * b, b * 0.6, b * 0.6);
+    ctx.fillRect(3 * b, b, b * 0.6, b * 0.6);
+    return;
+  }
+
+  const b = DEER_BLOCK * scale;
+  ctx.fillStyle = P.deerHoof;
+  for (const [x, offset] of DEER_LEGS) {
+    for (const side of [-1, 1]) {
+      const swing = Math.sin(phase + offset + (side > 0 ? Math.PI : 0)) * amp * 1.1;
+      ctx.fillRect((x + swing) * b, (side * 1.9 * (1 - 0.4 * curl) - 0.4) * b, b * 1.2, b * 0.8);
+    }
+  }
+  drawBlockShape(ctx, DEER_TAIL, PREY_PALE_PALETTE, b);
+  drawBlockShape(ctx, DEER_BODY, DEER_PALETTE, b);
+  ctx.fillStyle = P.preyPale;
+  for (const [x, y] of DEER_SPOTS) ctx.fillRect((x - 0.25) * b, (y - 0.25) * b, b * 0.5, b * 0.5);
+  drawBlockShape(ctx, DEER_NECK, DEER_PALETTE, b);
+  ctx.fillStyle = P.deerAntler;
+  for (const [x, y, w, h] of DEER_ANTLER) {
+    ctx.fillRect(x * b, y * b, w * b, h * b);
+    ctx.fillRect(x * b, -(y + h) * b, w * b, h * b);
+  }
+  drawBlockShape(ctx, DEER_HEAD, DEER_PALETTE, b);
+  ctx.fillStyle = P.deerHoof;
+  ctx.fillRect(6 * b, -0.4 * b, b * 0.7, b * 0.8);
+  ctx.fillStyle = P.preyEye;
+  ctx.fillRect(4.6 * b, -1.4 * b, b * 0.6, b * 0.6);
+  ctx.fillRect(4.6 * b, 0.8 * b, b * 0.6, b * 0.6);
+}
+
+/** A rabbit and a deer side by side at rest, for the animal compendium. `size` is the width to fill. */
+export function drawPreyPortrait(ctx: CanvasRenderingContext2D, size: number): void {
+  const scale = size / (BLOCK * 14);
+  ctx.save();
+  ctx.translate(-size * 0.02, -size * 0.14);
+  drawPreyShape(ctx, 'deer', scale, 0, 0, 0);
+  ctx.translate(size * 0.04, size * 0.36);
+  drawPreyShape(ctx, 'rabbit', scale, 0, 0, 0);
+  ctx.restore();
+}
+
+// ── Attack warnings ──────────────────────────────────────────────────────────
+// While an animal winds up it crouches, shows a "!", and (for a pounce,
+// charge or web) marks the ground along the line it's about to strike, so a
+// player can step out of the way.
+const WARN_HOT = '#ff5a3c';
+const WARN_WEB = '#e8ecff';
+const WARN_STEP = 14; // units between the marks along the line
 
 // Warm light cast by a campfire, drawn as concentric blocky bands rather than
 // a smooth radial gradient so the glow stays as pixelated as everything else.
@@ -4929,6 +5307,18 @@ const BOBBER_CELLS: Cell[] = (() => {
   }
   return cells;
 })();
+/** A blocky "!" centred on (x, y) — hangs over a bobber while something is biting. */
+function drawBiteMark(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  const bar = (inset: number): void => {
+    ctx.fillRect(x - 3 + inset, y - 5 + inset, 6 - inset * 2, 12 - inset * 2);
+    ctx.fillRect(x - 3 + inset, y + 8 + inset, 6 - inset * 2, 6 - inset * 2);
+  };
+  ctx.fillStyle = '#3a1410';
+  bar(0);
+  ctx.fillStyle = '#ffffff';
+  bar(1);
+}
+
 const BOBBER_PALETTE: Palette3 = { light: P.bobberRed, base: P.bobberRed, dark: P.bobberWhite };
 
 // How often the /camera overview's offscreen bitmap actually gets redrawn —
@@ -4989,15 +5379,15 @@ type FarmActionTarget =
 /**
  * Client-side mirror of Game.ts's own inSwingRange — same HARVEST_RANGE/
  * HARVEST_ANGLE cone test, treating the target as a circle rather than a
- * point. Used only to preview which farm plots a watering-can pour would
- * reach (see drawFarmActionGhost); the server is the actual authority on
+ * point. Used only to preview which farm plots a watering-can pour or a hoe
+ * would reach (see drawFarmActionGhost); the server is the actual authority on
  * what a swing connects with.
  */
-function inSwingRange(me: PlayerState, x: number, y: number, radius: number): boolean {
+function inSwingRange(me: PlayerState, x: number, y: number, radius: number, range = HARVEST_RANGE): boolean {
   const dx = x - me.x;
   const dy = y - me.y;
   const centerDist = Math.hypot(dx, dy);
-  if (centerDist - radius > HARVEST_RANGE) return false;
+  if (centerDist - radius > range) return false;
 
   if (centerDist > radius) {
     const angularRadius = Math.asin(Math.min(1, radius / centerDist));
@@ -5007,6 +5397,11 @@ function inSwingRange(me: PlayerState, x: number, y: number, radius: number): bo
   }
 
   return true;
+}
+
+/** True when a plot has something to pick right now — mirrors ServerFarmPlot.isReady. */
+function isPlotRipe(plot: FarmPlotState): boolean {
+  return !!plot.crop && plot.mature && (!CROP_REGROW_TIME[plot.crop] || plot.hasFruit);
 }
 
 // ── Terrain chunk cache ──────────────────────────────────────────────────────
@@ -5120,6 +5515,9 @@ export class Renderer {
 
   /** Per-beetle scuttle state, pruned as beetles die or leave view. */
   private readonly beetleAnim = new Map<string, GaitAnim>();
+
+  /** Per-rabbit/deer gait state, pruned as they die or leave view. */
+  private readonly preyAnim = new Map<string, GaitAnim>();
 
   /** Mobs that just died, toppling and fading where they fell — see detectMobDeaths/drawMobCorpses. */
   private mobCorpses: MobCorpse[] = [];
@@ -5289,8 +5687,7 @@ export class Renderer {
   // ── Setup ──────────────────────────────────────────────────────────────────
 
   resize(): void {
-    this.canvas.width = window.innerWidth;
-    this.canvas.height = window.innerHeight;
+    sizeCanvas(this.canvas);
     this.ctx.imageSmoothingEnabled = false;
     // Ground pattern is a fixed-size repeating tile, independent of canvas
     // size — no need to rebuild it (it's not cheap now that it has patches).
@@ -6038,7 +6435,9 @@ export class Renderer {
     ctx.beginPath();
     ctx.rect(0, 0, canvas.width, canvas.height);
     ctx.rect(x, y, size, size);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    // Dark enough that the notes around the map (see ui/mapLabels.ts), which
+    // have no backing of their own, still read when the player's in snow or sand.
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
     ctx.fill('evenodd');
     ctx.restore();
 
@@ -6263,6 +6662,8 @@ export class Renderer {
       for (const s of state.spiders) this.withFlash(s.id, () => this.drawSpider(this.fx.held(s)));
       for (const f of state.foxes) this.withFlash(f.id, () => this.drawFox(this.fx.held(f)));
       for (const b of state.beetles) this.withFlash(b.id, () => this.drawBeetle(this.fx.held(b)));
+      for (const a of state.prey) this.withFlash(a.id, () => this.drawPrey(this.fx.held(a)));
+      for (const b of state.bosses ?? []) this.drawBossMarker(b);
       this.drawMobCorpses();
       // Plain dots instead of full sprites — same self-blue/others-red
       // convention as the minimap (see HUD.drawMinimap) rather than
@@ -6392,6 +6793,8 @@ export class Renderer {
     this.pruneSpiderAnim(state.spiders);
     this.pruneFoxAnim(state.foxes);
     this.pruneBeetleAnim(state.beetles);
+    const livePrey = new Set(state.prey.map((a) => a.id));
+    for (const id of this.preyAnim.keys()) if (!livePrey.has(id)) this.preyAnim.delete(id);
 
     // Fish are simulated in real time (not server-driven), so they need an
     // actual frame delta rather than the distance-based approach used for
@@ -6496,15 +6899,27 @@ export class Renderer {
     for (const s of state.structures) this.drawStructure(s, now);
     if (!this.simplifyOverview) this.drawDroppedItems(state.droppedItems ?? [], now);
 
+    if (!this.simplifyOverview) this.drawStrikeWarnings(state);
+
     // Mobs and players draw through withFlash/held: a white flash and a
     // brief freeze in place (hit-stop) when they take a hit — see fx/Effects.
+    const bosses = state.bosses ?? [];
+    if (!this.simplifyOverview) this.drawBossTelegraphs(bosses, now);
+
     for (const s of state.spiders) this.withFlash(s.id, () => this.drawSpider(this.fx.held(s)));
 
     for (const f of state.foxes) this.withFlash(f.id, () => this.drawFox(this.fx.held(f)));
 
     for (const b of state.beetles) this.withFlash(b.id, () => this.drawBeetle(this.fx.held(b)));
+    for (const a of state.prey) this.withFlash(a.id, () => this.drawPrey(this.fx.held(a)));
+
+    for (const b of bosses) {
+      if (this.simplifyOverview) this.drawBossMarker(b);
+      else this.withFlash(b.id, () => this.drawBoss(this.fx.held(b), now));
+    }
 
     this.drawMobCorpses();
+    if (!this.simplifyOverview) for (const w of state.webs) this.drawWeb(w);
 
     const me = state.players.find((p) => p.isMe);
     if (this.simplifyOverview) {
@@ -6530,6 +6945,16 @@ export class Renderer {
         this.drawReachGrid(me);
         this.withFlash(me.id, () => this.drawPlayer(me, true, now));
       }
+      for (const p of state.players) {
+        if (!p.webbed) continue;
+        const { sx, sy } = this.camera.toScreen(p.x, p.y);
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.globalAlpha *= 0.85;
+        ctx.rotate(0.4);
+        this.drawWebStrands(22);
+        ctx.restore();
+      }
 
       // Tree crowns over everyone walking beneath them, fading out over any
       // player underneath (see CANOPY_*). Placement/cast/farm previews come
@@ -6551,6 +6976,8 @@ export class Renderer {
       this.drawCampfireSmoke(state.structures, now);
 
       if (!hideChrome) {
+        for (const f of state.foxes) if (f.ownerId) this.drawPetChrome(this.fx.held(f), f.ownerId === me?.id);
+        for (const b of bosses) this.drawBossChrome(this.fx.held(b));
         for (const p of state.players) if (!p.isMe) this.drawPlayerChrome(this.fx.held(p));
         if (me) this.drawPlayerChrome(me);
       }
@@ -6562,6 +6989,7 @@ export class Renderer {
       this.atmosphere.drawClouds(ctx, this.camera, W / zoom, H / zoom, this.sunHeight);
       this.atmosphere.drawRain(ctx, this.camera);
       this.atmosphere.drawFog(ctx, this.camera, W / zoom, H / zoom);
+      this.atmosphere.drawStorm(ctx, this.camera, W / zoom, H / zoom, me);
       // The map edge's haze, over everything standing near it (see drawEdgeMist).
       this.drawEdgeMist(mapSize, W / zoom, H / zoom);
     }
@@ -8121,6 +8549,10 @@ export class Renderer {
       this.drawCactusResource(r, ox, oy, part);
       return;
     }
+    if (r.type === 'carrot' || r.type === 'pumpkin') {
+      this.drawWildCrop(r, r.type, ox, oy, part);
+      return;
+    }
     this.drawImageResource(r, r.type, ox, oy);
   }
 
@@ -8244,6 +8676,25 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** A wild carrot or pumpkin: the ripe farm crop, each one a slightly different size so a patch looks natural, and dusted with snow in the tundra. */
+  private drawWildCrop(r: ResourceState, type: 'carrot' | 'pumpkin', ox: number, oy: number, part: ResourcePart): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(r.x, r.y);
+    const { gx, gy } = resourceCell(r.x, r.y, WILD_CROP_SPAN);
+    const block = 3.4 + (hashCell(gx, gy, RESOURCE_SEED_SALT[type]) % 4) * 0.3;
+    ctx.save();
+    ctx.translate(sx, sy);
+    if (part !== 'body') this.drawShadow(ctx, SHADOW_PROFILE[type].width, SHADOW_PROFILE[type].length);
+    if (part !== 'ground') {
+      ctx.translate(ox, oy);
+      this.applyPop(r.id);
+      if (type === 'carrot') drawCarrotIcon(ctx, block);
+      else drawPumpkinIcon(ctx, block);
+      if (isInTundra(r.x, r.y)) drawBlockShape(ctx, type === 'carrot' ? CARROT_SNOW_CELLS : PUMPKIN_SNOW_CELLS, SNOW_PALETTE, block);
+    }
+    ctx.restore();
+  }
+
   /**
    * A desert cactus: a solid, spiny pad (see getCactusShape). Same
    * ground/body split and recoil handling as drawGridResource; the spines
@@ -8317,6 +8768,7 @@ export class Renderer {
       this.drawWheatCrop(plot.growth, plot.mature, this.windSway(plot.x, plot.y, WHEAT_SWAY));
     }
     else if (plot.crop === 'berry') this.drawBerryCrop(plot);
+    else if (plot.crop) this.drawRootCrop(plot);
     ctx.restore();
   }
 
@@ -8356,11 +8808,37 @@ export class Renderer {
   }
 
   /**
+   * Carrots and pumpkins: the shared sprout while young, then the plant
+   * itself filling out. The crop only shows its orange once it's ripe, so
+   * ready plots stand out from across the farm. A picked pumpkin plant stays
+   * put and swells up again from small and green (see CROP_REGROW_TIME).
+   */
+  private drawRootCrop(plot: FarmPlotState): void {
+    const { ctx } = this;
+    const regrowing = plot.mature && !isPlotRipe(plot);
+    const growth = regrowing ? 0.4 + plot.regrowth * 0.6 : plot.growth;
+    const ripe = isPlotRipe(plot);
+    if (growth < 0.4) {
+      const [from, to] = Renderer.WHEAT_SPROUT_BLOCK;
+      drawBlockShape(ctx, SPROUT_CELLS, SPROUT_PALETTE, from + (growth / 0.4) * (to - from));
+      return;
+    }
+    const block = 2 + ((growth - 0.4) / 0.6) * 1.4;
+    if (plot.crop === 'carrot') {
+      drawBlockShape(ctx, CARROT_LEAF_CELLS, SPROUT_PALETTE, block);
+      if (ripe) drawBlockShape(ctx, CARROT_ROOT_CELLS, CARROT_PALETTE, block);
+    } else {
+      drawBlockShape(ctx, PUMPKIN_STALK_CELLS, SPROUT_PALETTE, block);
+      drawBlockShape(ctx, PUMPKIN_BODY_CELLS, ripe ? PUMPKIN_PALETTE : SPROUT_PALETTE, block);
+    }
+  }
+
+  /**
    * Berry overlay: the same sprout language as drawWheatCrop while growing
    * toward its first batch (there's no separate "berry bundle" shape to
    * graduate into), then the wild bush's own sprite once mature — full size
-   * and ripe while hasBerry, shrunk down and regrowing otherwise (see
-   * berryRegrowth), the exact HP_SCALE size lerp drawImageResource uses for
+   * and ripe while hasFruit, shrunk down and regrowing otherwise (see
+   * regrowth), the exact HP_SCALE size lerp drawImageResource uses for
    * a damaged wild bush, just driven by ripeness instead of hp.
    */
   private drawBerryCrop(plot: FarmPlotState): void {
@@ -8378,7 +8856,7 @@ export class Renderer {
     const img = RESOURCE_IMAGES.berry;
     if (!img.complete) return;
     const def = SPRITES.berry;
-    const ripeness = plot.hasBerry ? 1 : plot.berryRegrowth;
+    const ripeness = plot.hasFruit ? 1 : plot.regrowth;
     const [base, range] = Renderer.HP_SCALE.berry;
     const s = base + ripeness * range;
     ctx.save();
@@ -8399,7 +8877,7 @@ export class Renderer {
     // the campfire that reusing that one has never been worth a separate
     // entry. A wall is a different story: much bigger footprint, gets its
     // own (see SHADOW_PROFILE.wall).
-    const shadow = s.type === 'wall' ? SHADOW_PROFILE.wall : SHADOW_PROFILE.campfire;
+    const shadow = s.type === 'wall' || s.type === 'door' ? SHADOW_PROFILE.wall : SHADOW_PROFILE.campfire;
     this.drawShadow(ctx, shadow.width, shadow.length);
     this.applyPop(s.id);
     if (s.type === 'treasure_chest') drawTreasureChestSprite(this.ctx, !!s.opened);
@@ -8407,8 +8885,22 @@ export class Renderer {
     else if (s.type === CHEST_ID && s.id === this.openChestId) drawChestSprite(this.ctx, BLOCK, true);
     // Walls weather with age (see wallWearCells), each in its own pattern.
     else if (s.type === 'wall') drawWallSprite(this.ctx, BLOCK, s.age ?? 0, idSeed(s.id));
+    else if (s.type === 'door') drawDoorSprite(this.ctx, BLOCK, !!s.open, idSeed(s.id));
     else this.drawStructureSprite(s.type, now);
     ctx.restore();
+
+    // A barrier's health, once someone's started breaking it down.
+    if (s.hp !== undefined && s.maxHp && s.hp < s.maxHp && !this.simplifyOverview) {
+      const barW = 40;
+      const bx = sx - barW / 2;
+      const by = sy - STRUCTURE_COLLISION_RADIUS[s.type] - 16;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
+      ctx.fillStyle = '#4a3420';
+      ctx.fillRect(bx, by, barW, 4);
+      ctx.fillStyle = '#d9a25a';
+      ctx.fillRect(bx, by, barW * Math.max(0, s.hp / s.maxHp), 4);
+    }
   }
 
   /**
@@ -8499,6 +8991,7 @@ export class Renderer {
   private drawStructureSprite(type: StructureState['type'], now: number): void {
     if (type === CRAFTING_BENCH_ID) drawCraftingBenchSprite(this.ctx);
     else if (type === 'wall') drawWallSprite(this.ctx);
+    else if (type === 'door') drawDoorSprite(this.ctx);
     else if (type === CHEST_ID) drawChestSprite(this.ctx);
     else if (type === 'treasure_chest') drawTreasureChestSprite(this.ctx, false);
     else if (type === 'bedroll') drawBedrollSprite(this.ctx);
@@ -8747,7 +9240,10 @@ export class Renderer {
 
     const { ctx, camera } = this;
     const inRange = Math.hypot(target.x - me.x, target.y - me.y) <= CAST_RANGE;
-    const inWater = this.lakes.some((lk) => Math.hypot(target.x - lk.x, target.y - lk.y) < lk.radius);
+    const inWater =
+      this.lakes.some((lk) => Math.hypot(target.x - lk.x, target.y - lk.y) < lk.radius) ||
+      (target.y > seaCoastAt(target.x) &&
+        !this.islands.some((i) => Math.hypot(target.x - i.x, target.y - i.y) < i.radius));
     const { sx, sy } = camera.toScreen(target.x, target.y);
 
     ctx.save();
@@ -8786,13 +9282,25 @@ export class Renderer {
       const { gx, gy } = resourceCell(target.x, target.y, FARM_PLOT_SPAN);
       const tx = gx * FARM_PLOT_SPAN;
       const ty = gy * FARM_PLOT_SPAN;
-      const inRange = Math.hypot(tx - me.x, ty - me.y) <= PLACE_RANGE;
+      const inRange = Math.hypot(tx - me.x, ty - me.y) <= HOE_TILL_RANGE;
 
       const { sx, sy } = camera.toScreen(tx, ty);
       ctx.save();
       ctx.strokeStyle = inRange ? 'rgba(200,150,90,0.75)' : 'rgba(255,90,90,0.6)';
       ctx.lineWidth = 1;
       ctx.strokeRect(sx - FARM_PLOT_SPAN / 2, sy - FARM_PLOT_SPAN / 2, FARM_PLOT_SPAN, FARM_PLOT_SPAN);
+      // The hoe also picks from further off than anything else, so ring the
+      // ripe plots a swing would reach (see HOE_HARVEST_RANGE).
+      ctx.strokeStyle = 'rgba(255,215,90,0.85)';
+      ctx.lineWidth = 1.5;
+      for (const plot of farmPlots) {
+        if (!isPlotRipe(plot)) continue;
+        if (!inSwingRange(me, plot.x, plot.y, FARM_PLOT_INTERACT_RADIUS, HOE_HARVEST_RANGE)) continue;
+        const at = camera.toScreen(plot.x, plot.y);
+        ctx.beginPath();
+        ctx.arc(at.sx, at.sy, FARM_PLOT_SPAN / 2 + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
       return;
     }
@@ -8884,8 +9392,11 @@ export class Renderer {
 
     ctx.save();
     ctx.translate(bobX, bobY + wobble);
+    // Tugged half under while something's on the line.
+    if (f.bite) ctx.globalAlpha = 0.6;
     drawBlockShape(ctx, BOBBER_CELLS, BOBBER_PALETTE, BLOCK * 0.6);
     ctx.restore();
+    if (f.bite) drawBiteMark(ctx, bobX, bobY - 30 + Math.sin(now / 70) * 2);
 
     ctx.restore();
 
@@ -8935,8 +9446,13 @@ export class Renderer {
   }
 
   /** The pose a living mob is drawn in right now — a bite lunge if one's playing, otherwise neutral. Always neutral in the overview inset. */
-  private liveMobPose(anim: GaitAnim, lungeDist: number): MobPose {
+  private liveMobPose(anim: GaitAnim, lungeDist: number, windup?: MobWindup): MobPose {
     if (this.simplifyOverview) return NEUTRAL_POSE;
+    if (windup) {
+      // Crouching back, coiled to spring.
+      const p = smoothstep(clamp01(windup.progress));
+      return { ...NEUTRAL_POSE, forward: -Math.round(p * 5), scaleX: 1 - 0.16 * p, scaleY: 1 + 0.12 * p, curl: 0.3 * p };
+    }
     const l = lungeCurve((this.lastFrameTime - anim.lungeAt) / 1000);
     if (l <= 0) return NEUTRAL_POSE;
     // Whole units, so the jab steps along the pixel grid.
@@ -8962,11 +9478,13 @@ export class Renderer {
       if (anims.size === 0) return;
       const liveIds = new Set(live.map((m) => m.id));
       for (const [id, anim] of anims) {
-        if (liveIds.has(id) || anim.hpFrac > MOB_DEATH_HP_FRACTION) continue;
+        // A rabbit dies in one hit, so its last-seen health says nothing — but
+        // rabbits and deer never vanish near a player for any other reason.
+        if (liveIds.has(id) || (kind !== 'rabbit' && anim.hpFrac > MOB_DEATH_HP_FRACTION)) continue;
         const nearPlayer = state.players.some((p) => Math.hypot(p.x - anim.lastX, p.y - anim.lastY) <= MOB_DEATH_PLAYER_RANGE);
         if (!nearPlayer) continue;
         this.mobCorpses.push({
-          kind,
+          kind: kind === 'rabbit' && id.startsWith('dr') ? 'deer' : kind, // both share preyAnim — see ServerPrey's ids
           x: anim.lastX,
           y: anim.lastY,
           angle: anim.angle,
@@ -8979,6 +9497,7 @@ export class Renderer {
     check('spider', this.spiderAnim, state.spiders);
     check('fox', this.foxAnim, state.foxes);
     check('beetle', this.beetleAnim, state.beetles);
+    check('rabbit', this.preyAnim, state.prey);
     this.mobCorpses = this.mobCorpses.filter((c) => now - c.start < MOB_CORPSE_SECONDS * 1000);
   }
 
@@ -9020,7 +9539,8 @@ export class Renderer {
       if (pose.scaleY < 0) ctx.filter = 'brightness(0.65)';
       if (c.kind === 'spider') this.drawSpiderBody(c.phase, 0, pose.curl);
       else if (c.kind === 'fox') this.drawFoxBody(c.phase, 0, pose.curl);
-      else this.drawBeetleBody(c.phase, 0, pose.curl);
+      else if (c.kind === 'beetle') this.drawBeetleBody(c.phase, 0, pose.curl);
+      else drawPreyShape(ctx, c.kind, 1, c.phase, 0, pose.curl);
       ctx.restore();
     }
   }
@@ -9082,7 +9602,7 @@ export class Renderer {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(s.x, s.y);
     const anim = this.updateSpiderAnim(s);
-    const pose = this.liveMobPose(anim, SPIDER_LUNGE_DIST);
+    const pose = this.liveMobPose(anim, SPIDER_LUNGE_DIST, s.windup);
 
     // 0..1 through climbing out of the ground (see SPIDER_EMERGE_SECONDS),
     // or 1 once done / for a spider that never emerged on screen.
@@ -9199,7 +9719,7 @@ export class Renderer {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(f.x, f.y);
     const anim = this.updateFoxAnim(f);
-    const pose = this.liveMobPose(anim, FOX_LUNGE_DIST);
+    const pose = this.liveMobPose(anim, FOX_LUNGE_DIST, f.windup);
 
     ctx.save();
     ctx.translate(sx, sy);
@@ -9209,11 +9729,30 @@ export class Renderer {
     ctx.rotate(f.angle);
     this.applyMobPose(pose);
     this.drawFoxBody(anim.phase, anim.amp, pose.curl, !!f.arctic);
+    // A tamed fox wears a red collar behind its head.
+    if (f.ownerId) {
+      ctx.fillStyle = '#d63031';
+      ctx.fillRect(BLOCK * 1.8, -BLOCK * 1.6, BLOCK * 0.8, BLOCK * 3.2);
+      ctx.fillStyle = '#f1c40f';
+      ctx.fillRect(BLOCK * 1.9, -BLOCK * 0.3, BLOCK * 0.6, BLOCK * 0.6);
+    }
     ctx.restore();
     ctx.restore();
 
-    // HP bar, only once it's been hurt — same rule as the spider's.
-    if (f.hp < f.maxHp) {
+    if (f.tame && !f.ownerId) {
+      // Feeding progress toward taming, as little hearts.
+      ctx.save();
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const fed = Math.round(f.tame * TAME_MEAT_NEEDED);
+      ctx.fillText('❤'.repeat(fed) + '♡'.repeat(Math.max(0, TAME_MEAT_NEEDED - fed)), sx, sy - FOX_RADIUS - 18);
+      ctx.restore();
+    }
+
+    // HP bar, only once it's been hurt — same rule as the spider's. A tamed
+    // fox's bar comes with its name tag instead (see drawPetChrome).
+    if (f.hp < f.maxHp && !f.ownerId) {
       const barW = 30;
       const barH = 4;
       const bx = sx - barW / 2;
@@ -9226,19 +9765,6 @@ export class Renderer {
       ctx.fillStyle = '#c0392b';
       ctx.fillRect(bx, by, barW * Math.max(0, f.hp / f.maxHp), barH);
     }
-
-    // TEMP DEBUG: this fox's current aggro leash — FOX_AGGRO_RANGE while
-    // idle, jumping out to the wider FOX_LOSE_INTEREST_RANGE (20% bigger —
-    // see FOX_AGGRO_BOOST_MULTIPLIER) the instant it locks onto a player.
-    // Remove once eyeballed.
-    ctx.save();
-    ctx.strokeStyle = f.aggro ? 'rgba(255, 60, 60, 0.45)' : 'rgba(255, 210, 60, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.arc(sx, sy, f.aggro ? FOX_LOSE_INTEREST_RANGE : FOX_AGGRO_RANGE, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
   }
 
   /**
@@ -9282,6 +9808,154 @@ export class Renderer {
     ctx.fillRect(BLOCK * 3.5, BLOCK * 0.7, BLOCK * 0.6, BLOCK * 0.6);
   }
 
+  // ── Bosses ─────────────────────────────────────────────────────────────────
+  // Each boss reuses its smaller cousin's body, scaled up (frost wolf = arctic
+  // fox, giant scarab = beetle, spider queen = spider), with a dark aura, a
+  // crown for the queen, and a named health bar. Their attacks are drawn on
+  // the ground while they wind up, so players can see where to step out of.
+
+  private readonly bossAnim = new Map<string, { lastX: number; lastY: number; phase: number; amp: number; seq: number; lunge: number }>();
+
+  /** Danger zones on the ground for every boss mid wind-up. Drawn under everything that walks. */
+  private drawBossTelegraphs(bosses: BossState[], now: number): void {
+    const { ctx, camera } = this;
+    for (const b of bosses) {
+      const w = b.windup;
+      if (!w) continue;
+      const pulse = 0.5 + 0.5 * Math.sin(now / 90);
+      const p = Math.max(0, Math.min(1, w.progress));
+      ctx.save();
+      if (w.move === 'charge') {
+        const { sx, sy } = camera.toScreen(w.x, w.y);
+        ctx.translate(sx, sy);
+        ctx.rotate(w.angle ?? b.angle);
+        const len = w.length ?? 250;
+        ctx.fillStyle = `rgba(150, 210, 255, ${0.12 + 0.18 * p})`;
+        ctx.fillRect(0, -w.radius, len, w.radius * 2);
+        ctx.fillStyle = `rgba(200, 240, 255, ${0.25 + 0.2 * pulse})`;
+        ctx.fillRect(0, -w.radius, len * p, w.radius * 2);
+        ctx.strokeStyle = 'rgba(220, 245, 255, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, -w.radius, len, w.radius * 2);
+      } else {
+        const { sx, sy } = camera.toScreen(w.x, w.y);
+        const color = w.move === 'summon' ? '170, 90, 230' : w.move === 'burrow' ? '230, 170, 70' : '255, 70, 50';
+        ctx.fillStyle = `rgba(${color}, ${0.12 + 0.15 * p})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, w.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(${color}, ${0.2 + 0.15 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, w.radius * p, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(${color}, 0.9)`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, w.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawBoss(b: BossState, now: number): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(b.x, b.y);
+    let anim = this.bossAnim.get(b.id);
+    if (!anim) {
+      anim = { lastX: b.x, lastY: b.y, phase: 0, amp: 0, seq: b.attackSeq, lunge: 0 };
+      this.bossAnim.set(b.id, anim);
+    }
+    const dist = Math.hypot(b.x - anim.lastX, b.y - anim.lastY);
+    anim.lastX = b.x;
+    anim.lastY = b.y;
+    anim.amp += ((dist > 0.05 ? 1 : 0) - anim.amp) * WALK_EASE;
+    anim.phase += dist * 0.05;
+    if (b.attackSeq !== anim.seq) {
+      anim.seq = b.attackSeq;
+      anim.lunge = 1;
+    }
+    anim.lunge = Math.max(0, anim.lunge - 0.06);
+
+    if (b.burrowed) {
+      // Only a churning mound of sand where it went under.
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.fillStyle = 'rgba(120, 90, 50, 0.55)';
+      for (let i = 0; i < 6; i++) {
+        const a = i + now / 300;
+        ctx.fillRect(Math.cos(a) * 18 - 4, Math.sin(a) * 12 - 4, 8, 8);
+      }
+      ctx.restore();
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    // Dark aura so a boss reads as a boss at a glance.
+    const aura = ctx.createRadialGradient(0, 0, b.kind === 'giant_scarab' ? 20 : 15, 0, 0, 80);
+    aura.addColorStop(0, 'rgba(90, 0, 40, 0.35)');
+    aura.addColorStop(1, 'rgba(90, 0, 40, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, 80, 0, Math.PI * 2);
+    ctx.fill();
+    this.drawShadow(ctx, SHADOW_PROFILE.fox.width * 2.2, SHADOW_PROFILE.fox.length * 2.2);
+
+    ctx.rotate(b.angle);
+    // Wind-up crouch then the lunge forward when an attack lands.
+    const crouch = b.windup ? -4 * Math.min(1, b.windup.progress * 1.5) : 0;
+    ctx.translate(crouch + anim.lunge * 10, 0);
+    const curl = b.windup ? 0.6 : 0;
+    if (b.kind === 'frost_wolf') {
+      ctx.scale(2.2, 2.2);
+      this.drawFoxBody(anim.phase * 8, anim.amp, curl, true);
+      // Glowing ice-blue eyes
+      ctx.fillStyle = '#7fe3ff';
+      ctx.fillRect(BLOCK * 3.5, -BLOCK * 1.3, BLOCK * 0.6, BLOCK * 0.6);
+      ctx.fillRect(BLOCK * 3.5, BLOCK * 0.7, BLOCK * 0.6, BLOCK * 0.6);
+    } else if (b.kind === 'giant_scarab') {
+      ctx.scale(2.6, 2.6);
+      this.drawBeetleBody(anim.phase * 8, anim.amp, curl);
+      // A gold seam down the shell
+      ctx.fillStyle = 'rgba(230, 190, 60, 0.85)';
+      ctx.fillRect(-BLOCK * 3, -BLOCK * 0.25, BLOCK * 5, BLOCK * 0.5);
+    } else {
+      ctx.scale(1.9, 1.9);
+      this.drawSpiderBody(anim.phase * 8, anim.amp, curl);
+      // Crown
+      ctx.fillStyle = '#f1c40f';
+      ctx.fillRect(-BLOCK * 1.5, -BLOCK * 1.5, BLOCK * 3, BLOCK);
+      ctx.fillRect(-BLOCK * 1.5, -BLOCK * 2.5, BLOCK * 0.8, BLOCK);
+      ctx.fillRect(-BLOCK * 0.4, -BLOCK * 2.8, BLOCK * 0.8, BLOCK * 1.3);
+      ctx.fillRect(BLOCK * 0.7, -BLOCK * 2.5, BLOCK * 0.8, BLOCK);
+    }
+    ctx.restore();
+  }
+
+  /** On the full-map view: a big skull-red marker per boss. */
+  private drawBossMarker(b: BossState): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(b.x, b.y);
+    const r = 9 / camera.zoom;
+    ctx.save();
+    ctx.fillStyle = '#2b0000';
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff3b3b';
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = `bold ${Math.round(12 / camera.zoom)}px "Courier New"`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(BOSS_DEFS[b.kind].name, sx, sy + r * 1.5);
+    ctx.restore();
+  }
+
   // ── Beetles ────────────────────────────────────────────────────────────────
 
   /** Advances a beetle's scuttle phase from distance moved, same as the spider's. */
@@ -9315,7 +9989,7 @@ export class Renderer {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(b.x, b.y);
     const anim = this.updateBeetleAnim(b);
-    const pose = this.liveMobPose(anim, BEETLE_LUNGE_DIST);
+    const pose = this.liveMobPose(anim, BEETLE_LUNGE_DIST, b.windup);
 
     ctx.save();
     ctx.translate(sx, sy);
@@ -9380,6 +10054,108 @@ export class Renderer {
     ctx.fillStyle = P.beetleEye;
     ctx.fillRect(BLOCK * 3.1, -BLOCK * 0.55, BLOCK * 0.5, BLOCK * 0.5);
     ctx.fillRect(BLOCK * 3.1, BLOCK * 0.05, BLOCK * 0.5, BLOCK * 0.5);
+  }
+
+  // ── Attack warnings and webs ───────────────────────────────────────────────
+
+  private drawStrikeWarnings(state: GameState): void {
+    const { ctx, camera } = this;
+    const mobs = [...state.spiders, ...state.foxes, ...state.beetles];
+    for (const m of mobs) {
+      const w = m.windup;
+      if (!w) continue;
+      const { sx, sy } = camera.toScreen(m.x, m.y);
+      const color = w.move === 'web' ? WARN_WEB : WARN_HOT;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.fillStyle = color;
+
+      if (w.move !== 'bite') {
+        // Chevron-ish pairs of blocks along the strike's line, lighting up
+        // from the animal outward as the wind-up fills.
+        ctx.save();
+        ctx.rotate(m.angle);
+        for (let d = 26; d <= w.reach; d += WARN_STEP) {
+          ctx.globalAlpha = d <= 26 + (w.reach - 26) * w.progress ? 0.75 : 0.25;
+          ctx.fillRect(d, -9, 5, 5);
+          ctx.fillRect(d + 5, -2.5, 5, 5);
+          ctx.fillRect(d, 4, 5, 5);
+        }
+        ctx.restore();
+      }
+
+      // "!" over its head.
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#2a1410';
+      ctx.fillRect(-4, -47, 8, 21);
+      ctx.fillStyle = color;
+      ctx.fillRect(-2, -45, 4, 10);
+      ctx.fillRect(-2, -32, 4, 4);
+      ctx.restore();
+    }
+  }
+
+  /** A spider's web in flight: a spinning pale knot of silk. */
+  private drawWeb(w: WebState): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(w.x, w.y);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(this.lastFrameTime / 90);
+    this.drawWebStrands(9);
+    ctx.restore();
+  }
+
+  /** Crossed silk strands with a square ring, `r` units across from the centre. */
+  private drawWebStrands(r: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = '#eef0fb';
+    ctx.fillRect(-r, -1, r * 2, 2);
+    ctx.fillRect(-1, -r, 2, r * 2);
+    const q = r * 0.6;
+    ctx.fillRect(-q, -q, q * 2, 1.5);
+    ctx.fillRect(-q, q - 1.5, q * 2, 1.5);
+    ctx.fillRect(-q, -q, 1.5, q * 2);
+    ctx.fillRect(q - 1.5, -q, 1.5, q * 2);
+  }
+
+  // ── Rabbits and deer ───────────────────────────────────────────────────────
+
+  private drawPrey(a: PreyState): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(a.x, a.y);
+    let anim = this.preyAnim.get(a.id);
+    if (!anim) {
+      anim = newGaitAnim(a.x, a.y, a.angle, a.hp / a.maxHp, 0);
+      this.preyAnim.set(a.id, anim);
+    }
+    this.trackMobAttack(anim, a);
+    const dist = Math.hypot(a.x - anim.lastX, a.y - anim.lastY);
+    anim.lastX = a.x;
+    anim.lastY = a.y;
+    const moving = dist > 0.05;
+    anim.amp += ((moving ? 1 : 0) - anim.amp) * WALK_EASE;
+    if (moving) anim.phase += dist * FOX_TROT_SPEED;
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    const shadow = SHADOW_PROFILE[a.kind];
+    this.drawShadow(ctx, shadow.width, shadow.length);
+    ctx.rotate(a.angle);
+    drawPreyShape(ctx, a.kind, 1, anim.phase, anim.amp, 0);
+    ctx.restore();
+
+    if (a.hp < a.maxHp) {
+      const barW = 26;
+      const bx = sx - barW / 2;
+      const by = sy - PREY[a.kind].radius - 14;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
+      ctx.fillStyle = '#5c1f1f';
+      ctx.fillRect(bx, by, barW, 4);
+      ctx.fillStyle = '#c0392b';
+      ctx.fillRect(bx, by, barW * Math.max(0, a.hp / a.maxHp), 4);
+    }
   }
 
   // ── Players ────────────────────────────────────────────────────────────────
@@ -9473,6 +10249,13 @@ export class Renderer {
     ctx.translate(sx, sy);
 
     this.drawShadow(ctx, SHADOW_PROFILE.player.width * PLAYER_VISUAL_SCALE, SHADOW_PROFILE.player.length * PLAYER_VISUAL_SCALE);
+    // Afloat on a raft: the logs under them, lined up with where they face.
+    if (p.boat) {
+      ctx.save();
+      ctx.rotate(p.angle);
+      drawRaftSprite(ctx);
+      ctx.restore();
+    }
 
     // Everything above the shadow rides the breath: a one-pixel bob, so the
     // shadow staying put underneath is what sells it as the body rising.
@@ -9583,7 +10366,7 @@ export class Renderer {
     // waiting a network round-trip for it to come back.
     const held = isMe ? this.heldItem : p.held;
     const toolVisual = p.fishing
-      ? TOOL_VISUALS[FISHING_ROD_ID]
+      ? TOOL_VISUALS[isFishingRod(held) ? held : FISHING_ROD_ID]
       : held
         ? TOOL_VISUALS[held]
         : undefined;
@@ -9619,48 +10402,55 @@ export class Renderer {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(p.x, p.y);
     const R = PLAYER_RADIUS * PLAYER_VISUAL_SCALE; // layout radius only — gameplay hitbox is untouched
-    const isMe = !!p.isMe;
+    const top = sy - R - 32;
 
-    // ── Name tag ────────────────────────────────────────────────────────────
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.font = 'bold 11px "Courier New", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    const nameW = ctx.measureText(p.name).width + 10;
-    const tagY = -R - 24;
-
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(-nameW / 2, tagY - 8, nameW, 16);
-
-    ctx.fillStyle = isMe ? '#56c9ff' : '#ffdddd';
-    ctx.fillText(p.name, 0, tagY);
-
-    ctx.restore();
-
-    // ── HP bar ──────────────────────────────────────────────────────────────
-    const barW = 40;
-    const barH = 5;
-    const bx = sx - barW / 2;
-    const by = sy - R - 32;
-
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
-
-    ctx.fillStyle = '#c0392b';
-    ctx.fillRect(bx, by, barW, barH);
-
-    ctx.fillStyle = '#2ecc71';
     // Fraction of maxHealth, not a flat /100 — bots run a bigger pool (see
     // BOT_MAX_HEALTH_MULTIPLIER) but should still read as "full" at full.
-    ctx.fillRect(bx, by, barW * Math.max(0, p.health / p.maxHealth), barH);
+    this.drawNameTag(sx, top, p.name, !!p.isMe, p.health / p.maxHealth);
 
     // ── Chat bubble ─────────────────────────────────────────────────────────
     // Sits above the HP bar, so it never covers the name or the bar. The
     // server owns how long it stays up (see CHAT_BUBBLE_SECONDS) — here it's
     // simply drawn whenever the snapshot carries one.
-    if (p.chat) drawChatBubble(ctx, p.chat, sx, by - 10);
+    if (p.chat) drawChatBubble(ctx, p.chat, sx, top - 10);
+  }
+
+  /** A tamed fox's tag, matching the players': blue for your own, pink for anyone else's. */
+  private drawPetChrome(f: FoxState, mine: boolean): void {
+    const { sx, sy } = this.camera.toScreen(f.x, f.y);
+    this.drawNameTag(sx, sy - FOX_RADIUS - 28, `${f.ownerName ?? ''}'s fox`, mine, f.hp / f.maxHp);
+  }
+
+  /** A boss's tag: the players' style with a longer bar. Hidden while it's underground. */
+  private drawBossChrome(b: BossState): void {
+    if (b.burrowed) return;
+    const def = BOSS_DEFS[b.kind];
+    const { sx, sy } = this.camera.toScreen(b.x, b.y);
+    this.drawNameTag(sx, sy - def.radius - 34, def.name, false, b.hp / b.maxHp, 90);
+  }
+
+  /** Name on a dark plate with an HP bar along its top edge, shared by players, pets and bosses. `top` is the bar's top. */
+  private drawNameTag(sx: number, top: number, name: string, mine: boolean, hpFraction: number, barW = 40): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.font = 'bold 11px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const nameW = ctx.measureText(name).width + 10;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(sx - nameW / 2, top, nameW, 16);
+    ctx.fillStyle = mine ? '#56c9ff' : '#ffdddd';
+    ctx.fillText(name, sx, top + 8);
+    ctx.restore();
+
+    const barH = 5;
+    const bx = sx - barW / 2;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(bx - 1, top - 1, barW + 2, barH + 2);
+    ctx.fillStyle = '#c0392b';
+    ctx.fillRect(bx, top, barW, barH);
+    ctx.fillStyle = '#2ecc71';
+    ctx.fillRect(bx, top, barW * Math.min(1, Math.max(0, hpFraction)), barH);
   }
 
   // ── Lighting ───────────────────────────────────────────────────────────────
@@ -9881,7 +10671,7 @@ export class Renderer {
       cast(r.x, r.y, profile.width * scale, profile.length * scale);
     }
     for (const st of state.structures) {
-      const profile = st.type === 'wall' ? SHADOW_PROFILE.wall : SHADOW_PROFILE.campfire;
+      const profile = st.type === 'wall' || st.type === 'door' ? SHADOW_PROFILE.wall : SHADOW_PROFILE.campfire;
       cast(st.x, st.y, profile.width, profile.length);
     }
     for (const sp of state.spiders) {
@@ -9895,6 +10685,10 @@ export class Renderer {
     for (const b of state.beetles) {
       const { x, y } = this.fx.held(b);
       cast(x, y, SHADOW_PROFILE.beetle.width, SHADOW_PROFILE.beetle.length);
+    }
+    for (const a of state.prey) {
+      const { x, y } = this.fx.held(a);
+      cast(x, y, SHADOW_PROFILE[a.kind].width, SHADOW_PROFILE[a.kind].length);
     }
     for (const p of state.players) {
       const { x, y } = this.fx.held(p);

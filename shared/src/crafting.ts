@@ -1,4 +1,5 @@
-import { StructureType } from './types';
+import { CropType, StructureType } from './types';
+import { DOOR_ID, RAFT_ID, TITAN_ARMOR_ID, FROST_FANG_ID, SCARAB_SHELL_ID, QUEEN_SILK_ID } from './companions';
 
 /**
  * A craftable item. `cost` is keyed by the inventory item types the player
@@ -16,6 +17,7 @@ export interface Recipe {
   icon: string;
   cost: Record<string, number>;
   craftTime: number; // Seconds to craft
+  makes?: number; // How many one craft yields, if more than 1
   placeAs?: StructureType;
   requiresBench?: boolean;
   requiresCampfire?: boolean;
@@ -47,6 +49,12 @@ export const DIAMOND_PICKAXE_ID = 'diamond_pickaxe';
 export const DIAMOND_SWORD_ID = 'diamond_sword';
 
 export const FISHING_ROD_ID = 'fishing_rod';
+// Better rods, each upgraded from the one before like every other tool: they
+// bite sooner, give longer to reel in, and pull up better catches (see
+// fish.ts's ROD_STATS).
+export const STURDY_ROD_ID = 'sturdy_rod';
+export const GOLD_ROD_ID = 'gold_rod';
+export const DIAMOND_ROD_ID = 'diamond_rod';
 
 export const WALL_ID = 'wall';
 
@@ -109,11 +117,26 @@ export const WATERING_CAN_ID = 'watering_can';
 // already gathered for a repeatable future supply instead of being free.
 export const BERRY_SEED_ID = 'berry_seed';
 export const WHEAT_SEED_ID = 'wheat_seed';
+export const CARROT_SEED_ID = 'carrot_seed';
+export const PUMPKIN_SEED_ID = 'pumpkin_seed';
+/** Which crop each seed grows into (see Game.handlePlant). */
+export const SEED_CROPS: Readonly<Record<string, CropType>> = {
+  [BERRY_SEED_ID]: 'berry',
+  [WHEAT_SEED_ID]: 'wheat',
+  [CARROT_SEED_ID]: 'carrot',
+  [PUMPKIN_SEED_ID]: 'pumpkin',
+};
 
 // Baked from farmed wheat at a campfire — same requiresCampfire gate as
 // cooked_meat, and the best hunger restore in the game (see
 // FOOD_HUNGER_RESTORE), rewarding the farming loop over foraging alone.
 export const BREAD_ID = 'bread';
+
+// The farm-only crops' meals. Each does something no foraged food can: the
+// cake makes you faster (see CONSUMABLE_SPEED_SECONDS), the soup keeps the
+// cold out (see CONSUMABLE_WARM_SECONDS).
+export const CARROT_CAKE_ID = 'carrot_cake';
+export const PUMPKIN_SOUP_ID = 'pumpkin_soup';
 
 // ── Frozen tundra & survival consumables ────────────────────────────────────
 // Ice is mined from the tundra's ice formations; fur drops from its arctic
@@ -153,8 +176,9 @@ export const GEAR_IDS: ReadonlySet<string> = new Set([
   WOODEN_PICKAXE_ID, STONE_PICKAXE_ID, GOLD_PICKAXE_ID, DIAMOND_PICKAXE_ID,
   WOODEN_SWORD_ID, STONE_SWORD_ID, GOLD_SWORD_ID, DIAMOND_SWORD_ID,
   WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID,
-  FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID,
+  FISHING_ROD_ID, STURDY_ROD_ID, GOLD_ROD_ID, DIAMOND_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID,
   TORCH_ID, BACKPACK_ID, FUR_COAT_ID,
+  RAFT_ID, TITAN_ARMOR_ID,
 ]);
 
 /** Wood yield multiplier while an axe is the held item. */
@@ -233,6 +257,16 @@ export const RECIPES: Recipe[] = [
     cost: { wood: 25 },
     craftTime: 2,
     placeAs: WALL_ID,
+  },
+  // A wall its builder can walk straight through — everyone else (mobs
+  // included) is stopped by it exactly like a wall. See Game.pushOutOfStructures.
+  {
+    id: DOOR_ID,
+    name: 'Wooden Door',
+    icon: '🚪',
+    cost: { wood: 35, stone: 5 },
+    craftTime: 3,
+    placeAs: DOOR_ID,
   },
   {
     id: CHEST_ID,
@@ -378,12 +412,54 @@ export const RECIPES: Recipe[] = [
     craftTime: 20,
     requiresBench: true,
   },
+  // Made from all three bosses' trophies — the only way past diamond.
+  {
+    id: TITAN_ARMOR_ID,
+    name: 'Titan Armor',
+    icon: '🥋',
+    cost: { [DIAMOND_ARMOR_ID]: 1, [FROST_FANG_ID]: 1, [SCARAB_SHELL_ID]: 1, [QUEEN_SILK_ID]: 1 },
+    craftTime: 25,
+    requiresBench: true,
+  },
+  // Hold it in water to paddle instead of wade: faster, and no drowning.
+  {
+    id: RAFT_ID,
+    name: 'Raft',
+    icon: '🛶',
+    cost: { wood: 45, string: 6 },
+    craftTime: 8,
+    requiresBench: true,
+  },
   {
     id: FISHING_ROD_ID,
     name: 'Fishing Rod',
     icon: '🎣',
     cost: { wood: 15, string: 2 },
     craftTime: 5,
+  },
+  {
+    id: STURDY_ROD_ID,
+    name: 'Sturdy Rod',
+    icon: '🎣',
+    cost: { [FISHING_ROD_ID]: 1, stone: 20, string: 2 },
+    craftTime: 9,
+    requiresBench: true,
+  },
+  {
+    id: GOLD_ROD_ID,
+    name: 'Gold Rod',
+    icon: '🎣',
+    cost: { [STURDY_ROD_ID]: 1, gold: 15, string: 3 },
+    craftTime: 12,
+    requiresBench: true,
+  },
+  {
+    id: DIAMOND_ROD_ID,
+    name: 'Diamond Rod',
+    icon: '🎣',
+    cost: { [GOLD_ROD_ID]: 1, diamond: 5, string: 4 },
+    craftTime: 15,
+    requiresBench: true,
   },
   {
     id: TORCH_ID,
@@ -427,6 +503,7 @@ export const RECIPES: Recipe[] = [
     icon: '🌰',
     cost: { berry: 3 },
     craftTime: 2,
+    makes: 3,
   },
   {
     id: WHEAT_SEED_ID,
@@ -434,6 +511,39 @@ export const RECIPES: Recipe[] = [
     icon: '🌾',
     cost: { wheat: 3 },
     craftTime: 2,
+    makes: 3,
+  },
+  {
+    id: CARROT_SEED_ID,
+    name: 'Carrot Seeds',
+    icon: '🥕',
+    cost: { carrot: 3 },
+    craftTime: 2,
+    makes: 3,
+  },
+  {
+    id: PUMPKIN_SEED_ID,
+    name: 'Pumpkin Seeds',
+    icon: '🎃',
+    cost: { pumpkin: 3 },
+    craftTime: 2,
+    makes: 3,
+  },
+  {
+    id: CARROT_CAKE_ID,
+    name: 'Carrot Cake',
+    icon: '🍰',
+    cost: { carrot: 2, wheat: 2 },
+    craftTime: 4,
+    requiresCampfire: true,
+  },
+  {
+    id: PUMPKIN_SOUP_ID,
+    name: 'Pumpkin Soup',
+    icon: '🥣',
+    cost: { pumpkin: 2 },
+    craftTime: 4,
+    requiresCampfire: true,
   },
   {
     id: BREAD_ID,

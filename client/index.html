@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Survive.io</title>
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -14,7 +14,26 @@
       color: #fff;
     }
 
-    #game-canvas { display: block; }
+    #game-canvas { display: block; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+    /* ── Phone and tablet controls (see ui/TouchControls.ts) ── */
+    #touch-controls { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 20; font-family: "Courier New", monospace; }
+    #touch-controls.visible { display: block; }
+    #touch-controls button { -webkit-tap-highlight-color: transparent; touch-action: none; user-select: none; -webkit-user-select: none; }
+    /* Clear of the crafting list on the left and the hotbar along the bottom, so both stay tappable. */
+    .tc-stick-zone { position: absolute; left: calc(175px + env(safe-area-inset-left)); bottom: calc(70px + env(safe-area-inset-bottom)); width: 30vw; height: 52vh; pointer-events: auto; touch-action: none; }
+    .tc-stick-base { position: absolute; left: 80px; top: calc(100% - 80px); width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%; background: rgba(20, 14, 8, 0.28); border: 2px solid rgba(255, 235, 200, 0.35); }
+    .tc-stick-base.active { background: rgba(20, 14, 8, 0.4); }
+    .tc-stick-knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(255, 235, 200, 0.55); border: 2px solid rgba(80, 52, 28, 0.7); }
+    .tc-actions { position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(110px + env(safe-area-inset-bottom)); display: flex; gap: 14px; align-items: flex-end; pointer-events: auto; }
+    .tc-btn { border-radius: 50%; border: 2px solid rgba(80, 52, 28, 0.85); color: #fff3dc; font-weight: bold; background: rgba(120, 80, 40, 0.6); text-shadow: 0 1px 0 #000; }
+    .tc-attack { width: 84px; height: 84px; font-size: 34px; background: rgba(170, 50, 40, 0.65); }
+    .tc-attack.down { background: rgba(220, 70, 55, 0.85); transform: scale(0.95); }
+    .tc-use { width: 62px; height: 62px; font-size: 14px; margin-bottom: 40px; }
+    .tc-use:active { background: rgba(170, 120, 60, 0.85); }
+    .tc-shortcuts { position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(232px + env(safe-area-inset-bottom)); display: flex; gap: 6px; pointer-events: auto; }
+    .tc-small { padding: 0 8px; height: 32px; border-radius: 8px; border: 2px solid rgba(80, 52, 28, 0.8); background: rgba(60, 40, 22, 0.6); color: #fff3dc; font-size: 13px; font-weight: bold; }
+    .tc-small:active { background: rgba(140, 95, 50, 0.85); }
 
     /* ── Main Menu ─────────────────────────────────────────────────────── */
     #menu {
@@ -51,6 +70,7 @@
     #menu > :nth-child(4) { animation-delay: 0.24s; }
     #menu > :nth-child(5) { animation-delay: 0.32s; }
     #menu > :nth-child(6) { animation-delay: 0.4s; }
+    #menu > :nth-child(7) { animation-delay: 0.48s; }
 
     /* Title, name/Play and hints sit centred in the space above the
        character picker, which is pinned to the bottom of the screen: the two
@@ -191,15 +211,23 @@
 
     .menu-hints {
       display: flex;
-      gap: 2em;
-      margin-top: 1.8em;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 1em 2em;
+      /* A few tidy rows rather than one long line. */
+      max-width: 520px;
+      margin: 1.8em 0 1.6em;
       font-size: 0.75rem;
-      color: rgba(255, 255, 255, 0.45);
+      color: rgba(255, 255, 255, 0.8);
       text-shadow: 0 1px 2px #000;
     }
 
-    .menu-hint { display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
-    .menu-hint .icon { font-size: 1.5em; }
+    .menu-hint { width: 140px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
+    .menu-hint .icon { height: 32px; }
+    /* Hand-drawn pixel icons, filled in by ui/menuIcons.ts. */
+    .px-icon { display: block; image-rendering: pixelated; }
+    #play-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+    #menu-about [data-icon] { display: inline-block; margin-left: 6px; }
 
     /* ── Weekly leaderboard ───────────────────────────────────────────────
        Pinned to the top-right of the menu on wide screens, so it sits beside
@@ -214,8 +242,8 @@
       gap: 8px;
       padding: 14px 16px 12px;
     }
-    .lb-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .lb-title { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #ffd34d; }
+    .lb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .lb-title { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #ffd34d; }
     .lb-reset { font-size: 0.65rem; color: rgba(255, 255, 255, 0.45); white-space: nowrap; }
     #leaderboard-list { list-style: none; display: flex; flex-direction: column; gap: 2px; }
     #leaderboard-list li {
@@ -229,7 +257,7 @@
     }
     #leaderboard-list li:nth-child(odd) { background: rgba(255, 255, 255, 0.04); }
     #leaderboard-list li.me { background: rgba(86, 201, 255, 0.18); outline: 1px solid rgba(86, 201, 255, 0.45); }
-    .lb-rank { text-align: center; color: rgba(255, 255, 255, 0.55); }
+    .lb-rank { display: flex; justify-content: center; align-items: center; color: rgba(255, 255, 255, 0.55); }
     .lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lb-score { font-weight: 700; color: #ffd34d; font-variant-numeric: tabular-nums; }
     #leaderboard-list li.lb-empty { display: block; text-align: center; color: rgba(255, 255, 255, 0.5); font-size: 0.75rem; padding: 8px 4px; background: none; }
@@ -403,6 +431,15 @@
       color: rgba(255,255,255,0.5);
     }
 
+    #death-overlay .death-tip {
+      max-width: min(460px, 90vw);
+      margin-bottom: 1.8em;
+      line-height: 1.5;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.85);
+    }
+    #death-overlay .death-tip b { color: #f1c40f; }
+
     #death-overlay .death-continue { cursor: pointer; }
   </style>
 </head>
@@ -419,20 +456,25 @@
     <div class="menu-card">
       <div class="menu-join">
         <input id="name-input" type="text" placeholder="Enter your name…" maxlength="16" autocomplete="off" />
-        <button id="play-btn">▶ Play</button>
+        <button id="play-btn"><span data-icon="play" data-scale="2"></span>Play</button>
       </div>
     </div>
 
     <div class="menu-hints">
-      <div class="menu-hint"><span class="icon">🌲</span>Gather resources</div>
-      <div class="menu-hint"><span class="icon">🌙</span>Survive the night</div>
-      <div class="menu-hint"><span class="icon">🍖</span>Don't starve</div>
+      <div class="menu-hint"><span class="icon" data-icon="axe" data-scale="2"></span>Gather and craft</div>
+      <div class="menu-hint"><span class="icon" data-icon="moon" data-scale="2"></span>Survive the night</div>
+      <div class="menu-hint"><span class="icon" data-icon="wheat" data-scale="2"></span>Farm your food</div>
+      <div class="menu-hint"><span class="icon" data-icon="fish" data-scale="2"></span>Fish for score</div>
+      <div class="menu-hint"><span class="icon" data-icon="scales" data-scale="2"></span>Trade and sell</div>
+      <div class="menu-hint"><span class="icon" data-icon="map" data-scale="2"></span>Explore the map</div>
+      <div class="menu-hint"><span class="icon" data-icon="fox" data-scale="2"></span>Tame a fox</div>
+      <div class="menu-hint"><span class="icon" data-icon="crown" data-scale="2"></span>Fight bosses</div>
     </div>
 
     <!-- Weekly score board — filled in by ui/WeeklyLeaderboard.ts -->
     <div class="menu-card" id="menu-leaderboard">
       <div class="lb-head">
-        <span class="lb-title">🏆 This week</span>
+        <span class="lb-title"><span data-icon="trophy"></span>This week</span>
         <span class="lb-reset" id="leaderboard-reset"></span>
       </div>
       <ol id="leaderboard-list"><li class="lb-empty">Loading…</li></ol>
@@ -441,7 +483,7 @@
     <!-- Link to the author's portfolio -->
     <div class="menu-card" id="menu-about">
       <p>See more of my projects and how Survive.io was built:</p>
-      <a href="https://rowan.bithal.net" target="_blank" rel="noopener">rowan.bithal.net ↗</a>
+      <a href="https://rowan.bithal.net" target="_blank" rel="noopener">rowan.bithal.net<span data-icon="arrow"></span></a>
     </div>
 
     <!-- Character picker, pinned to the bottom of the screen — rows filled in by ui/LookPicker.ts -->
@@ -472,6 +514,7 @@
       <div class="death-stat"><b id="death-score">0</b><span>Score</span></div>
       <div class="death-stat"><b id="death-time">0s</b><span>Survived</span></div>
     </div>
+    <p class="death-tip"><b>Tip:</b> <span id="death-tip"></span></p>
     <p class="death-continue">Click or press any key to continue</p>
   </div>
 

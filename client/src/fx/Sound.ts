@@ -49,6 +49,7 @@ export type SfxName =
   | 'craft'
   | 'place'
   | 'splash'
+  | 'bite'
   | 'treasure'
   | 'death'
   | 'click'
@@ -61,6 +62,7 @@ export type SfxName =
 /** What the ambience reacts to — fed every frame by the game loop. */
 export interface AmbienceInput {
   rain: number; // 0..1
+  storm: number; // 0..1, sandstorm or blizzard
   nightness: number; // 0..1
   /** World distance from the listener to the nearest open sea water. */
   seaDistance: number;
@@ -341,6 +343,12 @@ class SoundEngine {
       case 'splash':
         this.noiseHit('lowpass', 2400, 0.7, 0.45, 0.5 * v, 0, 300);
         break;
+      case 'bite':
+        // A plop and two quick rising notes, sharp enough to catch an ear that has wandered.
+        this.noiseHit('lowpass', 1800, 0.8, 0.2, 0.45 * v, 0, 400);
+        this.tone('square', 740, 0.07, 0.1 * v, 0.02);
+        this.tone('square', 1110, 0.12, 0.1 * v, 0.1);
+        break;
       case 'treasure':
         [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, 0.25, 0.18 * v, i * 0.09));
         this.tone('sine', 2093, 0.5, 0.06 * v, 0.36);
@@ -397,7 +405,7 @@ class SoundEngine {
     this.waveGain.gain.setTargetAtTime(seaNear * swell * 0.3, now, ease);
 
     // Wind: always a faint bed, stronger in the open desert and the rain.
-    const wind = 0.02 + (a.inDesert ? 0.06 : 0) + (a.inTundra ? 0.08 : 0) + a.rain * 0.025;
+    const wind = 0.02 + (a.inDesert ? 0.06 : 0) + (a.inTundra ? 0.08 : 0) + a.rain * 0.025 + a.storm * 0.16;
     this.windGain.gain.setTargetAtTime(wind, now, 1.5);
 
     if (this.muted) return;

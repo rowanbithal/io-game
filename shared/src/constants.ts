@@ -75,6 +75,9 @@ export const FOOD_ITEMS = new Set([
   // from the hotbar (see Game.handleEat), but restoring thirst, warmth or
   // health instead of (or as well as) hunger. See the CONSUMABLE_* maps below.
   'water_flask',
+  'carrot',
+  'carrot_cake',
+  'pumpkin_soup',
   'mushroom_stew',
   'bandage',
   'ice_pack',
@@ -89,6 +92,9 @@ export const FOOD_HUNGER_RESTORE: Record<string, number> = {
   cooked_meat: 15,
   bread: 18, // Baked from farmed wheat at a campfire — the best hunger restore in the game, rewarding the farming loop over foraging
   mushroom_stew: 10,
+  carrot: 4,
+  carrot_cake: 14,
+  pumpkin_soup: 16,
 };
 
 // What the non-hunger consumables in FOOD_ITEMS restore when used — see
@@ -108,9 +114,20 @@ export const CONSUMABLE_THIRST_RESTORE: Record<string, number> = {
 export const CONSUMABLE_COOLING_SECONDS: Record<string, number> = {
   ice_pack: 120,
 };
+/** Seconds a consumable makes you faster for (see SPEEDY_MULTIPLIER). Eating another tops the timer back up. */
+export const CONSUMABLE_SPEED_SECONDS: Record<string, number> = {
+  carrot_cake: 60,
+};
+/** Walking speed multiplier while speedy. Applies on top of whatever the ground is doing to you. */
+export const SPEEDY_MULTIPLIER = 1.2;
+/** Seconds a consumable keeps the cold out for: night, tundra and rain can't lower your temperature at all. */
+export const CONSUMABLE_WARM_SECONDS: Record<string, number> = {
+  pumpkin_soup: 90,
+};
 /** Temperature restored — a hot meal is the tundra's portable campfire. */
 export const CONSUMABLE_WARMTH_RESTORE: Record<string, number> = {
   mushroom_stew: 45,
+  pumpkin_soup: 20,
 };
 /** Health restored instantly — the only heal that doesn't mean sitting by a fire. */
 export const CONSUMABLE_HEALTH_RESTORE: Record<string, number> = {
@@ -132,9 +149,7 @@ export const VIEW_DISTANCE = 950; // Units the client can see around the player
 export const BEETLE_RADIUS = 18; // Between a player (16) and a fox (20)
 export const BEETLE_SPEED = 130; // Faster than a fox (105) — the desert's own slowdown (see DESERT_SPEED_MULTIPLIER) is what makes this a real threat, not raw speed alone
 export const BEETLE_MAX_HP = 150; // 5 unarmed swings — squishier than a fox, but there are more of them at once
-export const BEETLE_DAMAGE = 9;
 export const BEETLE_ATTACK_RANGE = 32;
-export const BEETLE_ATTACK_COOLDOWN = 0.7;
 export const BEETLE_AGGRO_RANGE = 380;
 // Same hysteresis role as FOX_LOSE_INTEREST_RANGE — wider than the acquisition
 // range so a beetle doesn't flicker in and out of a chase at the edge of its senses.
@@ -171,6 +186,9 @@ export const GRID_CELL = 10;
 export const TREE_SPAN = 80;
 export const ROCK_SPAN = 60;
 export const WHEAT_SPAN = 20;
+// A wild carrot or pumpkin. They grow in small patches on the plains, in
+// the dark forest and in the tundra (see World.ts's CARROT_PATCH), and are walkable like wheat.
+export const WILD_CROP_SPAN = 30;
 // A gold deposit — same boulder shape as a rock, just gold-coloured and
 // noticeably bigger (see World.ts's GOLD_CLUSTER / Renderer.ts's GOLD_PALETTE).
 export const GOLD_SPAN = 90;
@@ -281,6 +299,8 @@ export const PLACEMENT_CLEARANCE: Record<ResourceType, number> = {
   mushroom: RESOURCE_RADIUS,
   purple_berry: RESOURCE_RADIUS,
   wheat: WHEAT_SPAN / 2,
+  carrot: WILD_CROP_SPAN / 2,
+  pumpkin: WILD_CROP_SPAN / 2,
 };
 
 export const MAX_PLACEMENT_CLEARANCE = Math.max(
@@ -302,6 +322,7 @@ export const STRUCTURE_SPAN: Record<StructureType, number> = {
   chest: 36,
   treasure_chest: 44,
   bedroll: 40,
+  door: TREE_SPAN,
 };
 export const STRUCTURE_COLLISION_RADIUS: Record<StructureType, number> = {
   campfire: 14,
@@ -310,7 +331,31 @@ export const STRUCTURE_COLLISION_RADIUS: Record<StructureType, number> = {
   chest: 13,
   treasure_chest: 16,
   bedroll: 12,
+  door: TREE_COLLISION_RADIUS,
 };
+/**
+ * Barriers: placed structures that wall ground off, and the health each has
+ * (see Game.processHarvest, which wears them down). Being in this map is what
+ * makes a structure type a barrier — for collision links, for storm shelter
+ * and for being breakable at all.
+ */
+export const BARRIER_MAX_HP: Partial<Record<StructureType, number>> = {
+  wall: 600, // 20 bare-handed swings, 6 with a diamond axe
+  door: 600,
+};
+/**
+ * Two barriers with centres closer than this leave a gap no player fits
+ * through, so the strip between them is solid too (see
+ * Game.pushOutOfStructures). Without that, pushing into the notch between two
+ * touching walls squeezes a body out of the far side.
+ */
+export const BARRIER_LINK_DISTANCE = TREE_COLLISION_RADIUS * 2 + PLAYER_RADIUS * 2;
+/** How many times over a swing counts against a barrier the swinger built — taking your own wall back down is quick. */
+export const BARRIER_OWNER_DAMAGE_MULTIPLIER = 4;
+
+// How close a door's owner has to be for it to swing open (purely visual —
+// the owner can always walk through it, see Game.pushOutOfStructures).
+export const DOOR_OPEN_RANGE = 75;
 export const PLACE_RANGE = 110; // How far from the player a structure can be placed
 export const CAMPFIRE_WARMTH_RADIUS = 190; // Distance the fire keeps you warm within
 export const CAMPFIRE_WARMTH_RATE = 6; // Temperature regained per second beside a fire
@@ -320,6 +365,14 @@ export const CAMPFIRE_WARMTH_RATE = 6; // Temperature regained per second beside
 // has to look like one, or players only find out when the light is already
 // gone and the cold has started. See Renderer.burnFade.
 export const CAMPFIRE_LIFETIME = 60;
+/** Most wood one press of C puts on a campfire (see Game.handleFuel). */
+export const CAMPFIRE_FUEL_WOOD = 5;
+/** Extra seconds of burning each piece of wood buys — the same rate building one from scratch pays. */
+export const CAMPFIRE_SECONDS_PER_WOOD = 3;
+/** The longest a campfire can be stoked up to burn for, seconds — comfortably a whole night. */
+export const CAMPFIRE_MAX_LIFE = 180;
+/** How close a player must be to a campfire to add wood to it. */
+export const CAMPFIRE_FUEL_RADIUS = 90;
 
 // ── Chests ───────────────────────────────────────────────────────────────────
 /** How close a player must be to a chest to open, use, or loot it. */
@@ -352,9 +405,7 @@ export const TORCH_LIFETIME = 30;
 export const SPIDER_RADIUS = 26; // "Large" — noticeably bigger than a player (16)
 export const SPIDER_SPEED = 95; // Slower than the player (150), so it's outrunnable
 export const SPIDER_MAX_HP = 360; // 12 unarmed swings (HARVEST_DAMAGE each) to kill
-export const SPIDER_DAMAGE = 14; // HP dealt to a player per bite
-export const SPIDER_ATTACK_RANGE = 40; // Must be this close to bite
-export const SPIDER_ATTACK_COOLDOWN = 1; // Seconds between bites
+export const SPIDER_ATTACK_RANGE = 40; // Starts a bite when this close (damage and timing are in mobs.ts)
 export const SPIDER_AGGRO_RANGE = 420; // Distance within which a spider notices and chases a player
 // Raised alongside SPIDER_SPAWN_INTERVAL_DARK_FOREST below — the extra
 // forest-biased spawns need somewhere to go, or they'd just reshuffle where
@@ -393,9 +444,7 @@ export const FOX_RADIUS = 20; // Between a player (16) and a spider (26) — use
 export const FOX_MOVE_RADIUS = 16;
 export const FOX_SPEED = 98; // Slower than the player (150), so it's outrunnable in the open
 export const FOX_MAX_HP = 420; // 14 unarmed swings (HARVEST_DAMAGE each) — tougher than a spider's 12
-export const FOX_DAMAGE = 11; // Still less per bite than a spider (14), but it bites more often
 export const FOX_ATTACK_RANGE = 34;
-export const FOX_ATTACK_COOLDOWN = 0.8; // Seconds between bites
 export const FOX_AGGRO_RANGE = 230; // How close a player must get before a fox notices them
 // Once locked on, a fox's leash stretches to this — FOX_AGGRO_RANGE grown by
 // FOX_AGGRO_BOOST_MULTIPLIER — and it keeps chasing until its quarry gets
@@ -540,7 +589,8 @@ export const BOT_EDGE_MARGIN = 80;
 export const CAST_RANGE = 220; // Max distance a line can be cast from the player
 export const FISH_WAIT_MIN = 2.5; // Seconds before a bite, minimum
 export const FISH_WAIT_MAX = 5; // Seconds before a bite, maximum
-export const FISH_BITE_WINDOW = 0.6; // Final stretch of the wait shown as a "bite" flourish
+// How long a bite lasts is per catch — see fish.ts's REEL_WINDOW.
+export const REEL_GRACE = 0.4; // Seconds after casting in which a reel is ignored, so a double-click doesn't pull the line straight back in
 
 // ── Dark forest biome ────────────────────────────────────────────────────────
 // A fixed, deterministic zone rather than a random per-session one (unlike
@@ -742,11 +792,21 @@ export const FARM_PLOT_SPAN = 30;
 // planted/harvested from — same reach as placing a structure (see PLACE_RANGE)
 // for till/water/plant, and see HARVEST_RANGE for picking a ready crop.
 export const FARM_PLOT_INTERACT_RADIUS = FARM_PLOT_SPAN / 2;
+// The hoe's long handle: how far away it can till (against PLACE_RANGE for
+// everything else), and how far a swing picks ripe crops while it's held
+// (against HARVEST_RANGE). Farm plots only: it hits nothing else any further
+// off, so it's no use as a long-reach weapon.
+export const HOE_TILL_RANGE = 180;
+export const HOE_HARVEST_RANGE = 120;
 // Seconds a dry plot's crop takes to reach maturity, per crop — wheat is the
 // quicker of the two, berries take longer but then never need replanting
 // (see BERRY_PLANT_REGROW_TIME). Halved (see WET_GROWTH_MULTIPLIER) while wet.
 export const WHEAT_GROW_TIME = 50;
 export const BERRY_GROW_TIME = 70;
+// Carrots are a quick crop, pumpkins a slow and valuable one. Both also
+// grow wild in small patches, at a third of a farmed plot's yield.
+export const CARROT_GROW_TIME = 45;
+export const PUMPKIN_GROW_TIME = 110;
 // Growth rate multiplier while a plot is wet (see Game.handleWater) — the
 // entire reason to keep a watering can filled instead of just waiting out a
 // dry plot.
@@ -764,6 +824,9 @@ export const WATERING_CAN_MAX_CHARGES = 8;
 // needs a fresh seed (see ServerFarmPlot.harvest). A farmed clump yields more
 // than a wild one (RESOURCE_DROPS.wheat's 2) to reward the water/wait loop.
 export const FARMED_WHEAT_YIELD = 4;
+// Carrots are a one-shot crop like wheat; pumpkins regrow (see CROP_REGROW_TIME).
+export const FARMED_CARROT_YIELD = 3;
+export const FARMED_PUMPKIN_YIELD = 3;
 // A berry plant never needs replanting once it matures — only the single
 // ripe batch is picked, then it regrows on its own (see
 // BERRY_PLANT_REGROW_TIME). Matches the wild bush's own per-pick yield
@@ -773,6 +836,13 @@ export const FARMED_BERRY_YIELD = 1;
 // picked — also sped up by WET_GROWTH_MULTIPLIER while the plot is wet, same
 // as the initial growth to maturity.
 export const BERRY_PLANT_REGROW_TIME = 40;
+// Pumpkins stay planted too, but each new batch takes as long as the first.
+export const PUMPKIN_PLANT_REGROW_TIME = PUMPKIN_GROW_TIME;
+/** Crops that stay planted when picked, and how long each next batch takes. Any other crop is picked once and gone. */
+export const CROP_REGROW_TIME: Readonly<Record<string, number>> = {
+  berry: BERRY_PLANT_REGROW_TIME,
+  pumpkin: PUMPKIN_PLANT_REGROW_TIME,
+};
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
 /** Longest message accepted. Enforced server-side too — the client's input

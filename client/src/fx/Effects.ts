@@ -1,7 +1,9 @@
+import { viewScale } from '../viewScale';
 import {
   GameState,
   PlayerState,
   ResourceType,
+  PreyKind,
   MAX_AIR,
   CAMPFIRE_BURNOUT_FADE,
   isInDesert,
@@ -25,7 +27,10 @@ import { settings } from '../settings';
 // gameplay — two clients can (and will) see slightly different chips fly.
 
 /** Kinds of hittable thing, for picking particle colors/amounts. */
-type Target = ResourceType | 'spider' | 'fox' | 'beetle' | 'player';
+type Target = ResourceType | 'spider' | 'fox' | 'beetle' | PreyKind | 'boss' | 'player' | 'wall';
+
+/** Animals, as opposed to resources and players. */
+const ANIMALS = new Set<Target>(['spider', 'fox', 'beetle', 'rabbit', 'deer', 'boss']);
 
 interface Particle {
   x: number;
@@ -115,6 +120,8 @@ const HIT_COLORS: Record<Target, string[]> = {
   gold: ['#e8c547', '#b8952a', '#8d8f94'],
   diamond: ['#7fe3f0', '#c8f6fb', '#6f7176'],
   ice: ['#bfe6f7', '#eefaff', '#8cc3e0'],
+  carrot: ['#f0842c', '#7cc23f', '#ffb054'],
+  pumpkin: ['#dd7418', '#a94f0c', '#7cc23f'],
   cactus: ['#5f9a4a', '#8fbf6b', '#3c6b2e'],
   berry: ['#c0392b', '#2f6b2d', '#4c8f3e'],
   purple_berry: ['#8e44ad', '#2f6b2d', '#4c8f3e'],
@@ -122,7 +129,11 @@ const HIT_COLORS: Record<Target, string[]> = {
   wheat: ['#d8b862', '#b89740', '#efd88f'],
   spider: ['#3b2a4a', '#5b3a6e', '#1e1626'],
   fox: ['#8e1f1f', '#b5532a', '#f0d9b5'],
+  rabbit: ['#c9ad88', '#a88a66', '#efe3cd'],
+  deer: ['#a06c3a', '#c08a54', '#efe3cd'],
   beetle: ['#a3a83a', '#5a6b1f', '#2d2a1f'],
+  boss: ['#8e1f1f', '#5a0028', '#c94a4a'],
+  wall: ['#8b5a2b', '#a8723c', '#6e4520'],
   player: ['#a82424', '#7a1414', '#c94a4a'],
 };
 
@@ -173,8 +184,8 @@ export class Effects {
   /** 0..1 loudness for a sound at (x, y) — full near the middle of the view, silent ~650 units off. */
   private earshot(x: number, y: number): number {
     const { camera } = this;
-    const cx = camera.x + window.innerWidth / camera.zoom / 2;
-    const cy = camera.y + window.innerHeight / camera.zoom / 2;
+    const cx = camera.x + (window.innerWidth * viewScale()) / camera.zoom / 2;
+    const cy = camera.y + (window.innerHeight * viewScale()) / camera.zoom / 2;
     return clamp01(1 - Math.hypot(x - cx, y - cy) / 650);
   }
 
@@ -192,8 +203,14 @@ export class Effects {
     for (const s of state.spiders) next.set(s.id, { x: s.x, y: s.y, hp: s.hp, maxHp: s.maxHp, type: 'spider' });
     for (const f of state.foxes) next.set(f.id, { x: f.x, y: f.y, hp: f.hp, maxHp: f.maxHp, type: 'fox' });
     for (const b of state.beetles) next.set(b.id, { x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, type: 'beetle' });
+    for (const a of state.prey) next.set(a.id, { x: a.x, y: a.y, hp: a.hp, maxHp: a.maxHp, type: a.kind });
+    for (const b of state.bosses ?? []) next.set(b.id, { x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, type: 'boss' });
     for (const p of state.players) {
       if (!p.isMe) next.set(p.id, { x: p.x, y: p.y, hp: p.health, maxHp: p.maxHealth, type: 'player' });
+    }
+
+    for (const s of state.structures) {
+      if (s.hp !== undefined && s.maxHp !== undefined) next.set(s.id, { x: s.x, y: s.y, hp: s.hp, maxHp: s.maxHp, type: 'wall' });
     }
 
     const me = state.players.find((p) => p.isMe) ?? null;
@@ -213,7 +230,8 @@ export class Effects {
       // someone was right next to it — otherwise it just left view, or a
       // spider burned off at dawn.
       if (before.type === 'player') continue;
-      if (before.hp > before.maxHp * 0.5) continue;
+      // A rabbit goes down in one hit, so it's never seen beaten up first.
+      if (before.type !== 'rabbit' && before.hp > before.maxHp * 0.5) continue;
       const striker = Effects.nearest(players, before.x, before.y, id);
       if (!striker || Math.hypot(striker.x - before.x, striker.y - before.y) > 160) continue;
       this.onDestroyed(before, striker, me);
@@ -231,6 +249,11 @@ export class Effects {
         this.burst(me.x, me.y, HIT_COLORS.player, 6, 40, 'puff');
         this.addNumber(me.x, me.y - 24, `-${Math.round(dmg)}`, '#ff6b6b');
       }
+    }
+    // Something just took the bait: the cue to reel in.
+    if (me?.fishing?.bite && !this.lastMe?.fishing?.bite) {
+      this.splash(me.fishing.x, me.fishing.y, 1);
+      sound.play('bite');
     }
     this.lastMe = me;
 
@@ -254,7 +277,7 @@ export class Effects {
 
   private onHit(id: string, t: Tracked, dmg: number, striker: PlayerState | null, me: PlayerState | null): void {
     const mine = !!striker && !!me && striker.id === me.id;
-    const isResource = t.type !== 'spider' && t.type !== 'fox' && t.type !== 'beetle' && t.type !== 'player';
+    const isResource = !ANIMALS.has(t.type) && t.type !== 'player';
 
     // Debris flies away from whoever struck it.
     let dirX = 0;
@@ -265,17 +288,18 @@ export class Effects {
       dirY = (t.y - striker.y) / d;
     }
     // The impact point: the near side of the target, toward the striker.
-    const ix = t.x - dirX * 14;
-    const iy = t.y - dirY * 14;
+    const reach = t.type === 'boss' ? 40 : 14;
+    const ix = t.x - dirX * reach;
+    const iy = t.y - dirY * reach;
 
     const vol = mine ? 1 : this.earshot(t.x, t.y) * 0.7;
-    if (t.type === 'tree') sound.play('chop', vol);
+    if (t.type === 'tree' || t.type === 'wall') sound.play('chop', vol);
     else if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond') sound.play('mine', vol);
     else if (isResource) sound.play('stepGrass', vol * 3);
     else sound.play('hitMob', vol);
 
     if (isResource) {
-      const n = t.type === 'tree' || t.type === 'rock' || t.type === 'gold' || t.type === 'diamond' ? 7 : 4;
+      const n = t.type === 'tree' || t.type === 'wall' || t.type === 'rock' || t.type === 'gold' || t.type === 'diamond' ? 7 : 4;
       this.burst(ix, iy, HIT_COLORS[t.type], n, 60, 'debris', dirX, dirY);
       if (t.type === 'tree') this.burst(t.x, t.y, LEAF_COLORS, 3, 30, 'leaf', dirX, dirY);
       if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond') this.burst(ix, iy, SMOKE_COLORS, 2, 15, 'puff');
@@ -296,18 +320,18 @@ export class Effects {
     const mine = !!me && striker.id === me.id;
     const colors = HIT_COLORS[t.type];
     const vol = mine ? 1 : this.earshot(t.x, t.y) * 0.7;
-    if (t.type === 'tree') sound.play('fell', vol);
-    else if (t.type === 'spider' || t.type === 'fox' || t.type === 'beetle') sound.play('kill', vol);
+    if (t.type === 'tree' || t.type === 'wall') sound.play('fell', vol);
+    else if (ANIMALS.has(t.type)) sound.play('kill', vol);
     else if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond') sound.play('mine', vol);
     if (t.type === 'tree') {
       this.burst(t.x, t.y, LEAF_COLORS, 22, 90, 'leaf');
       this.burst(t.x, t.y, colors, 12, 80, 'debris');
       if (mine) this.camera.shake(0.4);
-    } else if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond') {
+    } else if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond' || t.type === 'wall') {
       this.burst(t.x, t.y, colors, 16, 95, 'debris');
       this.burst(t.x, t.y, SMOKE_COLORS, 8, 35, 'puff');
       if (mine) this.camera.shake(0.36);
-    } else if (t.type === 'spider' || t.type === 'fox' || t.type === 'beetle') {
+    } else if (ANIMALS.has(t.type)) {
       this.burst(t.x, t.y, colors, 14, 80, 'puff');
       this.burst(t.x, t.y, SMOKE_COLORS, 6, 30, 'puff');
       if (mine) this.camera.shake(0.32);
@@ -450,6 +474,7 @@ export class Effects {
     for (const p of state.players) walkers.push({ id: p.id, x: p.x, y: p.y, size: 3, inWater: p.air < MAX_AIR - 0.01 });
     for (const f of state.foxes) walkers.push({ id: f.id, x: f.x, y: f.y, size: 2.2, inWater: false });
     for (const b of state.beetles) walkers.push({ id: b.id, x: b.x, y: b.y, size: 2.2, inWater: false });
+    for (const a of state.prey) walkers.push({ id: a.id, x: a.x, y: a.y, size: a.kind === 'deer' ? 2.2 : 1.6, inWater: false });
 
     const seen = new Set<string>();
     for (const w of walkers) {

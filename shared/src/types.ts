@@ -1,3 +1,5 @@
+import type { MobWindup, PreyState, WebState } from './mobs';
+
 // ── Primitives ────────────────────────────────────────────────────────────────
 export interface Vec2 {
   x: number;
@@ -5,7 +7,7 @@ export interface Vec2 {
 }
 
 // ── Resources ────────────────────────────────────────────────────────────────
-export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice' | 'cactus';
+export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice' | 'cactus' | 'carrot' | 'pumpkin';
 
 export interface ResourceState {
   id: string;
@@ -33,7 +35,7 @@ export interface ResourceState {
 // wall a plot is never solid, so it never belongs in the collision/placement
 // machinery every StructureType entry is required to answer for (see
 // STRUCTURE_SPAN/STRUCTURE_COLLISION_RADIUS in constants.ts).
-export type CropType = 'wheat' | 'berry';
+export type CropType = 'wheat' | 'berry' | 'carrot' | 'pumpkin';
 
 export interface FarmPlotState {
   id: string;
@@ -45,12 +47,12 @@ export interface FarmPlotState {
   crop: CropType | null;
   /** 0..1 through the crop's growth to maturity — meaningless while crop is null. */
   growth: number;
-  /** True once growth reaches 1. Wheat waits to be harvested; a berry plant starts producing. */
+  /** True once growth reaches 1. A one-shot crop waits to be harvested; a regrowing one (see CROP_REGROW_TIME) starts producing. */
   mature: boolean;
-  /** Berry plants only: true while a berry is ripe and ready to pick. */
-  hasBerry: boolean;
-  /** Berry plants only: 0..1 progress toward hasBerry flipping back true after being picked. */
-  berryRegrowth: number;
+  /** Regrowing crops only: true while a batch is ripe and ready to pick. */
+  hasFruit: boolean;
+  /** Regrowing crops only: 0..1 progress toward hasFruit flipping back true after being picked. */
+  regrowth: number;
 }
 
 // ── Lakes ─────────────────────────────────────────────────────────────────────
@@ -89,7 +91,9 @@ export interface IslandState {
 // nobody, never removed, refilling on a timer once looted.
 // 'bedroll' is a player's respawn point (see Game.checkDeath) — like a chest
 // it survives its owner's death, since that's the whole point of it.
-export type StructureType = 'campfire' | 'crafting_bench' | 'wall' | 'chest' | 'treasure_chest' | 'bedroll';
+// 'door' is a wall its owner (and their pet) can walk through — see
+// Game.pushOutOfStructures. Everyone else, mobs included, is blocked by it.
+export type StructureType = 'campfire' | 'crafting_bench' | 'wall' | 'chest' | 'treasure_chest' | 'bedroll' | 'door';
 
 export interface StructureState {
   id: string;
@@ -113,6 +117,13 @@ export interface StructureState {
    * (see Renderer's WALL_WEAR_* constants). Purely cosmetic.
    */
   age?: number;
+  /** Barriers only (see BARRIER_MAX_HP): health left, and what it started with. */
+  hp?: number;
+  maxHp?: number;
+  /** Doors only: true while its owner stands close enough for it to swing open. */
+  open?: true;
+  /** Doors only: who built it, so the client can say "Rowan's door". */
+  ownerName?: string;
 }
 
 // ── Spiders ───────────────────────────────────────────────────────────────────
@@ -128,6 +139,8 @@ export interface SpiderState {
   maxHp: number;
   /** Bites landed so far — bumps by one per bite, so the client plays an attack lunge whenever it changes. Optional so older senders can leave it out. */
   attackSeq?: number;
+  /** The attack it's winding up, if any, so the client can warn of it. */
+  windup?: MobWindup;
   /** Seconds since this spider spawned — lets the client play its emerge-from-the-ground anim only for genuinely new spiders, not ones that merely scroll into view. */
   age?: number;
 }
@@ -144,12 +157,59 @@ export interface FoxState {
   angle: number;
   hp: number;
   maxHp: number;
-  /** True while locked onto a player (see ServerFox.targetId) — the client uses this to show the boosted FOX_LOSE_INTEREST_RANGE leash instead of the base FOX_AGGRO_RANGE. */
+  /** True while locked onto a player (see ServerFox.targetId). */
   aggro: boolean;
   /** True for the frozen tundra's white-coated arctic fox (see ARCTIC_FOX_FUR_DROP) — same AI, different coat and loot. */
   arctic?: true;
   /** Bites landed so far — bumps by one per bite, so the client plays an attack lunge whenever it changes. Optional so older senders can leave it out. */
   attackSeq?: number;
+  /** The attack it's winding up, if any, so the client can warn of it. */
+  windup?: MobWindup;
+  /** Set once a player has tamed it with raw meat: it follows and fights for them (see Game.updatePet). */
+  ownerId?: string;
+  ownerName?: string;
+  /** 0..1 progress toward being tamed while a player is still feeding it raw meat. */
+  tame?: number;
+}
+
+// ── Bosses ───────────────────────────────────────────────────────────────────
+// One rare boss per wild biome (see BOSS_DEFS in constants.ts). Every attack
+// winds up first, shown on the ground, so a player who reads it can step out.
+export type BossKind = 'frost_wolf' | 'giant_scarab' | 'spider_queen';
+
+/** The attack a boss is winding up. */
+export type BossMove = 'slam' | 'charge' | 'burrow' | 'summon';
+
+export interface BossWindup {
+  move: BossMove;
+  /** 0..1 through the wind-up — the attack lands at 1. */
+  progress: number;
+  /** Where it lands (slam/burrow/summon: a circle there; charge: the lane starts at the boss). */
+  x: number;
+  y: number;
+  radius: number;
+  /** Charge only: the lane's direction and length. */
+  angle?: number;
+  length?: number;
+}
+
+export interface BossState {
+  id: string;
+  kind: BossKind;
+  x: number;
+  y: number;
+  angle: number;
+  hp: number;
+  maxHp: number;
+  /** True while chasing someone. */
+  aggro: boolean;
+  /** Bumps once per landed attack, so the client can play a hit. */
+  attackSeq: number;
+  windup?: BossWindup;
+  /** Giant scarab only: underground and untouchable until it erupts. */
+  burrowed?: true;
+  /** Frost wolf only: mid-charge. */
+  charging?: true;
 }
 
 // ── Beetles ───────────────────────────────────────────────────────────────────
@@ -166,11 +226,13 @@ export interface BeetleState {
   maxHp: number;
   /** Bites landed so far — bumps by one per bite, so the client plays an attack lunge whenever it changes. Optional so older senders can leave it out. */
   attackSeq?: number;
+  /** The attack it's winding up, if any, so the client can warn of it. */
+  windup?: MobWindup;
 }
 
 // ── Fishing ───────────────────────────────────────────────────────────────────
 // A player's active cast, if any — the bobber's world position plus whether
-// it's in its final "bite" flourish just before the fish is reeled in.
+// something is biting right now — the moment to reel in (see Game.handleReel).
 export interface FishingState {
   x: number;
   y: number;
@@ -238,6 +300,12 @@ export interface PlayerState {
   // Seconds of ice-pack cooling left (see CONSUMABLE_COOLING_SECONDS), or
   // left out when not cooled.
   cooling?: number;
+  // Seconds left of a carrot cake's burst of speed / a pumpkin soup's warmth
+  // (see CONSUMABLE_SPEED_SECONDS and CONSUMABLE_WARM_SECONDS), or left out.
+  speedy?: number;
+  warmed?: number;
+  /** True while slowed by a spider's web. */
+  webbed?: true;
   // What this player last said, or null. Lives on the snapshot rather than
   // being tracked client-side off the chat event so that a player who walks
   // into view mid-message still shows their bubble, and so the server owns
@@ -247,6 +315,8 @@ export interface PlayerState {
   // older code paths can leave it out — the renderer treats a missing look
   // as DEFAULT_LOOK.
   look?: import('./appearance').PlayerLook;
+  // True while afloat on a raft (holding one in water) — see Game.isBoating.
+  boat?: true;
   isMe?: boolean; // Set client-side
 }
 
@@ -370,6 +440,11 @@ export interface GameState {
   spiders: SpiderState[]; // Only nearby spiders are included
   foxes: FoxState[]; // Only nearby foxes are included
   beetles: BeetleState[]; // Only nearby beetles are included
+  prey: PreyState[]; // Only nearby rabbits and deer are included
+  webs: WebState[]; // Only nearby spider webs in flight are included
+  // Every living boss, wherever it is — there are at most three, and the
+  // map and minimap mark them.
+  bosses: BossState[];
   farmPlots: FarmPlotState[]; // Only nearby farm plots are included
   droppedItems: DroppedItemState[]; // Only nearby dropped items are included
   /**
@@ -470,6 +545,11 @@ export interface ChestMoveRequest {
   itemId: string;
   count: number;
   toChest: boolean;
+}
+
+/** Sent client → server to put wood on the campfire with this id (see Game.handleFuel). */
+export interface FuelRequest {
+  structureId: string;
 }
 
 /** Sent server → client with a storage chest's contents — on open, and again whenever they change while it's open. */
