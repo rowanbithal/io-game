@@ -102,6 +102,8 @@ export class ServerPlayer {
   speedy = 0;
   /** Seconds of a pumpkin soup's warmth left — see CONSUMABLE_WARM_SECONDS. */
   warmed = 0;
+  /** Seconds left slowed by a spider's web — see Game.updateWebs. */
+  webbed = 0;
 
   // Charges left in a held watering can, out of WATERING_CAN_MAX_CHARGES —
   // spent one per Game.handleWater, refilled to full in one tick by wading
@@ -191,6 +193,7 @@ export class ServerPlayer {
     this.cooling = 0;
     this.speedy = 0;
     this.warmed = 0;
+    this.webbed = 0;
     this.wateringCanCharges = WATERING_CAN_MAX_CHARGES;
     this.x = MAP_SIZE * (0.3 + Math.random() * 0.4);
     this.y = MAP_SIZE * (0.3 + Math.random() * 0.4);
@@ -290,6 +293,7 @@ export class ServerPlayer {
     if (this.air <= 0) this.hurt(DROWNING_DAMAGE * dt, 'drowning');
 
     // ── Cooldowns ────────────────────────────────────────────────────────────
+    if (this.webbed > 0) this.webbed = Math.max(0, this.webbed - dt);
     if (this.cooling > 0) this.cooling = Math.max(0, this.cooling - dt);
     if (this.speedy > 0) this.speedy = Math.max(0, this.speedy - dt);
     if (this.warmed > 0) this.warmed = Math.max(0, this.warmed - dt);
@@ -349,6 +353,7 @@ export class ServerPlayer {
       ...(this.cooling > 0 ? { cooling: Math.ceil(this.cooling) } : {}),
       ...(this.speedy > 0 ? { speedy: Math.ceil(this.speedy) } : {}),
       ...(this.warmed > 0 ? { warmed: Math.ceil(this.warmed) } : {}),
+      ...(this.webbed > 0 ? { webbed: true as const } : {}),
       chat: this.chat,
       look: this.look,
       isMe,

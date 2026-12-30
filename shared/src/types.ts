@@ -1,3 +1,5 @@
+import type { MobWindup, PreyState, WebState } from './mobs';
+
 // ── Primitives ────────────────────────────────────────────────────────────────
 export interface Vec2 {
   x: number;
@@ -131,6 +133,8 @@ export interface SpiderState {
   maxHp: number;
   /** Bites landed so far — bumps by one per bite, so the client plays an attack lunge whenever it changes. Optional so older senders can leave it out. */
   attackSeq?: number;
+  /** The attack it's winding up, if any, so the client can warn of it. */
+  windup?: MobWindup;
   /** Seconds since this spider spawned — lets the client play its emerge-from-the-ground anim only for genuinely new spiders, not ones that merely scroll into view. */
   age?: number;
 }
@@ -147,12 +151,14 @@ export interface FoxState {
   angle: number;
   hp: number;
   maxHp: number;
-  /** True while locked onto a player (see ServerFox.targetId) — the client uses this to show the boosted FOX_LOSE_INTEREST_RANGE leash instead of the base FOX_AGGRO_RANGE. */
+  /** True while locked onto a player (see ServerFox.targetId). */
   aggro: boolean;
   /** True for the frozen tundra's white-coated arctic fox (see ARCTIC_FOX_FUR_DROP) — same AI, different coat and loot. */
   arctic?: true;
   /** Bites landed so far — bumps by one per bite, so the client plays an attack lunge whenever it changes. Optional so older senders can leave it out. */
   attackSeq?: number;
+  /** The attack it's winding up, if any, so the client can warn of it. */
+  windup?: MobWindup;
 }
 
 // ── Beetles ───────────────────────────────────────────────────────────────────
@@ -169,6 +175,8 @@ export interface BeetleState {
   maxHp: number;
   /** Bites landed so far — bumps by one per bite, so the client plays an attack lunge whenever it changes. Optional so older senders can leave it out. */
   attackSeq?: number;
+  /** The attack it's winding up, if any, so the client can warn of it. */
+  windup?: MobWindup;
 }
 
 // ── Fishing ───────────────────────────────────────────────────────────────────
@@ -245,6 +253,8 @@ export interface PlayerState {
   // (see CONSUMABLE_SPEED_SECONDS and CONSUMABLE_WARM_SECONDS), or left out.
   speedy?: number;
   warmed?: number;
+  /** True while slowed by a spider's web. */
+  webbed?: true;
   // What this player last said, or null. Lives on the snapshot rather than
   // being tracked client-side off the chat event so that a player who walks
   // into view mid-message still shows their bubble, and so the server owns
@@ -377,6 +387,8 @@ export interface GameState {
   spiders: SpiderState[]; // Only nearby spiders are included
   foxes: FoxState[]; // Only nearby foxes are included
   beetles: BeetleState[]; // Only nearby beetles are included
+  prey: PreyState[]; // Only nearby rabbits and deer are included
+  webs: WebState[]; // Only nearby spider webs in flight are included
   farmPlots: FarmPlotState[]; // Only nearby farm plots are included
   droppedItems: DroppedItemState[]; // Only nearby dropped items are included
   /**

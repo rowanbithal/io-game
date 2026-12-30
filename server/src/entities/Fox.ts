@@ -1,25 +1,13 @@
-import { FoxState, FOX_MAX_HP } from '@io-game/shared';
+import { FoxState, FOX_MAX_HP, FOX_MOVE_RADIUS } from '@io-game/shared';
+import { MobBody } from './mobCombat';
 
 let nextId = 0;
 
 /** A hostile mob that hunts players in and around the dark forest, day or night (see Game.ts's fox AI). */
-export class ServerFox {
+export class ServerFox extends MobBody {
   readonly id: string;
-  x: number;
-  y: number;
-  angle = 0;
   hp = FOX_MAX_HP;
   readonly maxHp = FOX_MAX_HP;
-
-  /** Seconds until this fox can bite again. */
-  attackCooldown = 0;
-
-  /**
-   * Bites landed so far — bumped once per bite in Game.ts and sent as
-   * FoxState.attackSeq, so the client can play a lunge the instant it
-   * changes (see Renderer's mob attack anim).
-   */
-  attackSeq = 0;
 
   /**
    * Remaining waypoints to its target, nearest first (see World.findPath).
@@ -51,13 +39,19 @@ export class ServerFox {
   /** Seconds until wanderTarget is replaced, even if not yet reached — keeps an idle fox from beelining forever. */
   wanderTimer = 0;
 
+  /** Rabbit this fox is chasing while no player is around — see Game.ts's huntRabbit. */
+  rabbitId: string | null = null;
+  /** Seconds left of the current rabbit chase. */
+  huntTimer = 0;
+  /** Seconds before it goes after another rabbit. */
+  huntRest = 0;
+
   /** The frozen tundra's white-coated variant — same AI, leashed to the tundra instead, and drops fur (see ARCTIC_FOX_FUR_DROP). */
   readonly arctic: boolean;
 
   constructor(x: number, y: number, arctic = false) {
+    super(x, y, FOX_MOVE_RADIUS);
     this.id = `fx${nextId++}`;
-    this.x = x;
-    this.y = y;
     this.arctic = arctic;
   }
 
@@ -71,6 +65,7 @@ export class ServerFox {
       maxHp: this.maxHp,
       aggro: this.targetId !== null,
       attackSeq: this.attackSeq,
+      windup: this.windupState(),
       ...(this.arctic ? { arctic: true as const } : {}),
     };
   }

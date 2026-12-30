@@ -27,10 +27,12 @@ export const RESOURCE_SCORE: Record<string, number> = {
 
 // Score for killing a mob outright (see the spider/fox/beetle loops in
 // Game.processHarvest) — roughly scaled to each mob's HP (BEETLE_MAX_HP <
-// SPIDER_MAX_HP < FOX_MAX_HP), so the tougher kill is worth more.
-export const SPIDER_KILL_SCORE = 30;
-export const FOX_KILL_SCORE = 40;
-export const BEETLE_KILL_SCORE = 15;
+// SPIDER_MAX_HP < FOX_MAX_HP), so the tougher kill is worth more. Set within
+// reach of FISH_SCORE below, since a fight is riskier than a cast. Rabbits
+// and deer score far less (see PREY).
+export const SPIDER_KILL_SCORE = 120;
+export const FOX_KILL_SCORE = 150;
+export const BEETLE_KILL_SCORE = 60;
 
 /** Flat score for landing a fish, regardless of species/rarity (see Game.tickFishing). */
 export const FISH_SCORE = 200;

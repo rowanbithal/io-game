@@ -147,6 +147,7 @@ import {
   drawSpiderPortrait,
   SPIDER_PORTRAIT_HALF_BLOCKS,
   drawBeetlePortrait,
+  drawPreyPortrait,
   BEETLE_PORTRAIT_HALF_BLOCKS,
   drawFireflyShape,
   FIREFLY_PORTRAIT_HALF_BLOCKS,
@@ -1529,7 +1530,7 @@ export class HUD {
     // Spectating, `me` is someone else — nothing they do is ours to learn from.
     if (!me || state.spectating || !settings.hints) return;
 
-    const covered = this.nearChest !== null || this.chest !== null || this.isMenuOpen() || this.mapSize !== null || this.typing;
+    const covered = this.nearUsable !== null || this.chest !== null || this.isMenuOpen() || this.mapSize !== null || this.typing;
     const hint = this.hints.update(
       dt,
       { me, state, held: this.getSelectedItem(), inventory: this.inventory, nearFire: this.nearFire, nearBench: this.nearBench },
@@ -3132,6 +3133,14 @@ export class HUD {
       ctx.save();
       ctx.translate(px, py);
       drawBeetlePortrait(ctx, block);
+      ctx.restore();
+      return;
+    }
+
+    if (id === 'prey') {
+      ctx.save();
+      ctx.translate(px, py);
+      drawPreyPortrait(ctx, size);
       ctx.restore();
       return;
     }

@@ -9,3 +9,4 @@ export * from './appearance';
 export * from './trade';
 export * from './market';
 export * from './score';
+export * from './mobs';
