@@ -789,13 +789,37 @@ const COG_SHAPE = [
   '....###....',
 ];
 
+const QUESTION_SHAPE = [
+  '...........',
+  '..#######..',
+  '.#########.',
+  '.###...###.',
+  '.......###.',
+  '.....####..',
+  '....####...',
+  '....###....',
+  '...........',
+  '....###....',
+  '....###....',
+];
+
 /** The cog glyph carved into the settings tile. */
 export function drawCarvedCog(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
-  const n = COG_SHAPE.length;
+  drawCarvedShape(ctx, COG_SHAPE, cx, cy, size);
+}
+
+/** The question mark carved into the guide tile. */
+export function drawCarvedQuestion(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
+  drawCarvedShape(ctx, QUESTION_SHAPE, cx, cy, size);
+}
+
+/** A square glyph cut into the board, from rows of '#': lip, outline, then the lit middle. */
+function drawCarvedShape(ctx: CanvasRenderingContext2D, shape: readonly string[], cx: number, cy: number, size: number): void {
+  const n = shape.length;
   const b = Math.max(1, Math.floor(size / n));
   const ox = Math.round(cx - (n * b) / 2);
   const oy = Math.round(cy - (n * b) / 2);
-  const solid = (gx: number, gy: number): boolean => COG_SHAPE[gy]?.[gx] === '#';
+  const solid = (gx: number, gy: number): boolean => shape[gy]?.[gx] === '#';
   const stamp = (fill: string, offY: number, innerOnly = false): void => {
     ctx.fillStyle = fill;
     for (let gy = 0; gy < n; gy++) {

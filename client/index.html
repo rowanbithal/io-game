@@ -51,6 +51,7 @@
     #menu > :nth-child(4) { animation-delay: 0.24s; }
     #menu > :nth-child(5) { animation-delay: 0.32s; }
     #menu > :nth-child(6) { animation-delay: 0.4s; }
+    #menu > :nth-child(7) { animation-delay: 0.48s; }
 
     /* Title, name/Play and hints sit centred in the space above the
        character picker, which is pinned to the bottom of the screen: the two
@@ -191,14 +192,36 @@
 
     .menu-hints {
       display: flex;
-      gap: 2em;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 1em 2em;
+      /* Two tidy rows of three rather than one long line. */
+      max-width: 520px;
       margin-top: 1.8em;
       font-size: 0.75rem;
-      color: rgba(255, 255, 255, 0.45);
+      color: rgba(255, 255, 255, 0.8);
       text-shadow: 0 1px 2px #000;
     }
 
-    .menu-hint { display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
+    .menu-controls {
+      margin: 1.6em 0;
+      font-size: 0.75rem;
+      line-height: 2;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.7);
+      text-shadow: 0 1px 2px #000;
+    }
+    .menu-controls kbd {
+      font: inherit;
+      font-weight: 700;
+      color: #fff;
+      padding: 1px 6px;
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.4);
+    }
+
+    .menu-hint { width: 140px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
     .menu-hint .icon { font-size: 1.5em; }
 
     /* ── Weekly leaderboard ───────────────────────────────────────────────
@@ -403,6 +426,15 @@
       color: rgba(255,255,255,0.5);
     }
 
+    #death-overlay .death-tip {
+      max-width: min(460px, 90vw);
+      margin-bottom: 1.8em;
+      line-height: 1.5;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.85);
+    }
+    #death-overlay .death-tip b { color: #f1c40f; }
+
     #death-overlay .death-continue { cursor: pointer; }
   </style>
 </head>
@@ -424,10 +456,14 @@
     </div>
 
     <div class="menu-hints">
-      <div class="menu-hint"><span class="icon">🌲</span>Gather resources</div>
+      <div class="menu-hint"><span class="icon">🪓</span>Gather and craft</div>
       <div class="menu-hint"><span class="icon">🌙</span>Survive the night</div>
-      <div class="menu-hint"><span class="icon">🍖</span>Don't starve</div>
+      <div class="menu-hint"><span class="icon">🌾</span>Farm your food</div>
+      <div class="menu-hint"><span class="icon">🎣</span>Fish for score</div>
+      <div class="menu-hint"><span class="icon">⚖️</span>Trade and sell</div>
+      <div class="menu-hint"><span class="icon">🗺️</span>Explore the map</div>
     </div>
+    <p class="menu-controls">Move with <kbd>WASD</kbd> · Gather with <kbd>Left-click</kbd> · Full guide in game with <kbd>H</kbd></p>
 
     <!-- Weekly score board — filled in by ui/WeeklyLeaderboard.ts -->
     <div class="menu-card" id="menu-leaderboard">
@@ -472,6 +508,7 @@
       <div class="death-stat"><b id="death-score">0</b><span>Score</span></div>
       <div class="death-stat"><b id="death-time">0s</b><span>Survived</span></div>
     </div>
+    <p class="death-tip"><b>Tip:</b> <span id="death-tip"></span></p>
     <p class="death-continue">Click or press any key to continue</p>
   </div>
 

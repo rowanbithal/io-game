@@ -179,6 +179,7 @@ import {
   drawCarvedBook,
   drawCarvedCog,
   drawCarvedPaw,
+  drawCarvedQuestion,
   drawCarvedStand,
   LEATHER,
   drawLeatherCover,
@@ -187,6 +188,9 @@ import {
 } from './wood';
 import { ANIMALS } from './animals';
 import { recommendRecipes } from './recommend';
+import { GUIDE_PAGES, GuideSection } from './guide';
+import { Hints } from './hints';
+import { drawMapLabels } from './mapLabels';
 import { SettingsMenu } from './SettingsMenu';
 import { settings } from '../settings';
 import { RECIPE_BOOK_CATEGORIES, itemDisplayName, noteFor, describeItem } from './recipeBook';
@@ -438,7 +442,12 @@ const CRAFT_RECOMMENDED = 4;
 // The carved book tile, top-right of the screen. LEADERBOARD_W mirrors
 // drawLeaderboard's own panel width — the tile sits just left of it.
 const LEADERBOARD_W = 180;
+const LEADERBOARD_HEAD = 30;
+const LEADERBOARD_LINE_H = 22;
+const LEADERBOARD_ROWS = 10;
 const BOOK_TILE = 42;
+/** Space either side of a key's name inside its keycap (see drawKeyText). */
+const KEYCAP_PAD = 4;
 
 /** A count short enough for a ledger cell: 1234 stays, 12345 → "12.3k", 1234567 → "1.2m". */
 function formatCount(n: number): string {
@@ -538,6 +547,13 @@ export class HUD {
   private tradeQty = 1;
   /** Which spread of the trading post is open: 0 = crops (berries/wheat), 1 = fish, 2 = market (sell anything for score). */
   private tradeSpread: TradeSpread = 0;
+  // The "How to play" book, and which of GUIDE_PAGES it's open at.
+  private guideOpen = false;
+  private guidePage = 0;
+  /** Which hint is showing, and what the player has already learned — see hints.ts. */
+  readonly hints = new Hints();
+  private lastHintAt = 0;
+  private hintsWereOn: boolean = settings.hints;
   // The settings menu's panel; its corner tile is drawn here (see drawSettingsTile).
   private readonly settingsMenu = new SettingsMenu();
   // Smoothed frame time and when the last frame was drawn, for the FPS counter.
@@ -920,19 +936,23 @@ export class HUD {
     const raining = state.rainOverride ?? naturalRainAt(state.tick / TICK_RATE) > RAINING_THRESHOLD;
     this.rainCapped = !!me && raining && !isInDesert(me.x, me.y) && !isInTundra(me.x, me.y) && !this.nearFire;
 
+    this.drawMapNotes(state, W, H);
     this.drawAirBar(me, W, H);
     this.drawStatBars(me, W, H);
     this.drawHotbar(state.spectating ? me?.held ?? null : undefined, me?.armor ?? null, me?.torch ?? null, me?.backpack ?? null, me?.coat ?? null);
     this.drawPickups();
     this.drawChestPanel(W, H);
     this.drawInteractPrompt(W, H);
+    this.drawHint(state, me, W, H);
     this.drawCrafting(H);
     this.drawSettingsTile(W);
+    this.drawGuideTile(W);
     this.drawBookTile(W);
     this.drawBestiaryTile(W);
     this.drawTradeTile(W);
     this.drawLeaderboard(state, me, W);
-    if (settings.chatLog) this.drawChatLog(W);
+    // The full map's notes take the same space (see drawMapNotes).
+    if (settings.chatLog && this.mapSize === null) this.drawChatLog(W);
     this.drawClock(state, W, H);
     if (settings.minimap) this.drawMinimap(state, me, W, H);
     this.drawFps(W, H);
@@ -943,6 +963,7 @@ export class HUD {
     this.drawRecipeBook(W, H);
     this.drawBestiary(W, H);
     this.drawTradePanel(W, H);
+    this.drawGuide(W, H);
     this.settingsMenu.draw(ctx, W, H, this.pointerX, this.pointerY);
     // Very last, so it sits over everything — including an open book.
     this.drawTooltip(W, H);
@@ -1446,6 +1467,151 @@ export class HUD {
     ctx.fillText(text, W / 2, y + 13);
   }
 
+  // ── Full map ───────────────────────────────────────────────────────────────
+
+  /** Width of the full map while it's open (see Renderer.renderCameraOverview), or null. */
+  setMapSize(size: number | null): void {
+    this.mapSize = size;
+  }
+  private mapSize: number | null = null;
+
+  /** The regions' notes, in whatever room the rest of the HUD leaves around the open map. */
+  private drawMapNotes(state: GameState, W: number, H: number): void {
+    if (this.mapSize === null) return;
+    const size = Math.round(this.mapSize);
+    const map = { x: Math.round((W - size) / 2), y: Math.round((H - size) / 2), w: size, h: size };
+    const right = map.x + size;
+    // Clear of the map's torn paper edge, which spills past its square.
+    const edge = 24;
+    const leftTop = settings.minimap ? 12 + MINIMAP_SIZE + 40 : 12;
+    const leftBottom = this.craftPanel(H).panel.y - 8;
+    const rightTop = Math.max(12 + BOOK_TILE + 34, 12 + LEADERBOARD_HEAD + Math.min(LEADERBOARD_ROWS, state.players.length) * LEADERBOARD_LINE_H + 10);
+    // Above the stat bars, which reach past the map in most windows (see drawStatBars).
+    const rightBottom = H - 78 - 16 - 22 - 6;
+    const tilesLeft = this.tradeButtonRect(W).x - 8;
+    // Centred over the map, so only as wide as fits short of the corner tiles.
+    const topHalf = Math.min(size / 2, tilesLeft - W / 2);
+    drawMapLabels(
+      this.ctx,
+      {
+        map,
+        left: { x: 8, y: leftTop, w: map.x - edge - 8, h: leftBottom - leftTop },
+        right: { x: right + edge, y: rightTop, w: W - 8 - right - edge, h: rightBottom - rightTop },
+        top: { x: W / 2 - topHalf, y: 4, w: topHalf * 2, h: map.y - 14 - 4 },
+        bottom: { x: map.x, y: map.y + size + edge, w: size, h: H - map.y - size - edge },
+      },
+      this.islands,
+    );
+  }
+
+  // ── Hints ──────────────────────────────────────────────────────────────────
+
+  /**
+   * The current hint (see hints.ts) in a plate over the stat bars — the same
+   * spot as "Press C to …", which it gives way to. Turns green for a moment
+   * once the player has done what it says.
+   */
+  private drawHint(state: GameState, me: PlayerState | undefined, W: number, H: number): void {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this.lastHintAt) / 1000);
+    this.lastHintAt = now;
+    // Switching hints off and on again is how a player asks to see them afresh.
+    if (settings.hints && !this.hintsWereOn) this.hints.reset();
+    this.hintsWereOn = settings.hints;
+    // Spectating, `me` is someone else — nothing they do is ours to learn from.
+    if (!me || state.spectating || !settings.hints) return;
+
+    const covered = this.nearChest !== null || this.chest !== null || this.isMenuOpen() || this.mapSize !== null || this.typing;
+    const hint = this.hints.update(
+      dt,
+      { me, state, held: this.getSelectedItem(), inventory: this.inventory, nearFire: this.nearFire, nearBench: this.nearBench },
+      !covered,
+    );
+    if (!hint) return;
+
+    const { ctx } = this;
+    const text = hint.done ? `✓ ${hint.text}` : hint.text;
+    const font = 'bold 13px "Courier New"';
+    const h = 30;
+    const w = Math.ceil(this.keyTextWidth(text, font)) + 28;
+    const x = Math.round((W - w) / 2);
+    const y = H - 78 - 16 - 22 - 16 - 34;
+    ctx.fillStyle = 'rgba(12,14,20,0.8)';
+    this.pill(x, y, w, h, 8);
+    ctx.fill();
+    ctx.strokeStyle = hint.done ? '#7ee787' : 'rgba(241,196,15,0.7)';
+    ctx.lineWidth = 1.5;
+    this.pill(x + 0.5, y + 0.5, w - 1, h - 1, 8);
+    ctx.stroke();
+    this.drawKeyText(text, x + 14, y + h / 2, font, hint.done ? '#7ee787' : '#ffffff', '#f1c40f');
+  }
+
+  /** Splits "Press [M] for…" into its plain runs and its keys. */
+  private keyRuns(text: string): { text: string; key: boolean }[] {
+    return text
+      .split(/(\[[^\]]+\])/)
+      .filter((part) => part !== '')
+      .map((part) => (part.startsWith('[') && part.endsWith(']') ? { text: part.slice(1, -1), key: true } : { text: part, key: false }));
+  }
+
+  /** Width of `text` as drawKeyText draws it. */
+  private keyTextWidth(text: string, font: string): number {
+    this.ctx.font = font;
+    return this.keyRuns(text).reduce((w, r) => w + this.ctx.measureText(r.text).width + (r.key ? KEYCAP_PAD * 2 : 0), 0);
+  }
+
+  /** One line of text, vertically centred on `cy`, with every [key] outlined as a keycap. */
+  private drawKeyText(text: string, x: number, cy: number, font: string, color: string, keyColor: string): void {
+    const { ctx } = this;
+    ctx.font = font;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const run of this.keyRuns(text)) {
+      const w = ctx.measureText(run.text).width;
+      if (run.key) {
+        ctx.strokeStyle = keyColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(Math.round(x) + 0.5, Math.round(cy - 8) + 0.5, Math.round(w + KEYCAP_PAD * 2) - 1, 15);
+        ctx.fillStyle = keyColor;
+        ctx.fillText(run.text, x + KEYCAP_PAD, cy + 1);
+        x += w + KEYCAP_PAD * 2;
+      } else {
+        ctx.fillStyle = color;
+        ctx.fillText(run.text, x, cy + 1);
+        x += w;
+      }
+    }
+  }
+
+  /** Word-wraps like wrapText, but measuring keycaps and never splitting one. */
+  private wrapKeyText(text: string, font: string, maxW: number): string[] {
+    const words = text.match(/\[[^\]]+\]\S*|\S+/g) ?? [];
+    const lines: string[] = [];
+    let line = '';
+    for (const word of words) {
+      const longer = line ? `${line} ${word}` : word;
+      if (line && this.keyTextWidth(longer, font) > maxW) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = longer;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  /** The chat box is open — it sits where hints do. */
+  setTyping(typing: boolean): void {
+    this.typing = typing;
+  }
+  private typing = false;
+
+  /** Whether any full-screen panel is open. */
+  private isMenuOpen(): boolean {
+    return this.bookOpen || this.bestiaryOpen || this.tradeOpen || this.guideOpen || this.settingsMenu.isOpen();
+  }
+
   // ── Tooltips ───────────────────────────────────────────────────────────────
 
   /**
@@ -1456,7 +1622,7 @@ export class HUD {
   private drawTooltip(W: number, H: number): void {
     const x = this.pointerX;
     const y = this.pointerY;
-    if (x < 0 || this.draggingIndex !== null || this.settingsMenu.isOpen()) return;
+    if (x < 0 || this.draggingIndex !== null || this.settingsMenu.isOpen() || this.guideOpen) return;
 
     let itemId: string | null = null;
     let count: number | null = null;
@@ -1690,10 +1856,16 @@ export class HUD {
     };
   }
 
-  /** Screen rect of the carved book tile — just left of the settings tile, same size. */
-  private bookButtonRect(W: number): Rect {
+  /** Screen rect of the guide's tile — just left of the settings tile, same size. */
+  private guideButtonRect(W: number): Rect {
     const cog = this.settingsButtonRect(W);
     return { x: cog.x - 8 - BOOK_TILE, y: cog.y, w: BOOK_TILE, h: BOOK_TILE };
+  }
+
+  /** Screen rect of the carved book tile — just left of the guide tile, same size. */
+  private bookButtonRect(W: number): Rect {
+    const guide = this.guideButtonRect(W);
+    return { x: guide.x - 8 - BOOK_TILE, y: guide.y, w: BOOK_TILE, h: BOOK_TILE };
   }
 
   /**
@@ -1980,6 +2152,7 @@ export class HUD {
     this.bookOpen = false;
     this.bestiaryOpen = false;
     this.tradeOpen = false;
+    this.guideOpen = false;
     this.settingsMenu.show();
   }
 
@@ -2040,6 +2213,7 @@ export class HUD {
     if (this.bookOpen) {
       this.bestiaryOpen = false;
       this.tradeOpen = false;
+      this.guideOpen = false;
       this.settingsMenu.close();
     }
   }
@@ -2467,7 +2641,7 @@ export class HUD {
   handleRecipeBookClick(x: number, y: number): boolean {
     const button = this.bookButtonRect(this.canvas.width);
     if (rectHas(button, x, y)) {
-      this.bookOpen = !this.bookOpen;
+      this.toggleRecipeBook();
       return true;
     }
     if (!this.bookOpen) return false;
@@ -2533,6 +2707,139 @@ export class HUD {
     );
   }
 
+  // ── How to play ────────────────────────────────────────────────────────────
+  // The guide: one bookmark and one two-page spread per entry in GUIDE_PAGES,
+  // in the same leather book as the others. All of its words live in guide.ts.
+
+  /** Opens/closes the guide. Opening it closes the other full-screen panels. */
+  toggleGuide(): void {
+    this.guideOpen = !this.guideOpen;
+    if (!this.guideOpen) return;
+    this.bookOpen = false;
+    this.bestiaryOpen = false;
+    this.tradeOpen = false;
+    this.settingsMenu.close();
+    this.hints.did('guide');
+  }
+
+  closeGuide(): void {
+    this.guideOpen = false;
+  }
+
+  private drawGuideTile(W: number): void {
+    const { ctx } = this;
+    const t = this.guideButtonRect(W);
+    woodTile(ctx, t.x, t.y, t.w, t.h, { radius: 6, seed: 67, hover: this.pointerInside(t.x, t.y, t.w, t.h), active: this.guideOpen });
+    drawCarvedQuestion(ctx, t.x + t.w / 2, t.y + t.h / 2 - 1, t.w - 8);
+    this.drawTileLabel(t, 'Guide', 'H');
+  }
+
+  private guideLayout(W: number, H: number): ReturnType<HUD['bookFrame']> & { tabs: Rect[] } {
+    const tabsH = 26;
+    const f = this.bookFrame(W, H, 900, 580, 40, tabsH);
+    const inset = 26;
+    const gap = 4;
+    const n = GUIDE_PAGES.length;
+    const w = (f.panel.w - inset * 2 - gap * (n - 1)) / n;
+    const tabs = GUIDE_PAGES.map((_, i) => ({ x: f.panel.x + inset + i * (w + gap), y: f.panel.y - tabsH, w, h: tabsH + 6 }));
+    return { ...f, tabs };
+  }
+
+  private drawGuide(W: number, H: number): void {
+    if (!this.guideOpen) return;
+    const { ctx } = this;
+    const { panel, close, prev, next, left, right, tabs } = this.guideLayout(W, H);
+    const page = GUIDE_PAGES[this.guidePage];
+
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, 0, W, H);
+    tabs.forEach((t, i) => this.drawBookmark(t, GUIDE_PAGES[i].name, i === this.guidePage));
+    drawLeatherCover(ctx, panel.x, panel.y, panel.w, panel.h, { seed: 53 });
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 18px "Courier New"';
+    ctx.fillStyle = LEATHER.stitch;
+    ctx.fillText(page.name.toUpperCase(), panel.x + panel.w / 2, panel.y + 28);
+    ctx.font = 'italic 11px "Courier New"';
+    ctx.fillText(page.tagline, panel.x + panel.w / 2, panel.y + 47);
+
+    this.drawBookSpread(left, right, 31 + this.guidePage * 2);
+    this.drawGuideSections(left, page.left);
+    this.drawGuideSections(right, page.right);
+
+    this.drawLeatherButton(close, '✕');
+    this.drawLeatherButton(prev, '‹', { font: 'bold 14px "Courier New"' });
+    this.drawLeatherButton(next, '›', { font: 'bold 14px "Courier New"' });
+    ctx.font = '10px "Courier New"';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = LEATHER.stitch;
+    ctx.fillText(`${this.guidePage + 1} / ${GUIDE_PAGES.length}`, panel.x + panel.w / 2, prev.y + prev.h / 2 + 1);
+    this.drawBookHint(panel, prev.y, prev.x, 'Click a bookmark to change page. H or Esc closes.');
+  }
+
+  /** One page's sections, in the largest text that fits the page. */
+  private drawGuideSections(page: Rect, sections: GuideSection[]): void {
+    const { ctx } = this;
+    const pad = 18;
+    const w = page.w - pad * 2;
+    let size = 13;
+    let wrapped: { heading: string; lines: string[][] }[] = [];
+    let lineH = 0;
+    for (; ; size--) {
+      const font = `${size}px "Courier New"`;
+      lineH = size + 6;
+      wrapped = sections.map((s) => ({ heading: s.heading, lines: s.lines.map((l) => this.wrapKeyText(l, font, w)) }));
+      const h = wrapped.reduce((sum, s) => sum + 40 + s.lines.reduce((n, l) => n + l.length * lineH + 5, 0), 0);
+      if (h <= page.h - 12 || size <= 9) break;
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(page.x, page.y, page.w, page.h);
+    ctx.clip();
+    const x = page.x + pad;
+    let y = page.y + 24;
+    for (const s of wrapped) {
+      ctx.font = `bold ${size + 1}px "Courier New"`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = LEATHER.ink;
+      ctx.fillText(s.heading, x, y);
+      ctx.globalAlpha = 0.4;
+      ctx.fillRect(x, Math.round(y + 10), w, 1);
+      ctx.globalAlpha = 1;
+      y += 26;
+      for (const item of s.lines) {
+        for (const line of item) {
+          this.drawKeyText(line, x, y, `${size}px "Courier New"`, LEATHER.ink, LEATHER.coverDark);
+          y += lineH;
+        }
+        y += 5;
+      }
+      y += 14;
+    }
+    ctx.restore();
+  }
+
+  /** The guide's tile, and every click while it's open. Returns true when the click was spent. */
+  handleGuideClick(x: number, y: number): boolean {
+    const W = this.canvas.width;
+    if (rectHas(this.guideButtonRect(W), x, y)) {
+      this.toggleGuide();
+      return true;
+    }
+    if (!this.guideOpen) return false;
+    const { panel, close, prev, next, tabs } = this.guideLayout(W, this.canvas.height);
+    const n = GUIDE_PAGES.length;
+    const tab = tabs.findIndex((t) => rectHas(t, x, y));
+    if (tab >= 0) this.guidePage = tab;
+    else if (rectHas(close, x, y) || !rectHas(panel, x, y)) this.guideOpen = false;
+    else if (rectHas(prev, x, y)) this.guidePage = (this.guidePage + n - 1) % n;
+    else if (rectHas(next, x, y)) this.guidePage = (this.guidePage + 1) % n;
+    return true;
+  }
+
   // ── Animal compendium ──────────────────────────────────────────────────────
   // A field-journal-styled book (leather cover, cream pages — see wood.ts's
   // LEATHER chrome) describing the game's fauna, one animal per page-spread.
@@ -2545,6 +2852,7 @@ export class HUD {
     if (this.bestiaryOpen) {
       this.bookOpen = false;
       this.tradeOpen = false;
+      this.guideOpen = false;
       this.settingsMenu.close();
     }
   }
@@ -2903,6 +3211,7 @@ export class HUD {
     this.closeRecipeBook();
     this.closeBestiary();
     this.closeTrade();
+    this.closeGuide();
     this.closeChest();
     this.closeSettings();
     this.craftListOpen = false;
@@ -2923,7 +3232,9 @@ export class HUD {
     if (this.tradeOpen) {
       this.bookOpen = false;
       this.bestiaryOpen = false;
+      this.guideOpen = false;
       this.settingsMenu.close();
+      this.hints.did('trade');
       this.qtyInput.value = String(this.tradeQty);
     }
   }
@@ -3691,16 +4002,16 @@ export class HUD {
   private drawLeaderboard(state: GameState, me: PlayerState | undefined, W: number): void {
     const top10 = [...state.players]
       .sort((a, b) => b.score - a.score)
-      .slice(0, 10);
+      .slice(0, LEADERBOARD_ROWS);
 
     const { ctx } = this;
-    const panelW = 180;
-    const lineH = 22;
+    const panelW = LEADERBOARD_W;
+    const lineH = LEADERBOARD_LINE_H;
     const px = W - panelW - 12;
     const py = 12;
 
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    this.pill(px, py, panelW, 30 + top10.length * lineH, 6);
+    this.pill(px, py, panelW, LEADERBOARD_HEAD + top10.length * lineH, 6);
     ctx.fill();
 
     ctx.font = 'bold 11px "Courier New"';
