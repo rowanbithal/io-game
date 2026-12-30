@@ -240,6 +240,20 @@ import {
   TREASURE_REFILL_SECONDS,
   RAIN_CAMPFIRE_BURN_MULTIPLIER,
   RAIN_MAX_TEMPERATURE,
+  BARRIER_MAX_HP,
+  BARRIER_LINK_DISTANCE,
+  BARRIER_OWNER_DAMAGE_MULTIPLIER,
+  CAMPFIRE_FUEL_WOOD,
+  CAMPFIRE_FUEL_RADIUS,
+  FuelRequest,
+  stormAt,
+  stormKindAt,
+  nextStormStart,
+  isStormSheltered,
+  STORM_WARNING,
+  STORM_SPEED_MULTIPLIER,
+  BLIZZARD_COLD_MULTIPLIER,
+  SANDSTORM_THIRST_MULTIPLIER,
   ChestOpenRequest,
   ChestMoveRequest,
   ChestPayload,
@@ -851,14 +865,12 @@ export class Game {
 
     const structure = new ServerStructure(recipe.placeAs, x, y, id);
     this.structures.push(structure);
-    // Only a wall needs to be stamped into the fox nav grid — it's the one
+    // Only a barrier needs to be stamped into the fox nav grid — it's the one
     // structure big and solid enough that a fox routing straight through
     // where it now stands would visibly clip it before the physical push-out
     // (see pushOutOfStructures) ever caught it. A campfire/bench is small
     // enough that bumping and settling beside it, same as always, is fine.
-    if (structure.type === 'wall') {
-      this.world.addNavObstacle(structure.id, structure.x, structure.y, STRUCTURE_COLLISION_RADIUS.wall);
-    }
+    this.updateBarriers();
     this.sendInventory(player, `${recipe.name} placed`);
   }
 
@@ -1050,7 +1062,42 @@ export class Game {
   /** Splices out structure `index`, undoing whatever handlePlace set up for it. */
   private removeStructure(index: number): void {
     const [structure] = this.structures.splice(index, 1);
-    if (structure.type === 'wall') this.world.removeNavObstacle(structure.id);
+    if (BARRIER_MAX_HP[structure.type]) this.updateBarriers();
+  }
+
+  /** Pairs of barriers too close to walk between — see BARRIER_LINK_DISTANCE. Kept by updateBarriers. */
+  private barrierLinks: [ServerStructure, ServerStructure][] = [];
+  /** Everything updateBarriers last stamped into the nav grid, by obstacle id. */
+  private readonly barrierNavIds = new Set<string>();
+
+  /**
+   * Works out afresh which barriers are linked and what they block for
+   * pathfinding. Call whenever a barrier is placed, removed, or changes
+   * whether it's solid — rare next to how often the links are read.
+   */
+  private updateBarriers(): void {
+    const barriers = this.structures.filter((s) => BARRIER_MAX_HP[s.type] && s.solid);
+    this.barrierLinks = [];
+    const wanted = new Map<string, { x: number; y: number; radius: number }>();
+    barriers.forEach((a, i) => {
+      wanted.set(a.id, { x: a.x, y: a.y, radius: STRUCTURE_COLLISION_RADIUS[a.type] });
+      for (const b of barriers.slice(i + 1)) {
+        if (Math.hypot(a.x - b.x, a.y - b.y) >= BARRIER_LINK_DISTANCE) continue;
+        this.barrierLinks.push([a, b]);
+        const radius = Math.min(STRUCTURE_COLLISION_RADIUS[a.type], STRUCTURE_COLLISION_RADIUS[b.type]);
+        wanted.set(`${a.id}|${b.id}`, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, radius });
+      }
+    });
+    for (const id of this.barrierNavIds) {
+      if (wanted.has(id)) continue;
+      this.world.removeNavObstacle(id);
+      this.barrierNavIds.delete(id);
+    }
+    for (const [id, o] of wanted) {
+      if (this.barrierNavIds.has(id)) continue;
+      this.world.addNavObstacle(id, o.x, o.y, o.radius);
+      this.barrierNavIds.add(id);
+    }
   }
 
   /** Removes everything a given player built — see checkDeath. */
@@ -1430,7 +1477,7 @@ export class Game {
       // last five, and the heading shouldn't scroll away.
       this.sendSystem(player, 'Commands: /help, /day, /night, /rain, /camera');
       this.sendSystem(player, '/spectate <name>, /unspectate');
-      if (process.env.DEV_COMMANDS === '1') this.sendSystem(player, 'Dev: /tp <x> <y>, /give <item> [amount]');
+      if (process.env.DEV_COMMANDS === '1') this.sendSystem(player, 'Dev: /tp <x> <y>, /give <item> [amount], /storm');
       return;
     }
 
@@ -1455,6 +1502,15 @@ export class Game {
         } else {
           this.sendSystem(player, 'Usage: /tp <x> <y>');
         }
+        return;
+      }
+      if (cmd === 'storm') {
+        // Storms run off the tick counter alone, so skipping to just before
+        // the next one is just winding that on.
+        const kind = stormKindAt(player.x, player.y) ?? 'sandstorm';
+        const start = nextStormStart(kind, this.tick / TICK_RATE + STORM_WARNING);
+        this.tick = Math.ceil((start - STORM_WARNING) * TICK_RATE);
+        this.sendSystem(player, `Skipped to the next ${kind}`);
         return;
       }
       if (cmd === 'give') {
@@ -1540,6 +1596,31 @@ export class Game {
     }
     this.openChests.set(player.id, chest.id);
     this.sendChest(player, chest);
+  }
+
+  /** Puts wood on a campfire in reach, keeping it burning longer. Anyone can stoke anyone's fire. */
+  handleFuel(id: string, { structureId }: FuelRequest): void {
+    if (this.spectators.has(id)) return;
+    const player = this.players.get(id);
+    const inv = this.inventories.get(id);
+    if (!player || !inv) return;
+    const fire = this.structures.find((s) => s.id === structureId && s.type === 'campfire');
+    if (!fire || Math.hypot(fire.x - player.x, fire.y - player.y) > CAMPFIRE_FUEL_RADIUS) return;
+
+    const have = inv.get('wood') ?? 0;
+    if (have < 1) {
+      this.sendInventory(player, 'No wood to add');
+      return;
+    }
+    const wood = fire.fuelRoom(Math.min(have, CAMPFIRE_FUEL_WOOD));
+    if (wood < 1) {
+      this.sendInventory(player, 'The fire is fully stoked');
+      return;
+    }
+    fire.addFuel(wood);
+    if (have - wood > 0) inv.set('wood', have - wood);
+    else inv.delete('wood');
+    this.sendInventory(player, `Added ${wood} wood to the fire`);
   }
 
   private lootTreasure(player: ServerPlayer, inv: Map<string, number>, chest: ServerStructure): void {
@@ -1889,13 +1970,17 @@ export class Game {
 
     // Update each player
     for (const player of this.players.values()) {
-      const speedMultiplier = this.getSpeedMultiplier(player) * (player.speedy > 0 ? SPEEDY_MULTIPLIER : 1);
+      const speedMultiplier =
+        this.getSpeedMultiplier(player) *
+        (player.speedy > 0 ? SPEEDY_MULTIPLIER : 1) *
+        (1 - (1 - STORM_SPEED_MULTIPLIER) * this.stormOn(player));
       const thirstMultiplier = this.getThirstMultiplier(player);
       const inWater = this.world.isInWater(player.x, player.y);
       const maxTemperature = this.isRainingAt(player.x, player.y) ? RAIN_MAX_TEMPERATURE : 100;
       const cold = {
         tundra: isInTundra(player.x, player.y),
         protection: this.coatOf(player) ? FUR_COAT_COLD_REDUCTION : 0,
+        chill: 1 + (BLIZZARD_COLD_MULTIPLIER - 1) * this.stormOn(player, 'blizzard'),
       };
       player.update(dt, isDay, speedMultiplier, this.isNearFire(player), inWater, thirstMultiplier, maxTemperature, cold);
       this.refillWateringCan(player, inWater);
@@ -1945,7 +2030,26 @@ export class Game {
 
   /** Thirst drains faster in the desert's heat — see DESERT_THIRST_MULTIPLIER. */
   private getThirstMultiplier(player: ServerPlayer): number {
-    return isInDesert(player.x, player.y) && player.cooling <= 0 ? DESERT_THIRST_MULTIPLIER : 1;
+    const heat = isInDesert(player.x, player.y) && player.cooling <= 0 ? DESERT_THIRST_MULTIPLIER : 1;
+    return heat * (1 + (SANDSTORM_THIRST_MULTIPLIER - 1) * this.stormOn(player, 'sandstorm'));
+  }
+
+  /** Storm strength (0..1) at a spot, shelter or not — only ever in the desert and the tundra. */
+  private stormStrengthAt(x: number, y: number): number {
+    const kind = stormKindAt(x, y);
+    return kind ? stormAt(kind, this.tick / TICK_RATE)?.strength ?? 0 : 0;
+  }
+
+  /** How hard a storm (of `kind`, or any) is hitting a player: 0 in calm weather or shelter — see isStormSheltered. */
+  private stormOn(player: ServerPlayer, kind?: 'sandstorm' | 'blizzard'): number {
+    if (kind && stormKindAt(player.x, player.y) !== kind) return 0;
+    const strength = this.stormStrengthAt(player.x, player.y);
+    return strength > 0 && !isStormSheltered(player.x, player.y, this.structures) ? strength : 0;
+  }
+
+  /** Storms slow the animals out in them just as much, so they're no deadlier to run from. */
+  private stormMobSpeed(x: number, y: number): number {
+    return 1 - (1 - STORM_SPEED_MULTIPLIER) * this.stormStrengthAt(x, y);
   }
 
   /**
@@ -2022,6 +2126,29 @@ export class Game {
       x = clamp(x + nx * push, radius, MAP_SIZE - radius);
       y = clamp(y + ny * push, radius, MAP_SIZE - radius);
     }
+
+    // The strip between two linked barriers is as solid as they are: push
+    // straight out of whichever side of it the body is on. A few passes, so
+    // being pushed off one strip into its neighbour at a corner settles.
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (const [a, b] of this.barrierLinks) {
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const len = Math.hypot(abx, aby);
+        const t = clamp(((x - a.x) * abx + (y - a.y) * aby) / (len * len), 0, 1);
+        const dx = x - (a.x + abx * t);
+        const dy = y - (a.y + aby * t);
+        const dist = Math.hypot(dx, dy);
+        const minDist = radius + Math.min(STRUCTURE_COLLISION_RADIUS[a.type], STRUCTURE_COLLISION_RADIUS[b.type]);
+        if (dist >= minDist - 0.001) continue;
+        const [nx, ny] = dist > 0.001 ? [dx / dist, dy / dist] : [-aby / len, abx / len];
+        x = clamp(x + nx * (minDist - dist), radius, MAP_SIZE - radius);
+        y = clamp(y + ny * (minDist - dist), radius, MAP_SIZE - radius);
+        moved = true;
+      }
+      if (!moved) break;
+    }
     return { x, y };
   }
 
@@ -2084,6 +2211,21 @@ export class Game {
       if (this.inSwingRange(player, r.x, r.y, resourceInteractRadius(r))) targets.push(r);
     }
     return targets;
+  }
+
+  /**
+   * Every barrier this swing should wear down. Someone else's always counts;
+   * your own only when the swing hit nothing else (`hitOther`), so fighting or
+   * chopping beside your own wall never chips it. Bots leave them all alone.
+   */
+  private findBarrierTargets(player: ServerPlayer, hitOther: boolean): ServerStructure[] {
+    if (this.isBot(player.id)) return [];
+    return this.structures.filter(
+      (s) =>
+        s.hp !== null &&
+        !(hitOther && s.ownerId === player.id) &&
+        this.inSwingRange(player, s.x, s.y, STRUCTURE_COLLISION_RADIUS[s.type]),
+    );
   }
 
   /** Every spider within swing range. */
@@ -2202,16 +2344,15 @@ export class Game {
     const beetleTargets = this.findBeetleTargets(player);
     const playerTargets = this.findPlayerTargets(player);
     const farmTargets = this.findFarmPlotsInRange(player, true);
-    if (
-      targets.length === 0 &&
-      spiderTargets.length === 0 &&
-      foxTargets.length === 0 &&
-      beetleTargets.length === 0 &&
-      playerTargets.length === 0 &&
-      farmTargets.length === 0
-    ) {
-      return;
-    }
+    const hitOther =
+      targets.length > 0 ||
+      spiderTargets.length > 0 ||
+      foxTargets.length > 0 ||
+      beetleTargets.length > 0 ||
+      playerTargets.length > 0 ||
+      farmTargets.length > 0;
+    const barrierTargets = this.findBarrierTargets(player, hitOther);
+    if (!hitOther && barrierTargets.length === 0) return;
 
     const inv = this.inventories.get(player.id)!;
     const allDrops: { type: string; count: number }[] = [];
@@ -2287,6 +2428,20 @@ export class Game {
     // it applies the multiplier itself, since a strike only earns a share of
     // the resource's total and the two have to be scaled together.
     const yieldMultiplier = (dropType: string): number => toolBonus?.[dropType] ?? 1;
+
+    // An axe is the tool for a barrier — it bites by its wood bonus. Whoever
+    // built it brings it down far quicker, and gets it back.
+    for (const barrier of barrierTargets) {
+      const own = barrier.ownerId === player.id;
+      const damage = HARVEST_DAMAGE * yieldMultiplier('wood') * (own ? BARRIER_OWNER_DAMAGE_MULTIPLIER : 1);
+      barrier.hp = Math.max(0, (barrier.hp ?? 0) - damage);
+      if (barrier.hp > 0) continue;
+      const index = this.structures.indexOf(barrier);
+      if (index >= 0) this.removeStructure(index);
+      if (!own) continue;
+      if (this.gainItem(player, inv, barrier.type, 1) > 0) allDrops.push({ type: barrier.type, count: 1 });
+      else this.addDroppedItem(barrier.type, 1, barrier.x, barrier.y, player.id); // no room — it's on the ground
+    }
 
     for (const resource of targets) {
       if (resource.type === 'gold' && !canMineGold) continue; // wrong (or no) tool — the swing lands but does nothing
@@ -2969,7 +3124,7 @@ export class Game {
     const dist = Math.hypot(dx, dy) || 0.001;
     fox.angle = Math.atan2(dy, dx);
 
-    const speed = FOX_SPEED * this.foxSpeedMultiplier(fox);
+    const speed = FOX_SPEED * this.foxSpeedMultiplier(fox) * this.stormMobSpeed(fox.x, fox.y);
     fox.x = clamp(fox.x + (dx / dist) * speed * dt, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
     fox.y = clamp(fox.y + (dy / dist) * speed * dt, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
 
@@ -3206,7 +3361,7 @@ export class Game {
     const dist = Math.hypot(dx, dy) || 0.001;
     beetle.angle = Math.atan2(dy, dx);
 
-    const speed = BEETLE_SPEED * this.beetleSpeedMultiplier(beetle);
+    const speed = BEETLE_SPEED * this.beetleSpeedMultiplier(beetle) * this.stormMobSpeed(beetle.x, beetle.y);
     beetle.x = clamp(beetle.x + (dx / dist) * speed * dt, BEETLE_RADIUS, MAP_SIZE - BEETLE_RADIUS);
     beetle.y = clamp(beetle.y + (dy / dist) * speed * dt, BEETLE_RADIUS, MAP_SIZE - BEETLE_RADIUS);
 

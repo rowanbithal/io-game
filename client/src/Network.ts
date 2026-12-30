@@ -169,6 +169,11 @@ export class Network {
     this.socket.emit('chestOpen', { structureId });
   }
 
+  /** Adds wood to a campfire in reach — see Game.handleFuel. */
+  fuelFire(structureId: string): void {
+    this.socket.emit('fuel', { structureId });
+  }
+
   moveChestItem(structureId: string, itemId: string, count: number, toChest: boolean): void {
     this.socket.emit('chestMove', { structureId, itemId, count, toChest });
   }

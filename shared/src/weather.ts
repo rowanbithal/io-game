@@ -1,5 +1,6 @@
-import { clamp01, smoothstep } from './biome';
-import { DAY_DURATION } from './constants';
+import { clamp01, isInDesert, isInTundra, smoothstep } from './biome';
+import { BARRIER_MAX_HP, CAMPFIRE_WARMTH_RADIUS, DAY_DURATION } from './constants';
+import { StructureType } from './types';
 import { sunHeightAt } from './daycycle';
 
 // ── Weather ──────────────────────────────────────────────────────────────────
@@ -137,4 +138,91 @@ export function lightningInSlot(slot: number): LightningStrike | null {
     flickers: hash1(slot * 5 + 70003) < 0.6 ? 2 : 1,
     thunderDelay: 0.5 + hash1(slot * 5 + 70004) * 1.5,
   };
+}
+
+// ── Biome storms ─────────────────────────────────────────────────────────────
+// The desert gets sandstorms and the tundra blizzards. Like the rain, when
+// they blow is a pure function of game time, so the server (which slows and
+// chills players) and every client (which draws them and warns of them) agree
+// without a message being sent. Each biome's time is cut into STORM_CYCLE-long
+// cycles; each cycle holds one storm, at a hashed moment inside it, or none.
+
+export type StormKind = 'sandstorm' | 'blizzard';
+
+/** Seconds per storm cycle — at most one storm in each. */
+export const STORM_CYCLE = 200;
+/** Chance a cycle has a storm in it. */
+const STORM_CHANCE = 0.6;
+/** Seconds a storm lasts, building and easing included. */
+export const STORM_DURATION = 45;
+/** Seconds a storm takes to build to full strength, and to ease off again. */
+const STORM_RAMP = 6;
+/** Seconds of warning players in the biome get before one hits. */
+export const STORM_WARNING = 15;
+
+/** Movement speed multiplier at a storm's full strength, out in the open. */
+export const STORM_SPEED_MULTIPLIER = 0.7;
+/** How many times faster a full blizzard drains warmth, out in the open. */
+export const BLIZZARD_COLD_MULTIPLIER = 2;
+/** How many times faster a full sandstorm drains thirst, out in the open. */
+export const SANDSTORM_THIRST_MULTIPLIER = 1.5;
+/** How close to a standing barrier (see BARRIER_MAX_HP) counts as sheltering behind it. */
+export const STORM_SHELTER_RADIUS = 70;
+
+export interface StormStatus {
+  kind: StormKind;
+  /** 0..1 — 0 while it's only on its way. */
+  strength: number;
+  /** Seconds until it hits, 0 once it has. */
+  startsIn: number;
+  /** Seconds until it's over. */
+  endsIn: number;
+}
+
+/** When cycle `cycle`'s storm of this kind starts, in game seconds, or null if that cycle is calm. */
+function stormStart(kind: StormKind, cycle: number): number | null {
+  const salt = kind === 'sandstorm' ? 31001 : 52001;
+  if (hash1(cycle * 11 + salt) >= STORM_CHANCE) return null;
+  // Kept clear of both ends of the cycle, so the warning and the storm both
+  // fit inside it and two storms never run together.
+  const room = STORM_CYCLE - STORM_WARNING - STORM_DURATION;
+  return cycle * STORM_CYCLE + STORM_WARNING + hash1(cycle * 11 + salt + 1) * room;
+}
+
+/** The storm blowing (or about to — see STORM_WARNING) at a moment in game time, or null. */
+export function stormAt(kind: StormKind, seconds: number): StormStatus | null {
+  const start = stormStart(kind, Math.floor(seconds / STORM_CYCLE));
+  if (start === null) return null;
+  const age = seconds - start;
+  if (age < -STORM_WARNING || age >= STORM_DURATION) return null;
+  return {
+    kind,
+    strength: smoothstep(clamp01(Math.min(age, STORM_DURATION - age) / STORM_RAMP)),
+    startsIn: Math.max(0, -age),
+    endsIn: STORM_DURATION - age,
+  };
+}
+
+/** When the next storm of this kind starts after `seconds`, in game seconds. */
+export function nextStormStart(kind: StormKind, seconds: number): number {
+  for (let cycle = Math.floor(seconds / STORM_CYCLE); ; cycle++) {
+    const start = stormStart(kind, cycle);
+    if (start !== null && start > seconds) return start;
+  }
+}
+
+/** Which kind of storm can blow at a spot, or null outside the two storm biomes. */
+export function stormKindAt(x: number, y: number): StormKind | null {
+  if (isInDesert(x, y)) return 'sandstorm';
+  if (isInTundra(x, y)) return 'blizzard';
+  return null;
+}
+
+/** True beside a lit campfire or a standing barrier — out of the storm's reach. */
+export function isStormSheltered(x: number, y: number, structures: Iterable<{ type: StructureType; x: number; y: number; solid?: boolean }>): boolean {
+  for (const s of structures) {
+    const reach = s.type === 'campfire' ? CAMPFIRE_WARMTH_RADIUS : BARRIER_MAX_HP[s.type] && s.solid !== false ? STORM_SHELTER_RADIUS : 0;
+    if (reach > 0 && Math.hypot(s.x - x, s.y - y) <= reach) return true;
+  }
+  return false;
 }

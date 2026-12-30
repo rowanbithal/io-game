@@ -1,4 +1,4 @@
-import { StructureState, StructureType, CAMPFIRE_LIFETIME } from '@io-game/shared';
+import { StructureState, StructureType, CAMPFIRE_LIFETIME, CAMPFIRE_MAX_LIFE, CAMPFIRE_SECONDS_PER_WOOD, BARRIER_MAX_HP } from '@io-game/shared';
 
 /** Owner id for structures the world itself places (island treasure chests) — never matches a player. */
 export const WORLD_OWNER = '__world__';
@@ -34,6 +34,10 @@ export class ServerStructure {
   /** Treasure chests only: seconds until it refills after being looted, 0 while full. */
   refillRemaining = 0;
 
+  /** Barriers only: health left (see BARRIER_MAX_HP), or null for everything that can't be broken. */
+  hp: number | null;
+  readonly maxHp: number | null;
+
   /** Seconds since this was placed — sent for walls so the client can weather them (see StructureState.age). */
   private age = 0;
 
@@ -44,12 +48,30 @@ export class ServerStructure {
     this.y = y;
     this.ownerId = ownerId;
     this.life = STRUCTURE_LIFETIME[type] ?? null;
+    this.maxHp = BARRIER_MAX_HP[type] ?? null;
+    this.hp = this.maxHp;
     this.storage = type === 'chest' ? new Map() : null;
   }
 
   /** A treasure chest that's been looted and hasn't refilled yet. */
   get looted(): boolean {
     return this.refillRemaining > 0;
+  }
+
+  /** Whether this barrier is blocking the way right now — a plain wall always is. */
+  get solid(): boolean {
+    return true;
+  }
+
+  /** How many of `wood` pieces would still fit on this fire, 0 for anything that isn't one. */
+  fuelRoom(wood: number): number {
+    if (this.type !== 'campfire' || this.life === null) return 0;
+    return Math.min(wood, Math.max(0, Math.floor((CAMPFIRE_MAX_LIFE - this.life) / CAMPFIRE_SECONDS_PER_WOOD)));
+  }
+
+  /** Burns `wood` more pieces' worth (see fuelRoom, which says how many fit). */
+  addFuel(wood: number): void {
+    if (this.life !== null) this.life += wood * CAMPFIRE_SECONDS_PER_WOOD;
   }
 
   /** Returns true when this structure's time runs out this frame. */
@@ -66,6 +88,10 @@ export class ServerStructure {
     if (this.type === 'treasure_chest') state.opened = this.looted;
     // Whole seconds — walls only, the one structure that visibly weathers.
     if (this.type === 'wall') state.age = Math.floor(this.age);
+    if (this.hp !== null && this.maxHp !== null) {
+      state.hp = this.hp;
+      state.maxHp = this.maxHp;
+    }
     // Flagged for its first second so clients can pop it into place.
     if (this.age < 1) state.fresh = true;
     return state;

@@ -153,12 +153,25 @@ pick it with a swing. Every seed recipe turns 3 of the crop into 3 seeds.
 Holding the hoe tills up to 180 away (110 for placing anything else) and picks
 ripe crops up to 120 away (65 for any other swing). It hits nothing else further off.
 
+## 8. Walls, campfires and storms
+
+| Thing | Value |
+|---|---|
+| Wall health | 600 (`BARRIER_MAX_HP`); 20 bare-handed swings, fewer with an axe (its wood bonus applies), swords get no bonus |
+| Hitting your own wall | counts 4×, only when the swing hits nothing else; you get the wall back |
+| Gap between walls | solid when their centres are under 92 units apart (`BARRIER_LINK_DISTANCE`) |
+| Adding wood to a fire | C, up to 5 wood a press, +3 s each, up to 180 s of burning |
+| Storm timing | 60% chance in every 200 s, lasts 45 s, 15 s of warning, separately for each biome |
+| Sandstorm (desert) | 0.7× speed, 1.5× thirst, short sight |
+| Blizzard (tundra) | 0.7× speed, 2× cold, short sight |
+| Shelter | by a lit campfire (190 units) or within 70 units of a wall: no slowdown, thirst or extra cold |
+
 ## 8. Chat commands
 
 Anyone can use `/help` (lists the commands), `/day` and `/night` (jump the
 shared clock to just after sunrise/sunset, announced to everyone), `/rain`,
 `/spectate <name>` / `/unspectate` and `/camera`. The testing helpers
-`/tp x y` and `/give item n` only work when the server is started with
+`/tp x y`, `/give item n` and `/storm` (skip to the next storm) only work when the server is started with
 `DEV_COMMANDS=1`.
 
 ## Fishing
