@@ -1,3 +1,4 @@
+import { sizeCanvas } from './viewScale';
 import { BossState, BOSS_DEFS, TAME_MEAT_NEEDED, GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
@@ -5395,8 +5396,7 @@ export class Renderer {
   // ── Setup ──────────────────────────────────────────────────────────────────
 
   resize(): void {
-    this.canvas.width = window.innerWidth;
-    this.canvas.height = window.innerHeight;
+    sizeCanvas(this.canvas);
     this.ctx.imageSmoothingEnabled = false;
     // Ground pattern is a fixed-size repeating tile, independent of canvas
     // size — no need to rebuild it (it's not cheap now that it has patches).

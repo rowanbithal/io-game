@@ -161,6 +161,7 @@ import {
   drawTrophyIcon,
   TROPHY_ICON_HALF_BLOCKS,
 } from '../Renderer';
+import { sizeCanvas, viewScale } from '../viewScale';
 import {
   WOOD,
   woodTile,
@@ -628,8 +629,7 @@ export class HUD {
   }
 
   resize(): void {
-    this.canvas.width = window.innerWidth;
-    this.canvas.height = window.innerHeight;
+    sizeCanvas(this.canvas);
     // Resizing a canvas resets its 2D context state, smoothing included.
     this.ctx.imageSmoothingEnabled = false;
   }
@@ -3013,10 +3013,11 @@ export class HUD {
     const { ctx } = this;
     const { panel, close, qtyMinus, qtyBox, qtyPlus, presets, tabs, left, right, headH, pages, entries } = this.tradeLayout(W, H);
 
-    this.qtyInput.style.left = `${Math.round(qtyBox.x)}px`;
-    this.qtyInput.style.top = `${Math.round(qtyBox.y)}px`;
-    this.qtyInput.style.width = `${Math.round(qtyBox.w)}px`;
-    this.qtyInput.style.height = `${Math.round(qtyBox.h)}px`;
+    const k = viewScale();
+    this.qtyInput.style.left = `${Math.round(qtyBox.x / k)}px`;
+    this.qtyInput.style.top = `${Math.round(qtyBox.y / k)}px`;
+    this.qtyInput.style.width = `${Math.round(qtyBox.w / k)}px`;
+    this.qtyInput.style.height = `${Math.round(qtyBox.h / k)}px`;
 
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(0, 0, W, H);

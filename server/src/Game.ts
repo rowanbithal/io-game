@@ -3465,9 +3465,9 @@ export class Game {
 
     if (boss.windup) {
       const w = boss.windup;
-      // Aim keeps tracking for the first part of the wind-up, then locks —
-      // that lock is the moment to dodge.
-      const tracking = w.remaining > w.total * 0.4;
+      // Aim keeps tracking for the first half of the wind-up, then locks —
+      // that lock is the moment to dodge, with enough time left to get clear.
+      const tracking = w.remaining > w.total * 0.5;
       if (w.move === 'slam') {
         w.x = boss.x;
         w.y = boss.y;

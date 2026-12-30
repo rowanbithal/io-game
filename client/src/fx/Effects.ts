@@ -1,3 +1,4 @@
+import { viewScale } from '../viewScale';
 import {
   GameState,
   PlayerState,
@@ -173,8 +174,8 @@ export class Effects {
   /** 0..1 loudness for a sound at (x, y) — full near the middle of the view, silent ~650 units off. */
   private earshot(x: number, y: number): number {
     const { camera } = this;
-    const cx = camera.x + window.innerWidth / camera.zoom / 2;
-    const cy = camera.y + window.innerHeight / camera.zoom / 2;
+    const cx = camera.x + (window.innerWidth * viewScale()) / camera.zoom / 2;
+    const cy = camera.y + (window.innerHeight * viewScale()) / camera.zoom / 2;
     return clamp01(1 - Math.hypot(x - cx, y - cy) / 650);
   }
 
