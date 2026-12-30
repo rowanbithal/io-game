@@ -30,6 +30,31 @@ can pick it up for 60 seconds. Tools, weapons, armor and other worn gear
 Hit counts are rounded up (`⌈Max HP ÷ damage⌉`) — a killing blow only needs to
 *reach* 0 HP, not land exactly on it.
 
+Beetles have 150 HP. Rabbits (30 HP) and deer (90 HP) never fight back.
+
+### Animal attacks
+
+Defined in `shared/src/mobs.ts`. Every attack locks its direction, winds up
+visibly, then strikes along that line, so stepping sideways dodges it.
+
+| Animal | Bite | Special move | Special damage |
+|--------|:----:|--------------|:--------------:|
+| Fox    | 11 | Pounce: a fast leap, then a 0.6 s pause | 16 |
+| Spider | 15 | Web: slows you to 40% speed for 2.5 s while it rushes in | 0 |
+| Beetle | 9  | Charge: a long straight run, then a 0.7 s pause | 14 |
+
+Hits knock animals back slightly, unless they are already winding up or striking.
+
+### Kill rewards
+
+| Animal | Score | Drops |
+|--------|------:|-------|
+| Fox (and arctic fox) | 150 | 2 raw meat, 2 leather (arctic: also 2 fur) |
+| Spider | 120 | 2 string |
+| Beetle | 60 | 1 raw meat |
+| Deer | 40 | 2 raw meat, 1 leather |
+| Rabbit | 15 | 1 raw meat |
+
 ## 2. Damage per hit, by weapon/item
 
 | Weapon / Item                              | Damage per hit | Multiplier |

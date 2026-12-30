@@ -1,4 +1,4 @@
-import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, PreyState, PreyKind, WebState, MobWindup, PREY, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -217,6 +217,22 @@ const P = {
   beetleLegLight: '#c9a86a',
   beetleLeg: '#a3803f',
   beetleEye: '#ff2d2d',
+
+  // Rabbit and deer — soft, warm browns with pale undersides, so they read
+  // as harmless next to the hunters' stronger colours.
+  rabbitFurLight: '#c9ad88',
+  rabbitFur: '#a88a66',
+  rabbitFurDark: '#7d6447',
+  rabbitEar: '#d99c8f',
+  deerCoatLight: '#c08a54',
+  deerCoat: '#a06c3a',
+  deerCoatDark: '#754b26',
+  deerHoof: '#3e2918',
+  deerAntler: '#dcc7a0',
+  preyPaleLight: '#fffaf0',
+  preyPale: '#efe3cd',
+  preyPaleDark: '#cdbd9f',
+  preyEye: '#1f1610',
 
   // Campfire
   emberLight: '#ffd76b',
@@ -2696,7 +2712,7 @@ const BRANCH_THICK = BLOCK * 2;
 // low, so tall things (trees) get dramatically longer shadows than squat
 // ones (mushrooms) even where their footprints are similar in size.
 interface ShadowProfile { width: number; length: number }
-const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wall' | 'spider' | 'fox' | 'beetle', ShadowProfile> = {
+const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wall' | 'spider' | 'fox' | 'beetle' | PreyKind, ShadowProfile> = {
   campfire: { width: 30, length: 10 },
   wall: { width: 56, length: 20 }, // squat but wide — same footprint class as a tree, without a tree's height
 
@@ -2713,6 +2729,8 @@ const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wa
   player: { width: 18, length: 20 },
   spider: { width: 34, length: 14 }, // wide and low-slung
   fox: { width: 30, length: 12 }, // long-bodied quadruped, close to the ground
+  rabbit: { width: 16, length: 7 },
+  deer: { width: 34, length: 20 }, // long-legged, so it throws a longer shadow than a fox
   beetle: { width: 26, length: 12 }, // small and low-slung, like the spider but tighter
 };
 
@@ -4279,7 +4297,7 @@ interface MobPose {
 
 const NEUTRAL_POSE: MobPose = { forward: 0, roll: 0, scaleX: 1, scaleY: 1, curl: 0 };
 
-type MobKind = 'spider' | 'fox' | 'beetle';
+type MobKind = 'spider' | 'fox' | 'beetle' | PreyKind;
 
 /** A mob that just died — drawn where it fell for MOB_CORPSE_SECONDS, then dropped. */
 interface MobCorpse {
@@ -4502,6 +4520,103 @@ export function drawBeetlePortrait(ctx: CanvasRenderingContext2D, block: number 
 
 /** Half-width of the beetle portrait (legs included), in blocks — used to size HUD icons. */
 export const BEETLE_PORTRAIT_HALF_BLOCKS = 5.5;
+
+// ── Rabbit and deer ──────────────────────────────────────────────────────────
+// The peaceful animals, seen from above like the rest and turned to face
+// their heading. +x is forward, +y is the animal's right side.
+
+const RABBIT_BLOCK = BLOCK * 0.62; // finer than a fox's blocks — a rabbit is tiny
+const DEER_BLOCK = BLOCK;
+const RABBIT_PALETTE: Palette3 = { light: P.rabbitFurLight, base: P.rabbitFur, dark: P.rabbitFurDark };
+const DEER_PALETTE: Palette3 = { light: P.deerCoatLight, base: P.deerCoat, dark: P.deerCoatDark };
+const PREY_PALE_PALETTE: Palette3 = { light: P.preyPaleLight, base: P.preyPale, dark: P.preyPaleDark };
+
+const RABBIT_BODY = blockCircle(2, 1.4).map((c) => ({ ...c, gx: c.gx - 1 }));
+const RABBIT_HEAD = blockCircle(1.3).map((c) => ({ ...c, gx: c.gx + 2.6 }));
+const RABBIT_TAIL = blockCircle(1).map((c) => ({ ...c, gx: c.gx - 4.2 }));
+
+const DEER_BODY = blockCircle(2, 1.8).map((c) => ({ ...c, gx: c.gx - 1 }));
+const DEER_NECK = blockCircle(1).map((c) => ({ ...c, gx: c.gx + 3 }));
+const DEER_HEAD = blockCircle(1, 1.4).map((c) => ({ ...c, gx: c.gx + 4.6 }));
+const DEER_TAIL: Cell[] = [{ gx: -4.6, gy: 0, shade: 'light' }];
+/** Pale dapples over the back, in blocks. */
+const DEER_SPOTS = [[-2.6, -0.8], [-1.2, 0.7], [-0.2, -0.9], [-3, 0.7], [0.8, 0.5]];
+/** One antler's branches (the other side is mirrored): x, y, width, height in blocks. */
+const DEER_ANTLER = [[3.3, 1, 0.45, 1.5], [2.5, 2.1, 1.3, 0.45], [3.7, 1.7, 1.2, 0.45]];
+const DEER_LEGS = [[1.2, 0], [-3, Math.PI]];
+
+/** A rabbit or deer in its own frame; `phase`/`amp` drive its hop or gait, as for a fox. */
+function drawPreyShape(ctx: CanvasRenderingContext2D, kind: PreyKind, scale: number, phase: number, amp: number, curl: number): void {
+  if (kind === 'rabbit') {
+    const b = RABBIT_BLOCK * scale;
+    // Both hind feet kick out together, which is what makes it a hop.
+    const kick = Math.max(0, Math.sin(phase)) * amp * 1.6;
+    ctx.fillStyle = P.rabbitFurDark;
+    for (const side of [-1, 1]) {
+      const y = side * 1.7 * (1 - 0.4 * curl);
+      ctx.fillRect((-3 - kick) * b, (y - 0.5) * b, b * 2, b);
+      ctx.fillRect((1.2 + kick * 0.5) * b, (y * 0.7 - 0.4) * b, b * 1.2, b * 0.8);
+    }
+    drawBlockShape(ctx, RABBIT_TAIL, PREY_PALE_PALETTE, b);
+    drawBlockShape(ctx, RABBIT_BODY, RABBIT_PALETTE, b);
+    drawBlockShape(ctx, RABBIT_HEAD, RABBIT_PALETTE, b);
+    // Long ears laid back over the shoulders.
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = P.rabbitFurDark;
+      ctx.fillRect(-0.9 * b, (side * 1.05 - 0.55) * b, b * 3.4, b * 1.1);
+      ctx.fillStyle = P.rabbitEar;
+      ctx.fillRect(-0.3 * b, (side * 1.05 - 0.2) * b, b * 2.2, b * 0.4);
+    }
+    ctx.fillStyle = P.preyEye;
+    ctx.fillRect(3 * b, -1.6 * b, b * 0.6, b * 0.6);
+    ctx.fillRect(3 * b, b, b * 0.6, b * 0.6);
+    return;
+  }
+
+  const b = DEER_BLOCK * scale;
+  ctx.fillStyle = P.deerHoof;
+  for (const [x, offset] of DEER_LEGS) {
+    for (const side of [-1, 1]) {
+      const swing = Math.sin(phase + offset + (side > 0 ? Math.PI : 0)) * amp * 1.1;
+      ctx.fillRect((x + swing) * b, (side * 1.9 * (1 - 0.4 * curl) - 0.4) * b, b * 1.2, b * 0.8);
+    }
+  }
+  drawBlockShape(ctx, DEER_TAIL, PREY_PALE_PALETTE, b);
+  drawBlockShape(ctx, DEER_BODY, DEER_PALETTE, b);
+  ctx.fillStyle = P.preyPale;
+  for (const [x, y] of DEER_SPOTS) ctx.fillRect((x - 0.25) * b, (y - 0.25) * b, b * 0.5, b * 0.5);
+  drawBlockShape(ctx, DEER_NECK, DEER_PALETTE, b);
+  ctx.fillStyle = P.deerAntler;
+  for (const [x, y, w, h] of DEER_ANTLER) {
+    ctx.fillRect(x * b, y * b, w * b, h * b);
+    ctx.fillRect(x * b, -(y + h) * b, w * b, h * b);
+  }
+  drawBlockShape(ctx, DEER_HEAD, DEER_PALETTE, b);
+  ctx.fillStyle = P.deerHoof;
+  ctx.fillRect(6 * b, -0.4 * b, b * 0.7, b * 0.8);
+  ctx.fillStyle = P.preyEye;
+  ctx.fillRect(4.6 * b, -1.4 * b, b * 0.6, b * 0.6);
+  ctx.fillRect(4.6 * b, 0.8 * b, b * 0.6, b * 0.6);
+}
+
+/** A rabbit and a deer side by side at rest, for the animal compendium. `size` is the width to fill. */
+export function drawPreyPortrait(ctx: CanvasRenderingContext2D, size: number): void {
+  const scale = size / (BLOCK * 14);
+  ctx.save();
+  ctx.translate(-size * 0.02, -size * 0.14);
+  drawPreyShape(ctx, 'deer', scale, 0, 0, 0);
+  ctx.translate(size * 0.04, size * 0.36);
+  drawPreyShape(ctx, 'rabbit', scale, 0, 0, 0);
+  ctx.restore();
+}
+
+// ── Attack warnings ──────────────────────────────────────────────────────────
+// While an animal winds up it crouches, shows a "!", and (for a pounce,
+// charge or web) marks the ground along the line it's about to strike, so a
+// player can step out of the way.
+const WARN_HOT = '#ff5a3c';
+const WARN_WEB = '#e8ecff';
+const WARN_STEP = 14; // units between the marks along the line
 
 // Warm light cast by a campfire, drawn as concentric blocky bands rather than
 // a smooth radial gradient so the glow stays as pixelated as everything else.
@@ -5120,6 +5235,9 @@ export class Renderer {
 
   /** Per-beetle scuttle state, pruned as beetles die or leave view. */
   private readonly beetleAnim = new Map<string, GaitAnim>();
+
+  /** Per-rabbit/deer gait state, pruned as they die or leave view. */
+  private readonly preyAnim = new Map<string, GaitAnim>();
 
   /** Mobs that just died, toppling and fading where they fell — see detectMobDeaths/drawMobCorpses. */
   private mobCorpses: MobCorpse[] = [];
@@ -6263,6 +6381,7 @@ export class Renderer {
       for (const s of state.spiders) this.withFlash(s.id, () => this.drawSpider(this.fx.held(s)));
       for (const f of state.foxes) this.withFlash(f.id, () => this.drawFox(this.fx.held(f)));
       for (const b of state.beetles) this.withFlash(b.id, () => this.drawBeetle(this.fx.held(b)));
+      for (const a of state.prey) this.withFlash(a.id, () => this.drawPrey(this.fx.held(a)));
       this.drawMobCorpses();
       // Plain dots instead of full sprites — same self-blue/others-red
       // convention as the minimap (see HUD.drawMinimap) rather than
@@ -6392,6 +6511,8 @@ export class Renderer {
     this.pruneSpiderAnim(state.spiders);
     this.pruneFoxAnim(state.foxes);
     this.pruneBeetleAnim(state.beetles);
+    const livePrey = new Set(state.prey.map((a) => a.id));
+    for (const id of this.preyAnim.keys()) if (!livePrey.has(id)) this.preyAnim.delete(id);
 
     // Fish are simulated in real time (not server-driven), so they need an
     // actual frame delta rather than the distance-based approach used for
@@ -6496,6 +6617,8 @@ export class Renderer {
     for (const s of state.structures) this.drawStructure(s, now);
     if (!this.simplifyOverview) this.drawDroppedItems(state.droppedItems ?? [], now);
 
+    if (!this.simplifyOverview) this.drawStrikeWarnings(state);
+
     // Mobs and players draw through withFlash/held: a white flash and a
     // brief freeze in place (hit-stop) when they take a hit — see fx/Effects.
     for (const s of state.spiders) this.withFlash(s.id, () => this.drawSpider(this.fx.held(s)));
@@ -6503,8 +6626,10 @@ export class Renderer {
     for (const f of state.foxes) this.withFlash(f.id, () => this.drawFox(this.fx.held(f)));
 
     for (const b of state.beetles) this.withFlash(b.id, () => this.drawBeetle(this.fx.held(b)));
+    for (const a of state.prey) this.withFlash(a.id, () => this.drawPrey(this.fx.held(a)));
 
     this.drawMobCorpses();
+    if (!this.simplifyOverview) for (const w of state.webs) this.drawWeb(w);
 
     const me = state.players.find((p) => p.isMe);
     if (this.simplifyOverview) {
@@ -6529,6 +6654,16 @@ export class Renderer {
       if (me) {
         this.drawReachGrid(me);
         this.withFlash(me.id, () => this.drawPlayer(me, true, now));
+      }
+      for (const p of state.players) {
+        if (!p.webbed) continue;
+        const { sx, sy } = this.camera.toScreen(p.x, p.y);
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.globalAlpha *= 0.85;
+        ctx.rotate(0.4);
+        this.drawWebStrands(22);
+        ctx.restore();
       }
 
       // Tree crowns over everyone walking beneath them, fading out over any
@@ -8935,8 +9070,13 @@ export class Renderer {
   }
 
   /** The pose a living mob is drawn in right now — a bite lunge if one's playing, otherwise neutral. Always neutral in the overview inset. */
-  private liveMobPose(anim: GaitAnim, lungeDist: number): MobPose {
+  private liveMobPose(anim: GaitAnim, lungeDist: number, windup?: MobWindup): MobPose {
     if (this.simplifyOverview) return NEUTRAL_POSE;
+    if (windup) {
+      // Crouching back, coiled to spring.
+      const p = smoothstep(clamp01(windup.progress));
+      return { ...NEUTRAL_POSE, forward: -Math.round(p * 5), scaleX: 1 - 0.16 * p, scaleY: 1 + 0.12 * p, curl: 0.3 * p };
+    }
     const l = lungeCurve((this.lastFrameTime - anim.lungeAt) / 1000);
     if (l <= 0) return NEUTRAL_POSE;
     // Whole units, so the jab steps along the pixel grid.
@@ -8962,11 +9102,13 @@ export class Renderer {
       if (anims.size === 0) return;
       const liveIds = new Set(live.map((m) => m.id));
       for (const [id, anim] of anims) {
-        if (liveIds.has(id) || anim.hpFrac > MOB_DEATH_HP_FRACTION) continue;
+        // A rabbit dies in one hit, so its last-seen health says nothing — but
+        // rabbits and deer never vanish near a player for any other reason.
+        if (liveIds.has(id) || (kind !== 'rabbit' && anim.hpFrac > MOB_DEATH_HP_FRACTION)) continue;
         const nearPlayer = state.players.some((p) => Math.hypot(p.x - anim.lastX, p.y - anim.lastY) <= MOB_DEATH_PLAYER_RANGE);
         if (!nearPlayer) continue;
         this.mobCorpses.push({
-          kind,
+          kind: kind === 'rabbit' && id.startsWith('dr') ? 'deer' : kind, // both share preyAnim — see ServerPrey's ids
           x: anim.lastX,
           y: anim.lastY,
           angle: anim.angle,
@@ -8979,6 +9121,7 @@ export class Renderer {
     check('spider', this.spiderAnim, state.spiders);
     check('fox', this.foxAnim, state.foxes);
     check('beetle', this.beetleAnim, state.beetles);
+    check('rabbit', this.preyAnim, state.prey);
     this.mobCorpses = this.mobCorpses.filter((c) => now - c.start < MOB_CORPSE_SECONDS * 1000);
   }
 
@@ -9020,7 +9163,8 @@ export class Renderer {
       if (pose.scaleY < 0) ctx.filter = 'brightness(0.65)';
       if (c.kind === 'spider') this.drawSpiderBody(c.phase, 0, pose.curl);
       else if (c.kind === 'fox') this.drawFoxBody(c.phase, 0, pose.curl);
-      else this.drawBeetleBody(c.phase, 0, pose.curl);
+      else if (c.kind === 'beetle') this.drawBeetleBody(c.phase, 0, pose.curl);
+      else drawPreyShape(ctx, c.kind, 1, c.phase, 0, pose.curl);
       ctx.restore();
     }
   }
@@ -9082,7 +9226,7 @@ export class Renderer {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(s.x, s.y);
     const anim = this.updateSpiderAnim(s);
-    const pose = this.liveMobPose(anim, SPIDER_LUNGE_DIST);
+    const pose = this.liveMobPose(anim, SPIDER_LUNGE_DIST, s.windup);
 
     // 0..1 through climbing out of the ground (see SPIDER_EMERGE_SECONDS),
     // or 1 once done / for a spider that never emerged on screen.
@@ -9199,7 +9343,7 @@ export class Renderer {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(f.x, f.y);
     const anim = this.updateFoxAnim(f);
-    const pose = this.liveMobPose(anim, FOX_LUNGE_DIST);
+    const pose = this.liveMobPose(anim, FOX_LUNGE_DIST, f.windup);
 
     ctx.save();
     ctx.translate(sx, sy);
@@ -9315,7 +9459,7 @@ export class Renderer {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(b.x, b.y);
     const anim = this.updateBeetleAnim(b);
-    const pose = this.liveMobPose(anim, BEETLE_LUNGE_DIST);
+    const pose = this.liveMobPose(anim, BEETLE_LUNGE_DIST, b.windup);
 
     ctx.save();
     ctx.translate(sx, sy);
@@ -9380,6 +9524,108 @@ export class Renderer {
     ctx.fillStyle = P.beetleEye;
     ctx.fillRect(BLOCK * 3.1, -BLOCK * 0.55, BLOCK * 0.5, BLOCK * 0.5);
     ctx.fillRect(BLOCK * 3.1, BLOCK * 0.05, BLOCK * 0.5, BLOCK * 0.5);
+  }
+
+  // ── Attack warnings and webs ───────────────────────────────────────────────
+
+  private drawStrikeWarnings(state: GameState): void {
+    const { ctx, camera } = this;
+    const mobs = [...state.spiders, ...state.foxes, ...state.beetles];
+    for (const m of mobs) {
+      const w = m.windup;
+      if (!w) continue;
+      const { sx, sy } = camera.toScreen(m.x, m.y);
+      const color = w.move === 'web' ? WARN_WEB : WARN_HOT;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.fillStyle = color;
+
+      if (w.move !== 'bite') {
+        // Chevron-ish pairs of blocks along the strike's line, lighting up
+        // from the animal outward as the wind-up fills.
+        ctx.save();
+        ctx.rotate(m.angle);
+        for (let d = 26; d <= w.reach; d += WARN_STEP) {
+          ctx.globalAlpha = d <= 26 + (w.reach - 26) * w.progress ? 0.75 : 0.25;
+          ctx.fillRect(d, -9, 5, 5);
+          ctx.fillRect(d + 5, -2.5, 5, 5);
+          ctx.fillRect(d, 4, 5, 5);
+        }
+        ctx.restore();
+      }
+
+      // "!" over its head.
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#2a1410';
+      ctx.fillRect(-4, -47, 8, 21);
+      ctx.fillStyle = color;
+      ctx.fillRect(-2, -45, 4, 10);
+      ctx.fillRect(-2, -32, 4, 4);
+      ctx.restore();
+    }
+  }
+
+  /** A spider's web in flight: a spinning pale knot of silk. */
+  private drawWeb(w: WebState): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(w.x, w.y);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(this.lastFrameTime / 90);
+    this.drawWebStrands(9);
+    ctx.restore();
+  }
+
+  /** Crossed silk strands with a square ring, `r` units across from the centre. */
+  private drawWebStrands(r: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = '#eef0fb';
+    ctx.fillRect(-r, -1, r * 2, 2);
+    ctx.fillRect(-1, -r, 2, r * 2);
+    const q = r * 0.6;
+    ctx.fillRect(-q, -q, q * 2, 1.5);
+    ctx.fillRect(-q, q - 1.5, q * 2, 1.5);
+    ctx.fillRect(-q, -q, 1.5, q * 2);
+    ctx.fillRect(q - 1.5, -q, 1.5, q * 2);
+  }
+
+  // ── Rabbits and deer ───────────────────────────────────────────────────────
+
+  private drawPrey(a: PreyState): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(a.x, a.y);
+    let anim = this.preyAnim.get(a.id);
+    if (!anim) {
+      anim = newGaitAnim(a.x, a.y, a.angle, a.hp / a.maxHp, 0);
+      this.preyAnim.set(a.id, anim);
+    }
+    this.trackMobAttack(anim, a);
+    const dist = Math.hypot(a.x - anim.lastX, a.y - anim.lastY);
+    anim.lastX = a.x;
+    anim.lastY = a.y;
+    const moving = dist > 0.05;
+    anim.amp += ((moving ? 1 : 0) - anim.amp) * WALK_EASE;
+    if (moving) anim.phase += dist * FOX_TROT_SPEED;
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    const shadow = SHADOW_PROFILE[a.kind];
+    this.drawShadow(ctx, shadow.width, shadow.length);
+    ctx.rotate(a.angle);
+    drawPreyShape(ctx, a.kind, 1, anim.phase, anim.amp, 0);
+    ctx.restore();
+
+    if (a.hp < a.maxHp) {
+      const barW = 26;
+      const bx = sx - barW / 2;
+      const by = sy - PREY[a.kind].radius - 14;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
+      ctx.fillStyle = '#5c1f1f';
+      ctx.fillRect(bx, by, barW, 4);
+      ctx.fillStyle = '#c0392b';
+      ctx.fillRect(bx, by, barW * Math.max(0, a.hp / a.maxHp), 4);
+    }
   }
 
   // ── Players ────────────────────────────────────────────────────────────────
@@ -9895,6 +10141,10 @@ export class Renderer {
     for (const b of state.beetles) {
       const { x, y } = this.fx.held(b);
       cast(x, y, SHADOW_PROFILE.beetle.width, SHADOW_PROFILE.beetle.length);
+    }
+    for (const a of state.prey) {
+      const { x, y } = this.fx.held(a);
+      cast(x, y, SHADOW_PROFILE[a.kind].width, SHADOW_PROFILE[a.kind].length);
     }
     for (const p of state.players) {
       const { x, y } = this.fx.held(p);

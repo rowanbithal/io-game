@@ -133,6 +133,7 @@ import {
   drawSpiderPortrait,
   SPIDER_PORTRAIT_HALF_BLOCKS,
   drawBeetlePortrait,
+  drawPreyPortrait,
   BEETLE_PORTRAIT_HALF_BLOCKS,
   drawFireflyShape,
   FIREFLY_PORTRAIT_HALF_BLOCKS,
@@ -2755,6 +2756,14 @@ export class HUD {
       ctx.save();
       ctx.translate(px, py);
       drawBeetlePortrait(ctx, block);
+      ctx.restore();
+      return;
+    }
+
+    if (id === 'prey') {
+      ctx.save();
+      ctx.translate(px, py);
+      drawPreyPortrait(ctx, size);
       ctx.restore();
       return;
     }
