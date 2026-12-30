@@ -132,9 +132,7 @@ export const VIEW_DISTANCE = 950; // Units the client can see around the player
 export const BEETLE_RADIUS = 18; // Between a player (16) and a fox (20)
 export const BEETLE_SPEED = 130; // Faster than a fox (105) — the desert's own slowdown (see DESERT_SPEED_MULTIPLIER) is what makes this a real threat, not raw speed alone
 export const BEETLE_MAX_HP = 150; // 5 unarmed swings — squishier than a fox, but there are more of them at once
-export const BEETLE_DAMAGE = 9;
 export const BEETLE_ATTACK_RANGE = 32;
-export const BEETLE_ATTACK_COOLDOWN = 0.7;
 export const BEETLE_AGGRO_RANGE = 380;
 // Same hysteresis role as FOX_LOSE_INTEREST_RANGE — wider than the acquisition
 // range so a beetle doesn't flicker in and out of a chase at the edge of its senses.
@@ -352,9 +350,7 @@ export const TORCH_LIFETIME = 30;
 export const SPIDER_RADIUS = 26; // "Large" — noticeably bigger than a player (16)
 export const SPIDER_SPEED = 95; // Slower than the player (150), so it's outrunnable
 export const SPIDER_MAX_HP = 360; // 12 unarmed swings (HARVEST_DAMAGE each) to kill
-export const SPIDER_DAMAGE = 14; // HP dealt to a player per bite
-export const SPIDER_ATTACK_RANGE = 40; // Must be this close to bite
-export const SPIDER_ATTACK_COOLDOWN = 1; // Seconds between bites
+export const SPIDER_ATTACK_RANGE = 40; // Starts a bite when this close (damage and timing are in mobs.ts)
 export const SPIDER_AGGRO_RANGE = 420; // Distance within which a spider notices and chases a player
 // Raised alongside SPIDER_SPAWN_INTERVAL_DARK_FOREST below — the extra
 // forest-biased spawns need somewhere to go, or they'd just reshuffle where
@@ -393,9 +389,7 @@ export const FOX_RADIUS = 20; // Between a player (16) and a spider (26) — use
 export const FOX_MOVE_RADIUS = 16;
 export const FOX_SPEED = 98; // Slower than the player (150), so it's outrunnable in the open
 export const FOX_MAX_HP = 420; // 14 unarmed swings (HARVEST_DAMAGE each) — tougher than a spider's 12
-export const FOX_DAMAGE = 11; // Still less per bite than a spider (14), but it bites more often
 export const FOX_ATTACK_RANGE = 34;
-export const FOX_ATTACK_COOLDOWN = 0.8; // Seconds between bites
 export const FOX_AGGRO_RANGE = 230; // How close a player must get before a fox notices them
 // Once locked on, a fox's leash stretches to this — FOX_AGGRO_RANGE grown by
 // FOX_AGGRO_BOOST_MULTIPLIER — and it keeps chasing until its quarry gets

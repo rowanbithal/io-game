@@ -94,6 +94,8 @@ export class ServerPlayer {
   coat: string | null = null;
   /** Seconds of ice-pack cooling left — see CONSUMABLE_COOLING_SECONDS and Game.getSpeedMultiplier/getThirstMultiplier. */
   cooling = 0;
+  /** Seconds left slowed by a spider's web — see Game.updateWebs. */
+  webbed = 0;
 
   // Charges left in a held watering can, out of WATERING_CAN_MAX_CHARGES —
   // spent one per Game.handleWater, refilled to full in one tick by wading
@@ -181,6 +183,7 @@ export class ServerPlayer {
     this.backpack = null;
     this.coat = null;
     this.cooling = 0;
+    this.webbed = 0;
     this.wateringCanCharges = WATERING_CAN_MAX_CHARGES;
     this.x = MAP_SIZE * (0.3 + Math.random() * 0.4);
     this.y = MAP_SIZE * (0.3 + Math.random() * 0.4);
@@ -279,6 +282,7 @@ export class ServerPlayer {
     if (this.air <= 0) this.hurt(DROWNING_DAMAGE * dt, 'drowning');
 
     // ── Cooldowns ────────────────────────────────────────────────────────────
+    if (this.webbed > 0) this.webbed = Math.max(0, this.webbed - dt);
     if (this.cooling > 0) this.cooling = Math.max(0, this.cooling - dt);
     if (this.harvestCooldown > 0) {
       this.harvestCooldown = Math.max(0, this.harvestCooldown - dt);
@@ -334,6 +338,7 @@ export class ServerPlayer {
       backpack,
       coat,
       ...(this.cooling > 0 ? { cooling: Math.ceil(this.cooling) } : {}),
+      ...(this.webbed > 0 ? { webbed: true as const } : {}),
       chat: this.chat,
       look: this.look,
       isMe,
