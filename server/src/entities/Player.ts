@@ -42,8 +42,10 @@ export interface PlayerColdEnv {
   tundra: boolean;
   /** 0..1 fraction of every temperature drop blocked (a worn fur coat). */
   protection: number;
+  /** How many times faster the cold bites — a blizzard, see BLIZZARD_COLD_MULTIPLIER. 1 in calm weather. */
+  chill: number;
 }
-const NO_EXTRA_COLD: PlayerColdEnv = { tundra: false, protection: 0 };
+const NO_EXTRA_COLD: PlayerColdEnv = { tundra: false, protection: 0, chill: 1 };
 
 export class ServerPlayer {
   readonly id: string;
@@ -237,7 +239,7 @@ export class ServerPlayer {
     //
     // The frozen tundra (see cold.tundra) makes the day cold too, and the
     // night colder; a worn fur coat (cold.protection) blunts every drop.
-    const keepOut = 1 - cold.protection;
+    const keepOut = (1 - cold.protection) * cold.chill;
     if (nearFire) {
       this.temperature = Math.min(100, this.temperature + CAMPFIRE_WARMTH_RATE * dt);
     } else if (!isDay) {

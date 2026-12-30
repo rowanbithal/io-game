@@ -6562,6 +6562,7 @@ export class Renderer {
       this.atmosphere.drawClouds(ctx, this.camera, W / zoom, H / zoom, this.sunHeight);
       this.atmosphere.drawRain(ctx, this.camera);
       this.atmosphere.drawFog(ctx, this.camera, W / zoom, H / zoom);
+      this.atmosphere.drawStorm(ctx, this.camera, W / zoom, H / zoom, me);
       // The map edge's haze, over everything standing near it (see drawEdgeMist).
       this.drawEdgeMist(mapSize, W / zoom, H / zoom);
     }
@@ -8409,6 +8410,19 @@ export class Renderer {
     else if (s.type === 'wall') drawWallSprite(this.ctx, BLOCK, s.age ?? 0, idSeed(s.id));
     else this.drawStructureSprite(s.type, now);
     ctx.restore();
+
+    // A barrier's health, once someone's started breaking it down.
+    if (s.hp !== undefined && s.maxHp && s.hp < s.maxHp && !this.simplifyOverview) {
+      const barW = 40;
+      const bx = sx - barW / 2;
+      const by = sy - STRUCTURE_COLLISION_RADIUS[s.type] - 16;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
+      ctx.fillStyle = '#4a3420';
+      ctx.fillRect(bx, by, barW, 4);
+      ctx.fillStyle = '#d9a25a';
+      ctx.fillRect(bx, by, barW * Math.max(0, s.hp / s.maxHp), 4);
+    }
   }
 
   /**

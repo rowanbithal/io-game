@@ -311,6 +311,24 @@ export const STRUCTURE_COLLISION_RADIUS: Record<StructureType, number> = {
   treasure_chest: 16,
   bedroll: 12,
 };
+/**
+ * Barriers: placed structures that wall ground off, and the health each has
+ * (see Game.processHarvest, which wears them down). Being in this map is what
+ * makes a structure type a barrier — for collision links, for storm shelter
+ * and for being breakable at all.
+ */
+export const BARRIER_MAX_HP: Partial<Record<StructureType, number>> = {
+  wall: 600, // 20 bare-handed swings, 6 with a diamond axe
+};
+/**
+ * Two barriers with centres closer than this leave a gap no player fits
+ * through, so the strip between them is solid too (see
+ * Game.pushOutOfStructures). Without that, pushing into the notch between two
+ * touching walls squeezes a body out of the far side.
+ */
+export const BARRIER_LINK_DISTANCE = TREE_COLLISION_RADIUS * 2 + PLAYER_RADIUS * 2;
+/** How many times over a swing counts against a barrier the swinger built — taking your own wall back down is quick. */
+export const BARRIER_OWNER_DAMAGE_MULTIPLIER = 4;
 export const PLACE_RANGE = 110; // How far from the player a structure can be placed
 export const CAMPFIRE_WARMTH_RADIUS = 190; // Distance the fire keeps you warm within
 export const CAMPFIRE_WARMTH_RATE = 6; // Temperature regained per second beside a fire
@@ -320,6 +338,14 @@ export const CAMPFIRE_WARMTH_RATE = 6; // Temperature regained per second beside
 // has to look like one, or players only find out when the light is already
 // gone and the cold has started. See Renderer.burnFade.
 export const CAMPFIRE_LIFETIME = 60;
+/** Most wood one press of C puts on a campfire (see Game.handleFuel). */
+export const CAMPFIRE_FUEL_WOOD = 5;
+/** Extra seconds of burning each piece of wood buys — the same rate building one from scratch pays. */
+export const CAMPFIRE_SECONDS_PER_WOOD = 3;
+/** The longest a campfire can be stoked up to burn for, seconds — comfortably a whole night. */
+export const CAMPFIRE_MAX_LIFE = 180;
+/** How close a player must be to a campfire to add wood to it. */
+export const CAMPFIRE_FUEL_RADIUS = 90;
 
 // ── Chests ───────────────────────────────────────────────────────────────────
 /** How close a player must be to a chest to open, use, or loot it. */

@@ -64,6 +64,13 @@ import {
   DIAMOND_ARMOR_ID,
   CHEST_ID,
   CHEST_USE_RADIUS,
+  CAMPFIRE_FUEL_RADIUS,
+  CAMPFIRE_FUEL_WOOD,
+  CAMPFIRE_MAX_LIFE,
+  CAMPFIRE_SECONDS_PER_WOOD,
+  stormAt,
+  stormKindAt,
+  isStormSheltered,
   ChestPayload,
   StructureState,
   TICK_RATE,
@@ -538,7 +545,7 @@ export class HUD {
   // The storage chest panel, while one is open (see openChest), and the
   // chest the player is close enough to use with C, if any (see render).
   private chest: ChestPayload | null = null;
-  private nearChest: StructureState | null = null;
+  private nearUsable: StructureState | null = null;
   // The Market tab: live prices and their recent past, from the server, and
   // the item whose graph is showing.
   private marketNow: Record<string, number> = {};
@@ -900,10 +907,11 @@ export class HUD {
 
     if (state.spectating) this.drawSpectateBanner(me, W);
 
-    this.nearChest = this.findNearChest(state, me);
+    this.nearUsable = this.findNearUsable(state, me);
     const raining = state.rainOverride ?? naturalRainAt(state.tick / TICK_RATE) > RAINING_THRESHOLD;
     this.rainCapped = !!me && raining && !isInDesert(me.x, me.y) && !isInTundra(me.x, me.y) && !this.nearFire;
 
+    this.drawStormBanner(state, me, W);
     this.drawAirBar(me, W, H);
     this.drawStatBars(me, W, H);
     this.drawHotbar(state.spectating ? me?.held ?? null : undefined, me?.armor ?? null, me?.torch ?? null, me?.backpack ?? null, me?.coat ?? null);
@@ -1274,14 +1282,14 @@ export class HUD {
   // ── Chests ─────────────────────────────────────────────────────────────────
 
   /** The closest chest (storage or island treasure) within reach of `me`, or null. */
-  private findNearChest(state: GameState, me: PlayerState | undefined): StructureState | null {
+  private findNearUsable(state: GameState, me: PlayerState | undefined): StructureState | null {
     if (!me || state.spectating) return null;
     let best: StructureState | null = null;
-    let bestDist = CHEST_USE_RADIUS;
+    let bestDist = Infinity;
     for (const s of state.structures) {
-      if (s.type !== CHEST_ID && s.type !== 'treasure_chest') continue;
+      const reach = s.type === 'campfire' ? CAMPFIRE_FUEL_RADIUS : s.type === CHEST_ID || s.type === 'treasure_chest' ? CHEST_USE_RADIUS : 0;
       const d = Math.hypot(s.x - me.x, s.y - me.y);
-      if (d <= bestDist) {
+      if (d <= reach && d <= bestDist) {
         best = s;
         bestDist = d;
       }
@@ -1289,9 +1297,9 @@ export class HUD {
     return best;
   }
 
-  /** The chest C would act on right now, or null — see main.ts's interact key. */
-  getNearChest(): StructureState | null {
-    return this.nearChest;
+  /** The chest or campfire C would act on right now, or null — see main.ts's interact key. */
+  getNearUsable(): StructureState | null {
+    return this.nearUsable;
   }
 
   openChest(payload: ChestPayload): void {
@@ -1404,13 +1412,13 @@ export class HUD {
     return this.hotbarOrder[index] ?? null;
   }
 
-  /** "Press C to …" over the hotbar while a chest is in reach. */
+  /** "Press C to …" over the hotbar while a chest or campfire is in reach. */
   private drawInteractPrompt(W: number, H: number): void {
-    const c = this.nearChest;
+    const c = this.nearUsable;
     if (!c || this.chest) return;
     const text = c.type === 'treasure_chest'
       ? c.opened ? 'Treasure chest — looted, refilling…' : 'Press C to loot the treasure chest'
-      : 'Press C to open chest';
+      : c.type === 'campfire' ? this.firePrompt(c) : 'Press C to open chest';
     const { ctx } = this;
     ctx.font = 'bold 13px "Courier New"';
     const w = ctx.measureText(text).width + 24;
@@ -1423,6 +1431,45 @@ export class HUD {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = c.type === 'treasure_chest' && !c.opened ? '#f1c40f' : '#ffffff';
     ctx.fillText(text, W / 2, y + 13);
+  }
+
+  /** What the prompt says beside a fire: how long it has left, and what C would do about it. */
+  private firePrompt(fire: StructureState): string {
+    const life = fire.life ?? 0;
+    const left = `burns for ${Math.ceil(life)}s more`;
+    const wood = this.inventory.wood ?? 0;
+    const room = Math.floor((CAMPFIRE_MAX_LIFE - life) / CAMPFIRE_SECONDS_PER_WOOD);
+    if (room < 1) return `Campfire fully stoked, ${left}`;
+    if (wood < 1) return `Campfire ${left}. Bring wood to feed it`;
+    return `Press C to add ${Math.min(wood, room, CAMPFIRE_FUEL_WOOD)} wood (${left})`;
+  }
+
+  /**
+   * The storm pill at the top of the screen: a countdown while one is on its
+   * way, then how long is left and whether you're out of its reach. Only for
+   * someone standing in the biome it's hitting.
+   */
+  private drawStormBanner(state: GameState, me: PlayerState | undefined, W: number): void {
+    const kind = me && stormKindAt(me.x, me.y);
+    const storm = kind && stormAt(kind, state.tick / TICK_RATE);
+    if (!me || !storm) return;
+    const name = storm.kind === 'sandstorm' ? '🌪 Sandstorm' : '🌨 Blizzard';
+    const safe = isStormSheltered(me.x, me.y, state.structures);
+    const advice = safe ? 'You are sheltered' : 'Get beside a fire or a wall!';
+    const text = storm.startsIn > 0
+      ? `${name} in ${Math.ceil(storm.startsIn)}s. ${advice}`
+      : `${name}, ${Math.ceil(storm.endsIn)}s left. ${advice}`;
+    const { ctx } = this;
+    ctx.font = 'bold 14px "Courier New"';
+    const w = ctx.measureText(text).width + 28;
+    const y = state.spectating ? 44 : 12;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    this.pill((W - w) / 2, y, w, 30, 8);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = safe ? '#7bed9f' : storm.startsIn > 0 ? '#f1c40f' : '#ff7b6b';
+    ctx.fillText(text, W / 2, y + 15);
   }
 
   // ── Tooltips ───────────────────────────────────────────────────────────────

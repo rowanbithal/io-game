@@ -25,7 +25,7 @@ import { settings } from '../settings';
 // gameplay — two clients can (and will) see slightly different chips fly.
 
 /** Kinds of hittable thing, for picking particle colors/amounts. */
-type Target = ResourceType | 'spider' | 'fox' | 'beetle' | 'player';
+type Target = ResourceType | 'spider' | 'fox' | 'beetle' | 'player' | 'wall';
 
 interface Particle {
   x: number;
@@ -123,6 +123,7 @@ const HIT_COLORS: Record<Target, string[]> = {
   spider: ['#3b2a4a', '#5b3a6e', '#1e1626'],
   fox: ['#8e1f1f', '#b5532a', '#f0d9b5'],
   beetle: ['#a3a83a', '#5a6b1f', '#2d2a1f'],
+  wall: ['#8b5a2b', '#a8723c', '#6e4520'],
   player: ['#a82424', '#7a1414', '#c94a4a'],
 };
 
@@ -194,6 +195,10 @@ export class Effects {
     for (const b of state.beetles) next.set(b.id, { x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, type: 'beetle' });
     for (const p of state.players) {
       if (!p.isMe) next.set(p.id, { x: p.x, y: p.y, hp: p.health, maxHp: p.maxHealth, type: 'player' });
+    }
+
+    for (const s of state.structures) {
+      if (s.hp !== undefined && s.maxHp !== undefined) next.set(s.id, { x: s.x, y: s.y, hp: s.hp, maxHp: s.maxHp, type: 'wall' });
     }
 
     const me = state.players.find((p) => p.isMe) ?? null;
@@ -269,13 +274,13 @@ export class Effects {
     const iy = t.y - dirY * 14;
 
     const vol = mine ? 1 : this.earshot(t.x, t.y) * 0.7;
-    if (t.type === 'tree') sound.play('chop', vol);
+    if (t.type === 'tree' || t.type === 'wall') sound.play('chop', vol);
     else if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond') sound.play('mine', vol);
     else if (isResource) sound.play('stepGrass', vol * 3);
     else sound.play('hitMob', vol);
 
     if (isResource) {
-      const n = t.type === 'tree' || t.type === 'rock' || t.type === 'gold' || t.type === 'diamond' ? 7 : 4;
+      const n = t.type === 'tree' || t.type === 'wall' || t.type === 'rock' || t.type === 'gold' || t.type === 'diamond' ? 7 : 4;
       this.burst(ix, iy, HIT_COLORS[t.type], n, 60, 'debris', dirX, dirY);
       if (t.type === 'tree') this.burst(t.x, t.y, LEAF_COLORS, 3, 30, 'leaf', dirX, dirY);
       if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond') this.burst(ix, iy, SMOKE_COLORS, 2, 15, 'puff');
@@ -296,14 +301,14 @@ export class Effects {
     const mine = !!me && striker.id === me.id;
     const colors = HIT_COLORS[t.type];
     const vol = mine ? 1 : this.earshot(t.x, t.y) * 0.7;
-    if (t.type === 'tree') sound.play('fell', vol);
+    if (t.type === 'tree' || t.type === 'wall') sound.play('fell', vol);
     else if (t.type === 'spider' || t.type === 'fox' || t.type === 'beetle') sound.play('kill', vol);
     else if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond') sound.play('mine', vol);
     if (t.type === 'tree') {
       this.burst(t.x, t.y, LEAF_COLORS, 22, 90, 'leaf');
       this.burst(t.x, t.y, colors, 12, 80, 'debris');
       if (mine) this.camera.shake(0.4);
-    } else if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond') {
+    } else if (t.type === 'rock' || t.type === 'gold' || t.type === 'diamond' || t.type === 'wall') {
       this.burst(t.x, t.y, colors, 16, 95, 'debris');
       this.burst(t.x, t.y, SMOKE_COLORS, 8, 35, 'puff');
       if (mine) this.camera.shake(0.36);

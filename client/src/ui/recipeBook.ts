@@ -209,9 +209,9 @@ export function noteFor(itemId: string): string {
 const pct = (n: number): string => `${Math.round(n * 100)}%`;
 
 const ITEM_DESCRIPTIONS: Record<string, string> = {
-  campfire: 'Warms you, heals you faster and lights the night. Burns for a minute — faster in the rain.',
+  campfire: 'Warms you, heals you faster and lights the night. Burns for a minute — faster in the rain. Press C beside it to add wood. Shelters you from storms.',
   [CRAFTING_BENCH_ID]: 'Stand near it to craft stone, gold and diamond gear.',
-  [WALL_ID]: 'A solid log barricade. Blocks players and animals alike.',
+  [WALL_ID]: 'A solid log barricade. Blocks players and animals, and shelters you from storms. Any player can break it with enough swings, fastest with an axe. Hit your own to take it back.',
   [CHEST_ID]: `Stores up to ${CHEST_SLOTS} item types. Survives your death — but anyone can open it. Press C beside it.`,
   [WOODEN_AXE_ID]: `Chops ${AXE_WOOD_MULTIPLIER}× wood.`,
   [STONE_AXE_ID]: `Chops ${STONE_AXE_WOOD_MULTIPLIER}× wood.`,

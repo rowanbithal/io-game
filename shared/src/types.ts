@@ -113,6 +113,9 @@ export interface StructureState {
    * (see Renderer's WALL_WEAR_* constants). Purely cosmetic.
    */
   age?: number;
+  /** Barriers only (see BARRIER_MAX_HP): health left, and what it started with. */
+  hp?: number;
+  maxHp?: number;
 }
 
 // ── Spiders ───────────────────────────────────────────────────────────────────
@@ -470,6 +473,11 @@ export interface ChestMoveRequest {
   itemId: string;
   count: number;
   toChest: boolean;
+}
+
+/** Sent client → server to put wood on the campfire with this id (see Game.handleFuel). */
+export interface FuelRequest {
+  structureId: string;
 }
 
 /** Sent server → client with a storage chest's contents — on open, and again whenever they change while it's open. */

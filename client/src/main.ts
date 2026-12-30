@@ -311,15 +311,21 @@ class ClientGame {
         this.toggleMap();
         return;
       }
-      // C opens the storage chest in reach (or closes the open one), or
-      // loots an island treasure chest — see HUD.getNearChest.
+      // C uses the nearest thing in reach: opens a storage chest (or closes
+      // the open one), loots an island treasure chest, or puts wood on a
+      // campfire — see HUD.getNearUsable.
       if (e.code === 'KeyC') {
         if (this.hud.getOpenChestId()) {
           this.closeChest();
           return;
         }
-        const chest = this.hud.getNearChest();
+        const chest = this.hud.getNearUsable();
         if (!chest || this.state.interpolated()?.spectating) return;
+        if (chest.type === 'campfire') {
+          this.network.fuelFire(chest.id);
+          sound.play('click');
+          return;
+        }
         if (chest.type === 'treasure_chest') this.expectTreasureUntil = performance.now() + 1500;
         this.network.openChest(chest.id);
         sound.play('click');
@@ -774,6 +780,7 @@ class ClientGame {
     }
     sound.updateAmbience(dt, {
       rain: this.renderer.atmosphere.rain,
+      storm: this.renderer.atmosphere.storm,
       nightness: this.renderer.nightLevel,
       seaDistance: Math.max(0, seaCoastAt(x) - y),
       fireDistance,
