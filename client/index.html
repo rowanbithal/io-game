@@ -214,34 +214,20 @@
       flex-wrap: wrap;
       justify-content: center;
       gap: 1em 2em;
-      /* Two tidy rows of three rather than one long line. */
+      /* A few tidy rows rather than one long line. */
       max-width: 520px;
-      margin-top: 1.8em;
+      margin: 1.8em 0 1.6em;
       font-size: 0.75rem;
       color: rgba(255, 255, 255, 0.8);
       text-shadow: 0 1px 2px #000;
     }
 
-    .menu-controls {
-      margin: 1.6em 0;
-      font-size: 0.75rem;
-      line-height: 2;
-      text-align: center;
-      color: rgba(255, 255, 255, 0.7);
-      text-shadow: 0 1px 2px #000;
-    }
-    .menu-controls kbd {
-      font: inherit;
-      font-weight: 700;
-      color: #fff;
-      padding: 1px 6px;
-      border: 1px solid rgba(255, 255, 255, 0.4);
-      border-radius: 4px;
-      background: rgba(0, 0, 0, 0.4);
-    }
-
     .menu-hint { width: 140px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
-    .menu-hint .icon { font-size: 1.5em; }
+    .menu-hint .icon { height: 32px; }
+    /* Hand-drawn pixel icons, filled in by ui/menuIcons.ts. */
+    .px-icon { display: block; image-rendering: pixelated; }
+    #play-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+    #menu-about [data-icon] { display: inline-block; margin-left: 6px; }
 
     /* ── Weekly leaderboard ───────────────────────────────────────────────
        Pinned to the top-right of the menu on wide screens, so it sits beside
@@ -256,8 +242,8 @@
       gap: 8px;
       padding: 14px 16px 12px;
     }
-    .lb-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .lb-title { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #ffd34d; }
+    .lb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .lb-title { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #ffd34d; }
     .lb-reset { font-size: 0.65rem; color: rgba(255, 255, 255, 0.45); white-space: nowrap; }
     #leaderboard-list { list-style: none; display: flex; flex-direction: column; gap: 2px; }
     #leaderboard-list li {
@@ -271,7 +257,7 @@
     }
     #leaderboard-list li:nth-child(odd) { background: rgba(255, 255, 255, 0.04); }
     #leaderboard-list li.me { background: rgba(86, 201, 255, 0.18); outline: 1px solid rgba(86, 201, 255, 0.45); }
-    .lb-rank { text-align: center; color: rgba(255, 255, 255, 0.55); }
+    .lb-rank { display: flex; justify-content: center; align-items: center; color: rgba(255, 255, 255, 0.55); }
     .lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lb-score { font-weight: 700; color: #ffd34d; font-variant-numeric: tabular-nums; }
     #leaderboard-list li.lb-empty { display: block; text-align: center; color: rgba(255, 255, 255, 0.5); font-size: 0.75rem; padding: 8px 4px; background: none; }
@@ -470,26 +456,25 @@
     <div class="menu-card">
       <div class="menu-join">
         <input id="name-input" type="text" placeholder="Enter your name…" maxlength="16" autocomplete="off" />
-        <button id="play-btn">▶ Play</button>
+        <button id="play-btn"><span data-icon="play" data-scale="2"></span>Play</button>
       </div>
     </div>
 
     <div class="menu-hints">
-      <div class="menu-hint"><span class="icon">🪓</span>Gather and craft</div>
-      <div class="menu-hint"><span class="icon">🌙</span>Survive the night</div>
-      <div class="menu-hint"><span class="icon">🌾</span>Farm your food</div>
-      <div class="menu-hint"><span class="icon">🎣</span>Fish for score</div>
-      <div class="menu-hint"><span class="icon">⚖️</span>Trade and sell</div>
-      <div class="menu-hint"><span class="icon">🗺️</span>Explore the map</div>
-      <div class="menu-hint"><span class="icon">🦊</span>Tame a fox</div>
-      <div class="menu-hint"><span class="icon">👑</span>Fight bosses</div>
+      <div class="menu-hint"><span class="icon" data-icon="axe" data-scale="2"></span>Gather and craft</div>
+      <div class="menu-hint"><span class="icon" data-icon="moon" data-scale="2"></span>Survive the night</div>
+      <div class="menu-hint"><span class="icon" data-icon="wheat" data-scale="2"></span>Farm your food</div>
+      <div class="menu-hint"><span class="icon" data-icon="fish" data-scale="2"></span>Fish for score</div>
+      <div class="menu-hint"><span class="icon" data-icon="scales" data-scale="2"></span>Trade and sell</div>
+      <div class="menu-hint"><span class="icon" data-icon="map" data-scale="2"></span>Explore the map</div>
+      <div class="menu-hint"><span class="icon" data-icon="fox" data-scale="2"></span>Tame a fox</div>
+      <div class="menu-hint"><span class="icon" data-icon="crown" data-scale="2"></span>Fight bosses</div>
     </div>
-    <p class="menu-controls">Move with <kbd>WASD</kbd> · Gather with <kbd>Left-click</kbd> · Full guide in game with <kbd>H</kbd></p>
 
     <!-- Weekly score board — filled in by ui/WeeklyLeaderboard.ts -->
     <div class="menu-card" id="menu-leaderboard">
       <div class="lb-head">
-        <span class="lb-title">🏆 This week</span>
+        <span class="lb-title"><span data-icon="trophy"></span>This week</span>
         <span class="lb-reset" id="leaderboard-reset"></span>
       </div>
       <ol id="leaderboard-list"><li class="lb-empty">Loading…</li></ol>
@@ -498,7 +483,7 @@
     <!-- Link to the author's portfolio -->
     <div class="menu-card" id="menu-about">
       <p>See more of my projects and how Survive.io was built:</p>
-      <a href="https://rowan.bithal.net" target="_blank" rel="noopener">rowan.bithal.net ↗</a>
+      <a href="https://rowan.bithal.net" target="_blank" rel="noopener">rowan.bithal.net<span data-icon="arrow"></span></a>
     </div>
 
     <!-- Character picker, pinned to the bottom of the screen — rows filled in by ui/LookPicker.ts -->

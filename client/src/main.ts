@@ -9,6 +9,7 @@ import { ChatBox } from './ui/ChatBox';
 import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { LookPicker } from './ui/LookPicker';
 import { WeeklyLeaderboard } from './ui/WeeklyLeaderboard';
+import { mountMenuIcons } from './ui/menuIcons';
 import { deathTip } from './ui/deathTips';
 import { HintAction } from './ui/hints';
 import { DeathCinematic, DEATH_CINEMATIC_MS } from './fx/DeathCinematic';
@@ -246,6 +247,7 @@ class ClientGame {
     const picker = new LookPicker();
     if (!nameInput.value) nameInput.value = LookPicker.savedName();
     // The weekly score board beside the menu; your own row lights up as you type.
+    mountMenuIcons();
     this.leaderboard = new WeeklyLeaderboard();
     this.leaderboard.setMyName(nameInput.value);
     nameInput.addEventListener('input', () => this.leaderboard?.setMyName(nameInput.value));
