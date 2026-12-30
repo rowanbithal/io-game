@@ -1,4 +1,4 @@
-import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, STURDY_ROD_ID, GOLD_ROD_ID, DIAMOND_ROD_ID, isFishingRod, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, STURDY_ROD_ID, GOLD_ROD_ID, DIAMOND_ROD_ID, isFishingRod, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic, WILD_CROP_SPAN, HOE_TILL_RANGE, HOE_HARVEST_RANGE, CROP_REGROW_TIME } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -320,6 +320,21 @@ const P = {
   berrySeedLight: '#c96a7a',
   berrySeed: '#8f3348',
   berrySeedDark: '#5c1f2d',
+
+  // Carrots and pumpkins (see drawCarrotIcon/drawPumpkinIcon) and what's
+  // cooked from them.
+  carrotLight: '#ffb054',
+  carrot: '#f0842c',
+  carrotDark: '#c25c14',
+  pumpkinLight: '#f7a13c',
+  pumpkin: '#dd7418',
+  pumpkinDark: '#a94f0c',
+  cakeLight: '#fff3df',
+  cake: '#c98a4e',
+  cakeDark: '#8f5b2c',
+  pumpkinSeedLight: '#fbf3da',
+  pumpkinSeed: '#e6d6a4',
+  pumpkinSeedDark: '#b9a46c',
 
   // ── Frozen tundra ──────────────────────────────────────────────────────────
   // Snow ground (see drawTundraGround) — faintly blue-white so a sunlit drift
@@ -2713,6 +2728,8 @@ const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wa
   purple_berry: { width: 18, length: 10 },
   mushroom: { width: 14, length: 8 },
   wheat: { width: 10, length: 4 }, // low crop, barely any shadow
+  carrot: { width: 14, length: 6 },
+  pumpkin: { width: 24, length: 8 },
   player: { width: 18, length: 20 },
   spider: { width: 34, length: 14 }, // wide and low-slung
   fox: { width: 30, length: 12 }, // long-bodied quadruped, close to the ground
@@ -3892,6 +3909,76 @@ export function drawWheatSeedIcon(ctx: CanvasRenderingContext2D, block: number =
 }
 export const SEED_ICON_HALF_BLOCKS = 2.2;
 
+export function drawCarrotSeedIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, SEED_ICON_CELLS, CARROT_PALETTE, block);
+}
+export function drawPumpkinSeedIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, SEED_ICON_CELLS, PUMPKIN_SEED_PALETTE, block);
+}
+
+// ── Farm-only crops ──────────────────────────────────────────────────────────
+
+/** Turns rows of l/b/d (light/base/dark, anything else empty) into cells centred on the origin. */
+function cellsFromRows(rows: string[]): Cell[] {
+  const shades: Record<string, Shade> = { l: 'light', b: 'base', d: 'dark' };
+  const cells: Cell[] = [];
+  rows.forEach((row, y) => {
+    [...row].forEach((ch, x) => {
+      if (shades[ch]) cells.push({ gx: x - (row.length - 1) / 2, gy: y - (rows.length - 1) / 2, shade: shades[ch] });
+    });
+  });
+  return cells;
+}
+
+const CARROT_PALETTE: Palette3 = { light: P.carrotLight, base: P.carrot, dark: P.carrotDark };
+const PUMPKIN_PALETTE: Palette3 = { light: P.pumpkinLight, base: P.pumpkin, dark: P.pumpkinDark };
+const CAKE_PALETTE: Palette3 = { light: P.cakeLight, base: P.cake, dark: P.cakeDark };
+const PUMPKIN_SEED_PALETTE: Palette3 = { light: P.pumpkinSeedLight, base: P.pumpkinSeed, dark: P.pumpkinSeedDark };
+
+/** A carrot's feathery top, and the root below it. Both share one 5×7 grid, so they line up. */
+const CARROT_LEAF_CELLS = cellsFromRows(['l.b.l', 'b.b.d', '.bdb.', '.....', '.....', '.....', '.....']);
+const CARROT_ROOT_CELLS = cellsFromRows(['.....', '.....', '.....', 'lbbbd', '.lbd.', '.lbd.', '..d..']);
+
+export function drawCarrotIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, CARROT_LEAF_CELLS, SPROUT_PALETTE, block);
+  drawBlockShape(ctx, CARROT_ROOT_CELLS, CARROT_PALETTE, block);
+}
+export const CARROT_ICON_HALF_BLOCKS = 3.5;
+
+/** A squat ribbed pumpkin with a green stalk, on one 7×6 grid. */
+const PUMPKIN_STALK_CELLS = cellsFromRows(['...bd..', '.......', '.......', '.......', '.......', '.......']);
+const PUMPKIN_BODY_CELLS = cellsFromRows(['.......', '.ldlbd.', 'lbdlbdb', 'lbdbbdb', 'bbdbbdd', '.bdbdd.']);
+
+export function drawPumpkinIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, PUMPKIN_STALK_CELLS, SPROUT_PALETTE, block);
+  drawBlockShape(ctx, PUMPKIN_BODY_CELLS, PUMPKIN_PALETTE, block);
+}
+export const PUMPKIN_ICON_HALF_BLOCKS = 3.5;
+
+/** Snow settled on a wild carrot's leaves / a wild pumpkin's shoulders out in the tundra (see drawWildCrop), on the crops' own grids. */
+const CARROT_SNOW_CELLS = cellsFromRows(['l.l.b', '..b..', '.....', 'l....', '.....', '.....', '.....']);
+const PUMPKIN_SNOW_CELLS = cellsFromRows(['.......', '.ll.lb.', 'lb...d.', '.......', '.......', '.......']);
+
+/** Carrot cake: an iced slice seen side-on, with a little carrot on top. */
+const CARROT_CAKE_CELLS = cellsFromRows(['.......', '.......', 'lllllll', 'bbbbbbd', 'lllllll', 'bbbbbbd', 'ddddddd']);
+export function drawCarrotCakeIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, CARROT_CAKE_CELLS, CAKE_PALETTE, block);
+  ctx.fillStyle = P.carrot;
+  ctx.fillRect(-block, -block * 2.5, block * 2, block);
+  ctx.fillStyle = P.sprout;
+  ctx.fillRect(block, -block * 3, block, block);
+}
+export const CARROT_CAKE_ICON_HALF_BLOCKS = 3.5;
+
+/** Pumpkin soup: the mushroom stew's wooden bowl, full of orange, with a swirl of cream. */
+export function drawPumpkinSoupIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawBlockShape(ctx, STEW_BOWL_CELLS, LOG_PALETTE, block);
+  drawBlockShape(ctx, STEW_CELLS, PUMPKIN_PALETTE, block);
+  ctx.fillStyle = P.cakeLight;
+  ctx.fillRect(-block, -block * 0.8, block * 1.6, block * 0.6);
+  ctx.fillRect(block * 0.2, -block * 0.2, block * 0.8, block * 0.6);
+}
+
 // ── Frozen tundra items ──────────────────────────────────────────────────────
 // Icons for the tundra's materials and the new consumables, in the same
 // cell-drawn style as the bread/meat/leather icons above.
@@ -5004,15 +5091,15 @@ type FarmActionTarget =
 /**
  * Client-side mirror of Game.ts's own inSwingRange — same HARVEST_RANGE/
  * HARVEST_ANGLE cone test, treating the target as a circle rather than a
- * point. Used only to preview which farm plots a watering-can pour would
- * reach (see drawFarmActionGhost); the server is the actual authority on
+ * point. Used only to preview which farm plots a watering-can pour or a hoe
+ * would reach (see drawFarmActionGhost); the server is the actual authority on
  * what a swing connects with.
  */
-function inSwingRange(me: PlayerState, x: number, y: number, radius: number): boolean {
+function inSwingRange(me: PlayerState, x: number, y: number, radius: number, range = HARVEST_RANGE): boolean {
   const dx = x - me.x;
   const dy = y - me.y;
   const centerDist = Math.hypot(dx, dy);
-  if (centerDist - radius > HARVEST_RANGE) return false;
+  if (centerDist - radius > range) return false;
 
   if (centerDist > radius) {
     const angularRadius = Math.asin(Math.min(1, radius / centerDist));
@@ -5022,6 +5109,11 @@ function inSwingRange(me: PlayerState, x: number, y: number, radius: number): bo
   }
 
   return true;
+}
+
+/** True when a plot has something to pick right now — mirrors ServerFarmPlot.isReady. */
+function isPlotRipe(plot: FarmPlotState): boolean {
+  return !!plot.crop && plot.mature && (!CROP_REGROW_TIME[plot.crop] || plot.hasFruit);
 }
 
 // ── Terrain chunk cache ──────────────────────────────────────────────────────
@@ -8136,6 +8228,10 @@ export class Renderer {
       this.drawCactusResource(r, ox, oy, part);
       return;
     }
+    if (r.type === 'carrot' || r.type === 'pumpkin') {
+      this.drawWildCrop(r, r.type, ox, oy, part);
+      return;
+    }
     this.drawImageResource(r, r.type, ox, oy);
   }
 
@@ -8259,6 +8355,25 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** A wild carrot or pumpkin: the ripe farm crop, each one a slightly different size so a patch looks natural, and dusted with snow in the tundra. */
+  private drawWildCrop(r: ResourceState, type: 'carrot' | 'pumpkin', ox: number, oy: number, part: ResourcePart): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(r.x, r.y);
+    const { gx, gy } = resourceCell(r.x, r.y, WILD_CROP_SPAN);
+    const block = 3.4 + (hashCell(gx, gy, RESOURCE_SEED_SALT[type]) % 4) * 0.3;
+    ctx.save();
+    ctx.translate(sx, sy);
+    if (part !== 'body') this.drawShadow(ctx, SHADOW_PROFILE[type].width, SHADOW_PROFILE[type].length);
+    if (part !== 'ground') {
+      ctx.translate(ox, oy);
+      this.applyPop(r.id);
+      if (type === 'carrot') drawCarrotIcon(ctx, block);
+      else drawPumpkinIcon(ctx, block);
+      if (isInTundra(r.x, r.y)) drawBlockShape(ctx, type === 'carrot' ? CARROT_SNOW_CELLS : PUMPKIN_SNOW_CELLS, SNOW_PALETTE, block);
+    }
+    ctx.restore();
+  }
+
   /**
    * A desert cactus: a solid, spiny pad (see getCactusShape). Same
    * ground/body split and recoil handling as drawGridResource; the spines
@@ -8332,6 +8447,7 @@ export class Renderer {
       this.drawWheatCrop(plot.growth, plot.mature, this.windSway(plot.x, plot.y, WHEAT_SWAY));
     }
     else if (plot.crop === 'berry') this.drawBerryCrop(plot);
+    else if (plot.crop) this.drawRootCrop(plot);
     ctx.restore();
   }
 
@@ -8371,11 +8487,37 @@ export class Renderer {
   }
 
   /**
+   * Carrots and pumpkins: the shared sprout while young, then the plant
+   * itself filling out. The crop only shows its orange once it's ripe, so
+   * ready plots stand out from across the farm. A picked pumpkin plant stays
+   * put and swells up again from small and green (see CROP_REGROW_TIME).
+   */
+  private drawRootCrop(plot: FarmPlotState): void {
+    const { ctx } = this;
+    const regrowing = plot.mature && !isPlotRipe(plot);
+    const growth = regrowing ? 0.4 + plot.regrowth * 0.6 : plot.growth;
+    const ripe = isPlotRipe(plot);
+    if (growth < 0.4) {
+      const [from, to] = Renderer.WHEAT_SPROUT_BLOCK;
+      drawBlockShape(ctx, SPROUT_CELLS, SPROUT_PALETTE, from + (growth / 0.4) * (to - from));
+      return;
+    }
+    const block = 2 + ((growth - 0.4) / 0.6) * 1.4;
+    if (plot.crop === 'carrot') {
+      drawBlockShape(ctx, CARROT_LEAF_CELLS, SPROUT_PALETTE, block);
+      if (ripe) drawBlockShape(ctx, CARROT_ROOT_CELLS, CARROT_PALETTE, block);
+    } else {
+      drawBlockShape(ctx, PUMPKIN_STALK_CELLS, SPROUT_PALETTE, block);
+      drawBlockShape(ctx, PUMPKIN_BODY_CELLS, ripe ? PUMPKIN_PALETTE : SPROUT_PALETTE, block);
+    }
+  }
+
+  /**
    * Berry overlay: the same sprout language as drawWheatCrop while growing
    * toward its first batch (there's no separate "berry bundle" shape to
    * graduate into), then the wild bush's own sprite once mature — full size
-   * and ripe while hasBerry, shrunk down and regrowing otherwise (see
-   * berryRegrowth), the exact HP_SCALE size lerp drawImageResource uses for
+   * and ripe while hasFruit, shrunk down and regrowing otherwise (see
+   * regrowth), the exact HP_SCALE size lerp drawImageResource uses for
    * a damaged wild bush, just driven by ripeness instead of hp.
    */
   private drawBerryCrop(plot: FarmPlotState): void {
@@ -8393,7 +8535,7 @@ export class Renderer {
     const img = RESOURCE_IMAGES.berry;
     if (!img.complete) return;
     const def = SPRITES.berry;
-    const ripeness = plot.hasBerry ? 1 : plot.berryRegrowth;
+    const ripeness = plot.hasFruit ? 1 : plot.regrowth;
     const [base, range] = Renderer.HP_SCALE.berry;
     const s = base + ripeness * range;
     ctx.save();
@@ -8804,13 +8946,25 @@ export class Renderer {
       const { gx, gy } = resourceCell(target.x, target.y, FARM_PLOT_SPAN);
       const tx = gx * FARM_PLOT_SPAN;
       const ty = gy * FARM_PLOT_SPAN;
-      const inRange = Math.hypot(tx - me.x, ty - me.y) <= PLACE_RANGE;
+      const inRange = Math.hypot(tx - me.x, ty - me.y) <= HOE_TILL_RANGE;
 
       const { sx, sy } = camera.toScreen(tx, ty);
       ctx.save();
       ctx.strokeStyle = inRange ? 'rgba(200,150,90,0.75)' : 'rgba(255,90,90,0.6)';
       ctx.lineWidth = 1;
       ctx.strokeRect(sx - FARM_PLOT_SPAN / 2, sy - FARM_PLOT_SPAN / 2, FARM_PLOT_SPAN, FARM_PLOT_SPAN);
+      // The hoe also picks from further off than anything else, so ring the
+      // ripe plots a swing would reach (see HOE_HARVEST_RANGE).
+      ctx.strokeStyle = 'rgba(255,215,90,0.85)';
+      ctx.lineWidth = 1.5;
+      for (const plot of farmPlots) {
+        if (!isPlotRipe(plot)) continue;
+        if (!inSwingRange(me, plot.x, plot.y, FARM_PLOT_INTERACT_RADIUS, HOE_HARVEST_RANGE)) continue;
+        const at = camera.toScreen(plot.x, plot.y);
+        ctx.beginPath();
+        ctx.arc(at.sx, at.sy, FARM_PLOT_SPAN / 2 + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
       return;
     }

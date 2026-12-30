@@ -21,6 +21,8 @@ export const BASE_PRICES: Record<string, number> = {
   berry: 1,
   mushroom: 2,
   wheat: 1,
+  carrot: 2,
+  pumpkin: 5,
   meat: 3,
   leather: 6,
   fur: 8,
@@ -46,7 +48,7 @@ function computePrices(): Record<string, number> {
     let sum = 0;
     for (const [ing, n] of Object.entries(recipe.cost)) sum += priceOf(ing) * n;
     visiting.delete(id);
-    prices[id] = Math.max(1, Math.round(sum * CRAFTED_MARKUP));
+    prices[id] = Math.max(1, Math.round((sum * CRAFTED_MARKUP) / (recipe.makes ?? 1)));
     return prices[id];
   };
   for (const r of RECIPES) priceOf(r.id);

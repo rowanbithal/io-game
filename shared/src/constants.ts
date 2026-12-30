@@ -75,6 +75,9 @@ export const FOOD_ITEMS = new Set([
   // from the hotbar (see Game.handleEat), but restoring thirst, warmth or
   // health instead of (or as well as) hunger. See the CONSUMABLE_* maps below.
   'water_flask',
+  'carrot',
+  'carrot_cake',
+  'pumpkin_soup',
   'mushroom_stew',
   'bandage',
   'ice_pack',
@@ -89,6 +92,9 @@ export const FOOD_HUNGER_RESTORE: Record<string, number> = {
   cooked_meat: 15,
   bread: 18, // Baked from farmed wheat at a campfire — the best hunger restore in the game, rewarding the farming loop over foraging
   mushroom_stew: 10,
+  carrot: 4,
+  carrot_cake: 14,
+  pumpkin_soup: 16,
 };
 
 // What the non-hunger consumables in FOOD_ITEMS restore when used — see
@@ -108,9 +114,20 @@ export const CONSUMABLE_THIRST_RESTORE: Record<string, number> = {
 export const CONSUMABLE_COOLING_SECONDS: Record<string, number> = {
   ice_pack: 120,
 };
+/** Seconds a consumable makes you faster for (see SPEEDY_MULTIPLIER). Eating another tops the timer back up. */
+export const CONSUMABLE_SPEED_SECONDS: Record<string, number> = {
+  carrot_cake: 60,
+};
+/** Walking speed multiplier while speedy. Applies on top of whatever the ground is doing to you. */
+export const SPEEDY_MULTIPLIER = 1.2;
+/** Seconds a consumable keeps the cold out for: night, tundra and rain can't lower your temperature at all. */
+export const CONSUMABLE_WARM_SECONDS: Record<string, number> = {
+  pumpkin_soup: 90,
+};
 /** Temperature restored — a hot meal is the tundra's portable campfire. */
 export const CONSUMABLE_WARMTH_RESTORE: Record<string, number> = {
   mushroom_stew: 45,
+  pumpkin_soup: 20,
 };
 /** Health restored instantly — the only heal that doesn't mean sitting by a fire. */
 export const CONSUMABLE_HEALTH_RESTORE: Record<string, number> = {
@@ -171,6 +188,9 @@ export const GRID_CELL = 10;
 export const TREE_SPAN = 80;
 export const ROCK_SPAN = 60;
 export const WHEAT_SPAN = 20;
+// A wild carrot or pumpkin. They grow in small patches on the plains, in
+// the dark forest and in the tundra (see World.ts's CARROT_PATCH), and are walkable like wheat.
+export const WILD_CROP_SPAN = 30;
 // A gold deposit — same boulder shape as a rock, just gold-coloured and
 // noticeably bigger (see World.ts's GOLD_CLUSTER / Renderer.ts's GOLD_PALETTE).
 export const GOLD_SPAN = 90;
@@ -281,6 +301,8 @@ export const PLACEMENT_CLEARANCE: Record<ResourceType, number> = {
   mushroom: RESOURCE_RADIUS,
   purple_berry: RESOURCE_RADIUS,
   wheat: WHEAT_SPAN / 2,
+  carrot: WILD_CROP_SPAN / 2,
+  pumpkin: WILD_CROP_SPAN / 2,
 };
 
 export const MAX_PLACEMENT_CLEARANCE = Math.max(
@@ -743,11 +765,21 @@ export const FARM_PLOT_SPAN = 30;
 // planted/harvested from — same reach as placing a structure (see PLACE_RANGE)
 // for till/water/plant, and see HARVEST_RANGE for picking a ready crop.
 export const FARM_PLOT_INTERACT_RADIUS = FARM_PLOT_SPAN / 2;
+// The hoe's long handle: how far away it can till (against PLACE_RANGE for
+// everything else), and how far a swing picks ripe crops while it's held
+// (against HARVEST_RANGE). Farm plots only: it hits nothing else any further
+// off, so it's no use as a long-reach weapon.
+export const HOE_TILL_RANGE = 180;
+export const HOE_HARVEST_RANGE = 120;
 // Seconds a dry plot's crop takes to reach maturity, per crop — wheat is the
 // quicker of the two, berries take longer but then never need replanting
 // (see BERRY_PLANT_REGROW_TIME). Halved (see WET_GROWTH_MULTIPLIER) while wet.
 export const WHEAT_GROW_TIME = 50;
 export const BERRY_GROW_TIME = 70;
+// Carrots are a quick crop, pumpkins a slow and valuable one. Both also
+// grow wild in small patches, at a third of a farmed plot's yield.
+export const CARROT_GROW_TIME = 45;
+export const PUMPKIN_GROW_TIME = 110;
 // Growth rate multiplier while a plot is wet (see Game.handleWater) — the
 // entire reason to keep a watering can filled instead of just waiting out a
 // dry plot.
@@ -765,6 +797,9 @@ export const WATERING_CAN_MAX_CHARGES = 8;
 // needs a fresh seed (see ServerFarmPlot.harvest). A farmed clump yields more
 // than a wild one (RESOURCE_DROPS.wheat's 2) to reward the water/wait loop.
 export const FARMED_WHEAT_YIELD = 4;
+// Carrots are a one-shot crop like wheat; pumpkins regrow (see CROP_REGROW_TIME).
+export const FARMED_CARROT_YIELD = 3;
+export const FARMED_PUMPKIN_YIELD = 3;
 // A berry plant never needs replanting once it matures — only the single
 // ripe batch is picked, then it regrows on its own (see
 // BERRY_PLANT_REGROW_TIME). Matches the wild bush's own per-pick yield
@@ -774,6 +809,13 @@ export const FARMED_BERRY_YIELD = 1;
 // picked — also sped up by WET_GROWTH_MULTIPLIER while the plot is wet, same
 // as the initial growth to maturity.
 export const BERRY_PLANT_REGROW_TIME = 40;
+// Pumpkins stay planted too, but each new batch takes as long as the first.
+export const PUMPKIN_PLANT_REGROW_TIME = PUMPKIN_GROW_TIME;
+/** Crops that stay planted when picked, and how long each next batch takes. Any other crop is picked once and gone. */
+export const CROP_REGROW_TIME: Readonly<Record<string, number>> = {
+  berry: BERRY_PLANT_REGROW_TIME,
+  pumpkin: PUMPKIN_PLANT_REGROW_TIME,
+};
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
 /** Longest message accepted. Enforced server-side too — the client's input

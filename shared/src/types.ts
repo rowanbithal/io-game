@@ -5,7 +5,7 @@ export interface Vec2 {
 }
 
 // ── Resources ────────────────────────────────────────────────────────────────
-export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice' | 'cactus';
+export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice' | 'cactus' | 'carrot' | 'pumpkin';
 
 export interface ResourceState {
   id: string;
@@ -33,7 +33,7 @@ export interface ResourceState {
 // wall a plot is never solid, so it never belongs in the collision/placement
 // machinery every StructureType entry is required to answer for (see
 // STRUCTURE_SPAN/STRUCTURE_COLLISION_RADIUS in constants.ts).
-export type CropType = 'wheat' | 'berry';
+export type CropType = 'wheat' | 'berry' | 'carrot' | 'pumpkin';
 
 export interface FarmPlotState {
   id: string;
@@ -45,12 +45,12 @@ export interface FarmPlotState {
   crop: CropType | null;
   /** 0..1 through the crop's growth to maturity — meaningless while crop is null. */
   growth: number;
-  /** True once growth reaches 1. Wheat waits to be harvested; a berry plant starts producing. */
+  /** True once growth reaches 1. A one-shot crop waits to be harvested; a regrowing one (see CROP_REGROW_TIME) starts producing. */
   mature: boolean;
-  /** Berry plants only: true while a berry is ripe and ready to pick. */
-  hasBerry: boolean;
-  /** Berry plants only: 0..1 progress toward hasBerry flipping back true after being picked. */
-  berryRegrowth: number;
+  /** Regrowing crops only: true while a batch is ripe and ready to pick. */
+  hasFruit: boolean;
+  /** Regrowing crops only: 0..1 progress toward hasFruit flipping back true after being picked. */
+  regrowth: number;
 }
 
 // ── Lakes ─────────────────────────────────────────────────────────────────────
@@ -238,6 +238,10 @@ export interface PlayerState {
   // Seconds of ice-pack cooling left (see CONSUMABLE_COOLING_SECONDS), or
   // left out when not cooled.
   cooling?: number;
+  // Seconds left of a carrot cake's burst of speed / a pumpkin soup's warmth
+  // (see CONSUMABLE_SPEED_SECONDS and CONSUMABLE_WARM_SECONDS), or left out.
+  speedy?: number;
+  warmed?: number;
   // What this player last said, or null. Lives on the snapshot rather than
   // being tracked client-side off the chat event so that a player who walks
   // into view mid-message still shows their bubble, and so the server owns

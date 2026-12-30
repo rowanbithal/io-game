@@ -64,6 +64,8 @@ berries, and a tree's bonus berry drop is unaffected by axe tier.
 | Berry Bush           |  30 |     1 hit       | 1 berry                        |      —      |     —      |     —     |
 | Mushroom             |  20 |     1 hit       | 1 mushroom                     |      —      |     —      |     —     |
 | Wheat                |  15 |     1 hit       | 2 wheat                        |      —      |     —      |     —     |
+| Carrot (wild)        |  15 |     1 hit       | 1 carrot                       |      —      |     —      |     —     |
+| Pumpkin (wild)       |  60 |     2 hits      | 1 pumpkin                      |      —      |     —      |     —     |
 | Purple Berry (forest)|  30 |     1 hit       | 1 purple berry                 |      —      |     —      |     —     |
 
 *"Wooden/Stone/Gold tier" means axe for wood, pickaxe for stone/gold.*
@@ -130,11 +132,28 @@ top-left corner) is snow. Lakes there are frozen solid.
 |---|---|---|
 | Flask of Water | 2 ice, at a campfire | +40 thirst |
 | Mushroom Stew | 2 mushroom + 2 berry, at a campfire | +10 hunger, +45 warmth |
+| Carrot Cake | 2 carrot + 2 wheat, at a campfire | +14 hunger, 20% faster for 60 s |
+| Pumpkin Soup | 2 pumpkin, at a campfire | +16 hunger, +20 warmth, no cold for 90 s |
 | Bandage | 1 leather + 2 string | +30 health |
 | Fur Coat | 6 fur + 2 leather + 2 string, at a bench | worn: blocks 50% of the cold |
 | Bedroll | 3 fur + 10 wheat + 10 wood | placeable respawn point; survives death; one per player |
 
-## 7. Chat commands
+## 7. Farming
+
+Till grass with a hoe, plant a seed, water it (wet soil grows twice as fast) and
+pick it with a swing. Every seed recipe turns 3 of the crop into 3 seeds.
+
+| Crop | Grow time, dry / wet | Each harvest | First seeds |
+|---|---|---|---|
+| Wheat | 50 s / 25 s | 4 | 3 wheat → 3 seeds |
+| Berries | 70 s / 35 s, then every 40 s / 20 s | 1, never needs replanting | 3 berries → 3 seeds |
+| Carrots | 45 s / 22.5 s | 3 | wild patches, 5 berries → 3 seeds at the trading post, or a treasure chest |
+| Pumpkins | 110 s / 55 s, then the same again | 3, never needs replanting | wild patches, 20 wheat → 3 seeds at the trading post, or a treasure chest |
+
+Holding the hoe tills up to 180 away (110 for placing anything else) and picks
+ripe crops up to 120 away (65 for any other swing). It hits nothing else further off.
+
+## 8. Chat commands
 
 Anyone can use `/help` (lists the commands), `/day` and `/night` (jump the
 shared clock to just after sunrise/sunset, announced to everyone), `/rain`,
