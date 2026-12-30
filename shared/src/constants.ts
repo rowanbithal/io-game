@@ -188,6 +188,9 @@ export const GRID_CELL = 10;
 export const TREE_SPAN = 80;
 export const ROCK_SPAN = 60;
 export const WHEAT_SPAN = 20;
+// A wild carrot or pumpkin. They grow in small patches on the plains (see
+// World.ts's CARROT_PATCH/PUMPKIN_PATCH), and are walkable like wheat.
+export const WILD_CROP_SPAN = 30;
 // A gold deposit — same boulder shape as a rock, just gold-coloured and
 // noticeably bigger (see World.ts's GOLD_CLUSTER / Renderer.ts's GOLD_PALETTE).
 export const GOLD_SPAN = 90;
@@ -298,6 +301,8 @@ export const PLACEMENT_CLEARANCE: Record<ResourceType, number> = {
   mushroom: RESOURCE_RADIUS,
   purple_berry: RESOURCE_RADIUS,
   wheat: WHEAT_SPAN / 2,
+  carrot: WILD_CROP_SPAN / 2,
+  pumpkin: WILD_CROP_SPAN / 2,
 };
 
 export const MAX_PLACEMENT_CLEARANCE = Math.max(
@@ -770,8 +775,8 @@ export const HOE_HARVEST_RANGE = 120;
 // (see BERRY_PLANT_REGROW_TIME). Halved (see WET_GROWTH_MULTIPLIER) while wet.
 export const WHEAT_GROW_TIME = 50;
 export const BERRY_GROW_TIME = 70;
-// Carrots are a quick crop, pumpkins a slow and valuable one. Neither grows
-// wild: their first seeds come from the trading post (see TRADE_OFFERS).
+// Carrots are a quick crop, pumpkins a slow and valuable one. Both also
+// grow wild in small patches, at a third of a farmed plot's yield.
 export const CARROT_GROW_TIME = 45;
 export const PUMPKIN_GROW_TIME = 110;
 // Growth rate multiplier while a plot is wet (see Game.handleWater) — the

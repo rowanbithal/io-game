@@ -54,6 +54,7 @@ import {
   TREE_SPAN,
   ROCK_SPAN,
   WHEAT_SPAN,
+  WILD_CROP_SPAN,
   GOLD_SPAN,
   DIAMOND_SPAN,
   PLACE_RANGE,
@@ -425,6 +426,8 @@ const INTERACT_RADIUS: Record<ResourceType, number> = {
   diamond: DIAMOND_SPAN / 2,
   ice: ICE_SPAN / 2,
   cactus: CACTUS_SPAN / 2,
+  carrot: WILD_CROP_SPAN / 2,
+  pumpkin: WILD_CROP_SPAN / 2,
 };
 const MAX_INTERACT_RADIUS = Math.max(...Object.values(INTERACT_RADIUS), INTERACT_RADIUS.rock * ROCK_SCALE_MAX);
 
@@ -594,10 +597,10 @@ const BOT_SHORE_REACHED_DIST = 30;
 // botResourcePriority, which adjusts gold and diamond as a bot moves past
 // needing them and flattens everything once it's maxed out.
 const BOT_MATERIAL_PRIORITY: Record<ResourceType, number> = {
-  gold: 4, tree: 3, rock: 3, wheat: 1, berry: 1, purple_berry: 1, mushroom: 1, diamond: 0, ice: 0, cactus: 0,
+  gold: 4, tree: 3, rock: 3, wheat: 1, berry: 1, purple_berry: 1, mushroom: 1, diamond: 0, ice: 0, cactus: 0, carrot: 0, pumpkin: 0,
 };
 const BOT_FOOD_PRIORITY: Record<ResourceType, number> = {
-  berry: 4, purple_berry: 4, mushroom: 3, tree: 2, wheat: 1, rock: 0, gold: 0, diamond: 0, ice: 0, cactus: 0,
+  berry: 4, purple_berry: 4, mushroom: 3, tree: 2, carrot: 3, wheat: 1, rock: 0, gold: 0, diamond: 0, ice: 0, cactus: 0, pumpkin: 0,
 };
 
 /** A hostile the bot AI is considering, flattened so spiders, foxes, and beetles look alike. */

@@ -1,4 +1,4 @@
-import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, HOE_TILL_RANGE, HOE_HARVEST_RANGE, CROP_REGROW_TIME, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, WILD_CROP_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, HOE_TILL_RANGE, HOE_HARVEST_RANGE, CROP_REGROW_TIME, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -2725,6 +2725,8 @@ const SHADOW_PROFILE: Record<ResourceState['type'] | 'player' | 'campfire' | 'wa
   purple_berry: { width: 18, length: 10 },
   mushroom: { width: 14, length: 8 },
   wheat: { width: 10, length: 4 }, // low crop, barely any shadow
+  carrot: { width: 14, length: 6 },
+  pumpkin: { width: 24, length: 8 },
   player: { width: 18, length: 20 },
   spider: { width: 34, length: 14 }, // wide and low-slung
   fox: { width: 30, length: 12 }, // long-bodied quadruped, close to the ground
@@ -8207,6 +8209,10 @@ export class Renderer {
       this.drawCactusResource(r, ox, oy, part);
       return;
     }
+    if (r.type === 'carrot' || r.type === 'pumpkin') {
+      this.drawWildCrop(r, r.type, ox, oy, part);
+      return;
+    }
     this.drawImageResource(r, r.type, ox, oy);
   }
 
@@ -8327,6 +8333,24 @@ export class Renderer {
       }
     }
 
+    ctx.restore();
+  }
+
+  /** A wild carrot or pumpkin: the ripe farm crop, each one a slightly different size so a patch looks natural. */
+  private drawWildCrop(r: ResourceState, type: 'carrot' | 'pumpkin', ox: number, oy: number, part: ResourcePart): void {
+    const { ctx, camera } = this;
+    const { sx, sy } = camera.toScreen(r.x, r.y);
+    const { gx, gy } = resourceCell(r.x, r.y, WILD_CROP_SPAN);
+    const block = 3.4 + (hashCell(gx, gy, RESOURCE_SEED_SALT[type]) % 4) * 0.3;
+    ctx.save();
+    ctx.translate(sx, sy);
+    if (part !== 'body') this.drawShadow(ctx, SHADOW_PROFILE[type].width, SHADOW_PROFILE[type].length);
+    if (part !== 'ground') {
+      ctx.translate(ox, oy);
+      this.applyPop(r.id);
+      if (type === 'carrot') drawCarrotIcon(ctx, block);
+      else drawPumpkinIcon(ctx, block);
+    }
     ctx.restore();
   }
 

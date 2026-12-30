@@ -1,4 +1,4 @@
-import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, BIG_ROCK_SCALE, SMALL_ROCK_SCALE, resourceExtentScale, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius } from '@io-game/shared';
+import { MAP_SIZE, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, WILD_CROP_SPAN, GOLD_SPAN, GOLD_TOP_BAND, DARK_FOREST_BAND, DIAMOND_SPAN, DIAMOND_FAR_X, DIAMOND_MAX_Y, OASIS_X, OASIS_Y, OASIS_RADIUS, OASIS_SHORE_WIDTH, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, FOX_MOVE_RADIUS, SOLID_COLLISION_RADIUS, BIG_ROCK_SCALE, SMALL_ROCK_SCALE, resourceExtentScale, ResourceType, LakeState, IslandState, LakeHarmonic, darkForestBandAt, seaCoastAt, seaSandStartAt, isInDesert, isInTundra, isInCornerBiome, lakeHarmonics, lobeRadius } from '@io-game/shared';
 import { ServerResource } from './entities/Resource';
 
 // ── Lakes ─────────────────────────────────────────────────────────────────────
@@ -231,6 +231,27 @@ const CLUSTER_CONFIG: ClusterConfig[] = [
   // messy look on top).
   { type: 'wheat', span: WHEAT_SPAN, targetCount: 476, minClusterSize: 30, maxClusterSize: 60, spreadRadius: 1, contiguous: true }, // 280 before the map grew 30%
 ];
+
+// Wild carrots and pumpkins: small patches dotted over the plains, enough to
+// stumble on and take home for seed (see generateClusters).
+const CARROT_PATCH: ClusterConfig = {
+  type: 'carrot',
+  span: WILD_CROP_SPAN,
+  targetCount: 80, // about 16 patches
+  minClusterSize: 4,
+  maxClusterSize: 6,
+  spreadRadius: 1,
+  contiguous: true,
+};
+const PUMPKIN_PATCH: ClusterConfig = {
+  type: 'pumpkin',
+  span: WILD_CROP_SPAN,
+  targetCount: 48, // about 12 patches
+  minClusterSize: 3,
+  maxClusterSize: 5,
+  spreadRadius: 1,
+  contiguous: true,
+};
 
 // Trees and rocks are each seeded as two fully independent, biome-confined
 // passes (rather than one map-wide pass) — see generateClusters — so the
@@ -1321,6 +1342,11 @@ export class World {
       const worldX = margin + seedGX * GRID_CELL;
       return Math.max(1, Math.floor((darkForestBandAt(worldX) - margin) / GRID_CELL));
     };
+
+    // Wild crops go in before the plains fill up with trees and rocks, so
+    // there's still room for a whole patch to grow together.
+    runClusterConfig(CARROT_PATCH, forestBandRowsAt, seaBandRowsAt);
+    runClusterConfig(PUMPKIN_PATCH, forestBandRowsAt, seaBandRowsAt);
 
     // Plains trees/rocks: confined to y >= the band, i.e. everywhere the
     // dark forest passes below aren't (and y <= the sea's own band, so they

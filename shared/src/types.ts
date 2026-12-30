@@ -5,7 +5,7 @@ export interface Vec2 {
 }
 
 // ── Resources ────────────────────────────────────────────────────────────────
-export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice' | 'cactus';
+export type ResourceType = 'tree' | 'rock' | 'berry' | 'mushroom' | 'wheat' | 'purple_berry' | 'gold' | 'diamond' | 'ice' | 'cactus' | 'carrot' | 'pumpkin';
 
 export interface ResourceState {
   id: string;

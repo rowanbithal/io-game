@@ -15,6 +15,8 @@ const RESOURCE_HP: Record<ResourceType, number> = {
   gold: 260, // Tougher than rock — bigger deposit, more work to crack open
   diamond: 340, // Tougher still — the far side of the desert, and the top tool tier to even scratch it
   ice: 120, // A little softer than rock — it's frozen water, not stone
+  carrot: 15,
+  pumpkin: 60, // Two swings: a tough stalk
   cactus: 70, // Soft flesh under the spines — quick to cut, the danger is getting close
 };
 
@@ -28,6 +30,8 @@ const RESOURCE_RESPAWN: Record<ResourceType, number> = {
   gold: 150, // Rare and confined to the top of the dark forest — respawns slowly
   diamond: 200, // Rarer still — respawns even slower than gold
   ice: 80,
+  carrot: 60, // Slower than wheat: the patches are small, and a farm should beat them
+  pumpkin: 120,
   cactus: 120, // Slow to regrow — it's the desert's cash crop
 };
 
@@ -51,6 +55,8 @@ export const RESOURCE_DROPS: Record<ResourceType, { type: string; count: number 
   diamond: [{ type: 'diamond', count: 2 }],
   ice: [{ type: 'ice', count: 3 }],
   cactus: [{ type: 'cactus', count: 2 }],
+  carrot: [{ type: 'carrot', count: 1 }],
+  pumpkin: [{ type: 'pumpkin', count: 1 }],
 };
 
 /**

@@ -54,8 +54,7 @@ export const TRADE_OFFERS: TradeOffer[] = [
   { id: 'berry_stone', give: { type: 'berry', amount: 1 }, get: { type: 'stone', amount: 1 } },
   { id: 'berry_gold', give: { type: 'berry', amount: 20 }, get: { type: 'gold', amount: 1 } },
   { id: 'berry_diamond', give: { type: 'berry', amount: 300 }, get: { type: 'diamond', amount: 1 } },
-  // The only way to get a first carrot or pumpkin seed, bar a lucky treasure
-  // chest: neither crop grows wild. After that a harvest supplies its own.
+  // A way into carrots and pumpkins without finding one of their wild patches.
   { id: 'berry_carrot_seed', give: { type: 'berry', amount: 5 }, get: { type: CARROT_SEED_ID, amount: 3 } },
   { id: 'wheat_wood', give: { type: 'wheat', amount: 1 * WHEAT_PER_BERRY }, get: { type: 'wood', amount: 2 } },
   { id: 'wheat_stone', give: { type: 'wheat', amount: 1 * WHEAT_PER_BERRY }, get: { type: 'stone', amount: 1 } },
