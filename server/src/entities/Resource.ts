@@ -12,7 +12,7 @@ const RESOURCE_HP: Record<ResourceType, number> = {
   mushroom: 20,
   wheat: 15,
   purple_berry: 30,
-  gold: 260, // Tougher than rock — bigger deposit, more work to crack open
+  gold: 210, // Tougher than rock — bigger deposit, more work to crack open (7 swings at full size)
   diamond: 340, // Tougher still — the far side of the desert, and the top tool tier to even scratch it
   ice: 120, // A little softer than rock — it's frozen water, not stone
   carrot: 15,

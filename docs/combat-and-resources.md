@@ -84,7 +84,7 @@ berries, and a tree's bonus berry drop is unaffected by axe tier.
 |----------------------|----:|:--------------:|-------------------------------|:-----------:|:----------:|:---------:|:------------:|
 | Tree                 |  90 |     3 hits      | 3 wood + 1 berry               |  5 wood †    |  6 wood     |  8 wood †  | 11 wood †    |
 | Rock                 | 150 |     5 hits      | 3 stone                        |  5 stone †   |  6 stone    |  8 stone † | 11 stone †   |
-| Gold Deposit         | 260 |     9 hits      | **0** — wrong tool bounces off ‡ |     —      |  2 gold ⁂   |  4 gold    |  6 gold      |
+| Gold Deposit         | 210 |     7 hits      | **0** — wrong tool bounces off ‡ |     —      |  2 gold ⁂   |  4 gold    |  6 gold      |
 | Diamond Deposit      | 340 |    12 hits      | **0** — needs a gold pickaxe   |     —       |     —      | 2 diamond  | 4 diamond    |
 | Berry Bush           |  30 |     1 hit       | 1 berry                        |      —      |     —      |     —     |
 | Mushroom             |  20 |     1 hit       | 1 mushroom                     |      —      |     —      |     —     |
