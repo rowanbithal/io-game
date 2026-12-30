@@ -232,7 +232,8 @@ const CLUSTER_CONFIG: ClusterConfig[] = [
   { type: 'wheat', span: WHEAT_SPAN, targetCount: 476, minClusterSize: 30, maxClusterSize: 60, spreadRadius: 1, contiguous: true }, // 280 before the map grew 30%
 ];
 
-// Wild carrots and pumpkins: small patches dotted over the plains, enough to
+// Wild carrots and pumpkins: small patches dotted over the plains (and, more
+// thinly, the dark forest and tundra below), enough to
 // stumble on and take home for seed (see generateClusters).
 const CARROT_PATCH: ClusterConfig = {
   type: 'carrot',
@@ -252,6 +253,16 @@ const PUMPKIN_PATCH: ClusterConfig = {
   spreadRadius: 1,
   contiguous: true,
 };
+// The same patches in the dark forest and the tundra, a few of each: those
+// biomes are smaller and more dangerous than the plains.
+const FOREST_CROP_PATCHES: ClusterConfig[] = [
+  { ...CARROT_PATCH, targetCount: 30 }, // about 6 patches
+  { ...PUMPKIN_PATCH, targetCount: 24 },
+];
+const TUNDRA_CROP_PATCHES: ClusterConfig[] = [
+  { ...CARROT_PATCH, targetCount: 25, tundraOnly: true }, // about 5 patches
+  { ...PUMPKIN_PATCH, targetCount: 20, tundraOnly: true },
+];
 
 // Trees and rocks are each seeded as two fully independent, biome-confined
 // passes (rather than one map-wide pass) — see generateClusters — so the
@@ -1347,6 +1358,7 @@ export class World {
     // there's still room for a whole patch to grow together.
     runClusterConfig(CARROT_PATCH, forestBandRowsAt, seaBandRowsAt);
     runClusterConfig(PUMPKIN_PATCH, forestBandRowsAt, seaBandRowsAt);
+    for (const cfg of [...FOREST_CROP_PATCHES, ...TUNDRA_CROP_PATCHES]) runClusterConfig(cfg, () => 0, forestBandRowsAt);
 
     // Plains trees/rocks: confined to y >= the band, i.e. everywhere the
     // dark forest passes below aren't (and y <= the sea's own band, so they

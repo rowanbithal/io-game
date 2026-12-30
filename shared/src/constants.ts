@@ -188,8 +188,8 @@ export const GRID_CELL = 10;
 export const TREE_SPAN = 80;
 export const ROCK_SPAN = 60;
 export const WHEAT_SPAN = 20;
-// A wild carrot or pumpkin. They grow in small patches on the plains (see
-// World.ts's CARROT_PATCH/PUMPKIN_PATCH), and are walkable like wheat.
+// A wild carrot or pumpkin. They grow in small patches on the plains, in
+// the dark forest and in the tundra (see World.ts's CARROT_PATCH), and are walkable like wheat.
 export const WILD_CROP_SPAN = 30;
 // A gold deposit — same boulder shape as a rock, just gold-coloured and
 // noticeably bigger (see World.ts's GOLD_CLUSTER / Renderer.ts's GOLD_PALETTE).

@@ -3952,6 +3952,10 @@ export function drawPumpkinIcon(ctx: CanvasRenderingContext2D, block: number = B
 }
 export const PUMPKIN_ICON_HALF_BLOCKS = 3.5;
 
+/** Snow settled on a wild carrot's leaves / a wild pumpkin's shoulders out in the tundra (see drawWildCrop), on the crops' own grids. */
+const CARROT_SNOW_CELLS = cellsFromRows(['l.l.b', '..b..', '.....', 'l....', '.....', '.....', '.....']);
+const PUMPKIN_SNOW_CELLS = cellsFromRows(['.......', '.ll.lb.', 'lb...d.', '.......', '.......', '.......']);
+
 /** Carrot cake: an iced slice seen side-on, with a little carrot on top. */
 const CARROT_CAKE_CELLS = cellsFromRows(['.......', '.......', 'lllllll', 'bbbbbbd', 'lllllll', 'bbbbbbd', 'ddddddd']);
 export function drawCarrotCakeIcon(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
@@ -8336,7 +8340,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** A wild carrot or pumpkin: the ripe farm crop, each one a slightly different size so a patch looks natural. */
+  /** A wild carrot or pumpkin: the ripe farm crop, each one a slightly different size so a patch looks natural, and dusted with snow in the tundra. */
   private drawWildCrop(r: ResourceState, type: 'carrot' | 'pumpkin', ox: number, oy: number, part: ResourcePart): void {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(r.x, r.y);
@@ -8350,6 +8354,7 @@ export class Renderer {
       this.applyPop(r.id);
       if (type === 'carrot') drawCarrotIcon(ctx, block);
       else drawPumpkinIcon(ctx, block);
+      if (isInTundra(r.x, r.y)) drawBlockShape(ctx, type === 'carrot' ? CARROT_SNOW_CELLS : PUMPKIN_SNOW_CELLS, SNOW_PALETTE, block);
     }
     ctx.restore();
   }
