@@ -3570,62 +3570,128 @@ function buildEdgeFade(mapSize: number): EdgeFadeStrips {
 /** Titan armor: icy steel trimmed with frost — the only tier past diamond. */
 const TITAN_PALETTE: Palette3 = { light: '#c9f6ff', base: '#4fb3d4', dark: '#1f5a73' };
 
-/**
- * A wooden door seen from above: a log frame the size of a wall, planked
- * across the middle with two iron bands. Open = its owner is beside it, so
- * the leaf is swung aside against the frame and the gap shows.
- */
-export function drawDoorSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK, open = false): void {
-  const h = 7;
-  // Frame
-  ctx.fillStyle = P.logDark;
-  ctx.fillRect(-h * block, -h * block, 2 * h * block, 2 * h * block);
-  ctx.fillStyle = P.log;
-  ctx.fillRect((-h + 1) * block, (-h + 1) * block, (2 * h - 2) * block, (2 * h - 2) * block);
-  if (open) {
-    // Gap through the middle, leaf folded against the left post.
-    ctx.fillStyle = 'rgba(40, 28, 16, 0.85)';
-    ctx.fillRect((-h + 2) * block, (-h + 2) * block, (2 * h - 4) * block, (2 * h - 4) * block);
-    ctx.fillStyle = P.logLight;
-    ctx.fillRect((-h + 2) * block, (-h + 2) * block, 2 * block, (2 * h - 4) * block);
-    ctx.fillStyle = P.rockShadow;
-    ctx.fillRect((-h + 2) * block, -3 * block, 2 * block, block);
-    ctx.fillRect((-h + 2) * block, 2 * block, 2 * block, block);
-    return;
-  }
-  // Planks, alternating shades
-  for (let gx = -h + 2; gx < h - 2; gx++) {
-    ctx.fillStyle = (gx & 1) === 0 ? P.logLight : P.log;
-    ctx.fillRect(gx * block, (-h + 2) * block, block, (2 * h - 4) * block);
-  }
-  // Iron bands and a latch
-  ctx.fillStyle = P.rockShadow;
-  ctx.fillRect((-h + 2) * block, -3 * block, (2 * h - 4) * block, block);
-  ctx.fillRect((-h + 2) * block, 2 * block, (2 * h - 4) * block, block);
-  ctx.fillStyle = P.rockHighlight;
-  ctx.fillRect(2 * block, -block * 0.5, block, block);
-}
-export const DOOR_SPRITE_HALF_BLOCKS = 7.5;
+/** Rope, for the raft's lashings and the door's pull. */
+const ROPE_PALETTE: Palette3 = { light: '#e0cb94', base: '#bfa468', dark: '#84693a' };
 
-/** A raft of five lashed logs, long along +x (the paddler's facing). */
-export function drawRaftSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
-  const logs = 5;
-  const logW = 2.4;
-  const len = 8;
-  for (let i = 0; i < logs; i++) {
-    const y = (i - (logs - 1) / 2) * logW * block;
-    ctx.fillStyle = P.logDark;
-    ctx.fillRect(-len * block, y - (logW / 2) * block, 2 * len * block, logW * block);
-    ctx.fillStyle = i % 2 === 0 ? P.log : P.logLight;
-    ctx.fillRect(-len * block + block * 0.5, y - (logW / 2 - 0.5) * block, (2 * len - 1) * block, (logW - 1) * block);
-  }
-  // Rope lashings
-  ctx.fillStyle = '#d9c38a';
-  const half = ((logs * logW) / 2) * block;
-  ctx.fillRect(-5 * block, -half, block, half * 2);
-  ctx.fillRect(4 * block, -half, block, half * 2);
+interface WoodCells { bark: Cell[]; sapwood: Cell[]; heartwood: Cell[]; rope: Cell[] }
+
+function drawWoodCells(ctx: CanvasRenderingContext2D, cells: WoodCells, block: number): void {
+  drawBlockShape(ctx, cells.bark, WALL_BARK_PALETTE, block);
+  drawBlockShape(ctx, cells.sapwood, WALL_SAPWOOD_PALETTE, block);
+  drawBlockShape(ctx, cells.heartwood, WALL_HEARTWOOD_PALETTE, block);
+  drawBlockShape(ctx, cells.rope, ROPE_PALETTE, block);
 }
-export const RAFT_SPRITE_HALF_BLOCKS = 8.5;
+
+/**
+ * A door is a wall log hollowed out and boarded over: the same round, rough
+ * bark rim (see wallCells), filled with upright planks held by two darker
+ * crossbars, with a loop of rope to pull it by. Open, the boards are slid
+ * aside against the left of the rim and the ground shows through.
+ */
+function doorCells(seed: number, open: boolean): WoodCells {
+  const rng = mulberry32(seed ^ 0x3c6ef372);
+  const half = WALL_HALF_BLOCKS;
+  const maxR = half + 0.4;
+  const out: WoodCells = { bark: [...getWallCells(seed).bark], sapwood: [], heartwood: [], rope: [] };
+  const rim = new Set(out.bark.map((c) => `${c.gx},${c.gy}`));
+  // Boards three cells wide plus a dark seam, each its own tone and grain.
+  const boards = Array.from({ length: 6 }, () => ({ pale: rng() < 0.5, grain: rng() < 0.5 ? 0 : 1, knot: Math.round((rng() - 0.5) * 10) }));
+  const slideTo = -half + 5; // where the open boards end
+  for (let gy = -half; gy <= half; gy++) {
+    for (let gx = -half; gx <= half; gx++) {
+      const roll = rng();
+      if (Math.hypot(gx, gy) > maxR - 0.7 || rim.has(`${gx},${gy}`)) continue;
+      if (open && gx > slideTo) continue;
+      const col = gx + half + 1;
+      const board = boards[Math.floor(col / 4)];
+      const across = col % 4; // 3 is the seam
+      if (open && gx === slideTo) {
+        out.bark.push({ gx, gy, shade: 'dark' });
+        continue;
+      }
+      // Crossbars, lit along the top and shadowed underneath.
+      const bar = Math.min(Math.abs(gy + 4), Math.abs(gy - 4));
+      if (bar <= 1) {
+        const top = gy === -5 || gy === 3;
+        const under = gy === -3 || gy === 5;
+        const peg = !top && !under && across === 1;
+        out.heartwood.push({ gx, gy, shade: peg || under ? 'dark' : top ? 'light' : 'base' });
+        continue;
+      }
+      if (across === 3) {
+        out.sapwood.push({ gx, gy, shade: 'dark' });
+        continue;
+      }
+      let shade: Shade = board.pale ? 'light' : 'base';
+      if (across === board.grain && roll < 0.35) shade = board.pale ? 'base' : 'dark';
+      if (across === 1 && gy === board.knot) shade = 'dark';
+      out.sapwood.push({ gx, gy, shade });
+    }
+  }
+  if (!open) {
+    for (const [gx, gy, shade] of [[4, -1, 'light'], [5, -1, 'base'], [3, 0, 'light'], [6, 0, 'dark'], [4, 1, 'base'], [5, 1, 'dark']] as [number, number, Shade][]) {
+      out.rope.push({ gx, gy, shade });
+    }
+  }
+  return out;
+}
+
+const doorCellsCache = new Map<string, WoodCells>();
+
+export function drawDoorSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK, open = false, seed = 0): void {
+  const key = `${seed}:${open}`;
+  let cells = doorCellsCache.get(key);
+  if (!cells) {
+    if (doorCellsCache.size > WALL_CELLS_CACHE_MAX) doorCellsCache.clear();
+    cells = doorCells(seed, open);
+    doorCellsCache.set(key, cells);
+  }
+  drawWoodCells(ctx, cells, block);
+}
+export const DOOR_SPRITE_HALF_BLOCKS = WALL_SPRITE_HALF_BLOCKS;
+
+/**
+ * Five of the same logs laid side by side and lashed with rope, long along
+ * +x (the paddler's facing): bark down the seams, streaky sapwood on top,
+ * a ring of heartwood at each sawn end, and no two quite the same length.
+ */
+const RAFT_CELLS: WoodCells = (() => {
+  const rng = mulberry32(7);
+  const out: WoodCells = { bark: [], sapwood: [], heartwood: [], rope: [] };
+  const logs = [[-8, 8], [-9, 9], [-8, 10], [-10, 9], [-8, 8]];
+  const lashings = [-5, 5];
+  logs.forEach(([from, to], i) => {
+    const top = -7 + i * 3;
+    const knot = -3 + Math.floor(rng() * 7);
+    for (let row = 0; row < 3; row++) {
+      const gy = top + row;
+      for (let gx = from; gx <= to; gx++) {
+        const roll = rng();
+        const seam = row === 2;
+        const end = gx === from || gx === to;
+        // Rope sinks into the seams and rides over the logs.
+        if (lashings.some((l) => gx === l || gx === l + 1)) {
+          out.rope.push({ gx, gy, shade: seam ? 'dark' : lashings.includes(gx) ? 'light' : 'base' });
+        } else if (seam || (end && row === 0) || (i === 0 && row === 0)) {
+          out.bark.push({ gx, gy, shade: seam && roll < 0.6 ? 'dark' : roll > 0.8 ? 'light' : 'base' });
+        } else if (end || gx === from + 1 || gx === to - 1) {
+          out.heartwood.push({ gx, gy, shade: end ? 'dark' : row === 0 ? 'light' : 'base' });
+        } else {
+          let shade: Shade = row === 0 ? 'light' : 'base';
+          if (roll < 0.14) shade = row === 0 ? 'base' : 'dark';
+          if (gx === knot && row === 1) shade = 'dark';
+          out.sapwood.push({ gx, gy, shade });
+        }
+      }
+    }
+  });
+  return out;
+})();
+
+export function drawRaftSprite(ctx: CanvasRenderingContext2D, block: number = BLOCK): void {
+  drawWoodCells(ctx, RAFT_CELLS, block);
+}
+export const RAFT_SPRITE_HALF_BLOCKS = 10.5;
 
 /** The three boss trophies' icons. */
 export function drawTrophyIcon(ctx: CanvasRenderingContext2D, itemId: string, block: number = BLOCK): void {
@@ -8817,7 +8883,7 @@ export class Renderer {
     else if (s.type === CHEST_ID && s.id === this.openChestId) drawChestSprite(this.ctx, BLOCK, true);
     // Walls weather with age (see wallWearCells), each in its own pattern.
     else if (s.type === 'wall') drawWallSprite(this.ctx, BLOCK, s.age ?? 0, idSeed(s.id));
-    else if (s.type === 'door') drawDoorSprite(this.ctx, BLOCK, !!s.open);
+    else if (s.type === 'door') drawDoorSprite(this.ctx, BLOCK, !!s.open, idSeed(s.id));
     else this.drawStructureSprite(s.type, now);
     ctx.restore();
 
