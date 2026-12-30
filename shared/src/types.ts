@@ -89,7 +89,9 @@ export interface IslandState {
 // nobody, never removed, refilling on a timer once looted.
 // 'bedroll' is a player's respawn point (see Game.checkDeath) — like a chest
 // it survives its owner's death, since that's the whole point of it.
-export type StructureType = 'campfire' | 'crafting_bench' | 'wall' | 'chest' | 'treasure_chest' | 'bedroll';
+// 'door' is a wall its owner (and their pet) can walk through — see
+// Game.pushOutOfStructures. Everyone else, mobs included, is blocked by it.
+export type StructureType = 'campfire' | 'crafting_bench' | 'wall' | 'chest' | 'treasure_chest' | 'bedroll' | 'door';
 
 export interface StructureState {
   id: string;
@@ -113,6 +115,10 @@ export interface StructureState {
    * (see Renderer's WALL_WEAR_* constants). Purely cosmetic.
    */
   age?: number;
+  /** Doors only: true while its owner stands close enough for it to swing open. */
+  open?: true;
+  /** Doors only: who built it, so the client can say "Rowan's door". */
+  ownerName?: string;
 }
 
 // ── Spiders ───────────────────────────────────────────────────────────────────
@@ -150,6 +156,51 @@ export interface FoxState {
   arctic?: true;
   /** Bites landed so far — bumps by one per bite, so the client plays an attack lunge whenever it changes. Optional so older senders can leave it out. */
   attackSeq?: number;
+  /** Set once a player has tamed it with raw meat: it follows and fights for them (see Game.updatePet). */
+  ownerId?: string;
+  ownerName?: string;
+  /** 0..1 progress toward being tamed while a player is still feeding it raw meat. */
+  tame?: number;
+}
+
+// ── Bosses ───────────────────────────────────────────────────────────────────
+// One rare boss per wild biome (see BOSS_DEFS in constants.ts). Every attack
+// winds up first, shown on the ground, so a player who reads it can step out.
+export type BossKind = 'frost_wolf' | 'giant_scarab' | 'spider_queen';
+
+/** The attack a boss is winding up. */
+export type BossMove = 'slam' | 'charge' | 'burrow' | 'summon';
+
+export interface BossWindup {
+  move: BossMove;
+  /** 0..1 through the wind-up — the attack lands at 1. */
+  progress: number;
+  /** Where it lands (slam/burrow/summon: a circle there; charge: the lane starts at the boss). */
+  x: number;
+  y: number;
+  radius: number;
+  /** Charge only: the lane's direction and length. */
+  angle?: number;
+  length?: number;
+}
+
+export interface BossState {
+  id: string;
+  kind: BossKind;
+  x: number;
+  y: number;
+  angle: number;
+  hp: number;
+  maxHp: number;
+  /** True while chasing someone. */
+  aggro: boolean;
+  /** Bumps once per landed attack, so the client can play a hit. */
+  attackSeq: number;
+  windup?: BossWindup;
+  /** Giant scarab only: underground and untouchable until it erupts. */
+  burrowed?: true;
+  /** Frost wolf only: mid-charge. */
+  charging?: true;
 }
 
 // ── Beetles ───────────────────────────────────────────────────────────────────
@@ -247,6 +298,8 @@ export interface PlayerState {
   // older code paths can leave it out — the renderer treats a missing look
   // as DEFAULT_LOOK.
   look?: import('./appearance').PlayerLook;
+  // True while afloat on a raft (holding one in water) — see Game.isBoating.
+  boat?: true;
   isMe?: boolean; // Set client-side
 }
 
@@ -370,6 +423,9 @@ export interface GameState {
   spiders: SpiderState[]; // Only nearby spiders are included
   foxes: FoxState[]; // Only nearby foxes are included
   beetles: BeetleState[]; // Only nearby beetles are included
+  // Every living boss, wherever it is — there are at most three, and the
+  // map and minimap mark them.
+  bosses: BossState[];
   farmPlots: FarmPlotState[]; // Only nearby farm plots are included
   droppedItems: DroppedItemState[]; // Only nearby dropped items are included
   /**

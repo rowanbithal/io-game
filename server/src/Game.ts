@@ -264,6 +264,36 @@ import { ServerStructure, WORLD_OWNER } from './entities/Structure';
 import { ServerFarmPlot } from './entities/FarmPlot';
 import { ServerSpider } from './entities/Spider';
 import { ServerFox } from './entities/Fox';
+import { ServerBoss } from './entities/Boss';
+import {
+  BossKind,
+  BossState,
+  BossMove,
+  BOSS_KINDS,
+  BOSS_FIRST_SPAWN,
+  BOSS_RESPAWN,
+  BOSS_IDLE_REGEN,
+  BOSS_CHARGE_SPEED,
+  BOSS_CHARGE_TIME,
+  BOSS_MIN_PLAYER_SPAWN_DIST,
+  BOSS_LEASH_LEEWAY,
+  QUEEN_BROOD_SIZE,
+  QUEEN_BROOD_MAX,
+  TAME_MEAT_NEEDED,
+  TAME_CALM_SECONDS,
+  PET_FOLLOW_DIST,
+  PET_LEASH_DIST,
+  PET_GUARD_RANGE,
+  PET_SPEED,
+  PET_DAMAGE,
+  PET_ATTACK_COOLDOWN,
+  PET_REGEN_RATE,
+  RAFT_ID,
+  RAFT_SPEED_MULTIPLIER,
+  DOOR_OPEN_RANGE,
+  TITAN_ARMOR_ID,
+  TITAN_ARMOR_DAMAGE_REDUCTION,
+} from '@io-game/shared';
 import { ServerBeetle } from './entities/Beetle';
 import { ServerBot, BOT_NAMES, ALWAYS_ANGLER_NAME } from './entities/Bot';
 import { World } from './World';
@@ -372,6 +402,7 @@ const ARMOR_DAMAGE_REDUCTION: Record<string, number> = {
   [STONE_ARMOR_ID]: STONE_ARMOR_DAMAGE_REDUCTION,
   [GOLD_ARMOR_ID]: GOLD_ARMOR_DAMAGE_REDUCTION,
   [DIAMOND_ARMOR_ID]: DIAMOND_ARMOR_DAMAGE_REDUCTION,
+  [TITAN_ARMOR_ID]: TITAN_ARMOR_DAMAGE_REDUCTION,
 };
 const ARMOR_IDS = new Set(Object.keys(ARMOR_DAMAGE_REDUCTION));
 
@@ -645,6 +676,10 @@ export class Game {
   private readonly spiders = new Map<string, ServerSpider>();
   private readonly foxes = new Map<string, ServerFox>();
   private readonly beetles = new Map<string, ServerBeetle>();
+  // At most one of each kind alive; bossTimers counts down to the next spawn
+  // of each kind that isn't (see updateBosses).
+  private readonly bosses = new Map<BossKind, ServerBoss>();
+  private readonly bossTimers = new Map<BossKind, number>(BOSS_KINDS.map((k) => [k, BOSS_FIRST_SPAWN]));
   /**
    * Server-simulated players. Each one's `player` also lives in `players`
    * above, so from every other system's point of view — collision, mobs,
@@ -775,6 +810,7 @@ export class Game {
     // crafting bench (which has no lifetime of its own) would sit on the map
     // for the rest of the server's uptime, one more every time anyone quits.
     this.openChests.delete(id);
+    this.releasePet(id);
     this.removeStructuresOwnedBy(id);
     this.removeFarmPlotsOwnedBy(id);
     if (player) console.log(`[Game] - ${player.name} (${id})`);
@@ -858,14 +894,16 @@ export class Game {
     }
 
     const structure = new ServerStructure(recipe.placeAs, x, y, id);
+    if (structure.type === 'door') structure.ownerName = player.name;
     this.structures.push(structure);
     // Only a wall needs to be stamped into the fox nav grid — it's the one
     // structure big and solid enough that a fox routing straight through
     // where it now stands would visibly clip it before the physical push-out
     // (see pushOutOfStructures) ever caught it. A campfire/bench is small
     // enough that bumping and settling beside it, same as always, is fine.
-    if (structure.type === 'wall') {
-      this.world.addNavObstacle(structure.id, structure.x, structure.y, STRUCTURE_COLLISION_RADIUS.wall);
+    // A door blocks foxes exactly like a wall does.
+    if (structure.type === 'wall' || structure.type === 'door') {
+      this.world.addNavObstacle(structure.id, structure.x, structure.y, STRUCTURE_COLLISION_RADIUS[structure.type]);
     }
     this.sendInventory(player, `${recipe.name} placed`);
   }
@@ -1058,7 +1096,7 @@ export class Game {
   /** Splices out structure `index`, undoing whatever handlePlace set up for it. */
   private removeStructure(index: number): void {
     const [structure] = this.structures.splice(index, 1);
-    if (structure.type === 'wall') this.world.removeNavObstacle(structure.id);
+    if (structure.type === 'wall' || structure.type === 'door') this.world.removeNavObstacle(structure.id);
   }
 
   /** Removes everything a given player built — see checkDeath. */
@@ -1374,7 +1412,7 @@ export class Game {
       // last five, and the heading shouldn't scroll away.
       this.sendSystem(player, 'Commands: /help, /day, /night, /rain, /camera');
       this.sendSystem(player, '/spectate <name>, /unspectate');
-      if (process.env.DEV_COMMANDS === '1') this.sendSystem(player, 'Dev: /tp <x> <y>, /give <item> [amount]');
+      if (process.env.DEV_COMMANDS === '1') this.sendSystem(player, 'Dev: /tp <x> <y>, /give <item> [amount], /boss');
       return;
     }
 
@@ -1399,6 +1437,12 @@ export class Game {
         } else {
           this.sendSystem(player, 'Usage: /tp <x> <y>');
         }
+        return;
+      }
+      if (cmd === 'boss') {
+        // Wakes every boss that isn't already out.
+        for (const kind of BOSS_KINDS) if (!this.bosses.has(kind)) this.bossTimers.set(kind, 0);
+        this.sendSystem(player, 'Waking the bosses…');
         return;
       }
       if (cmd === 'give') {
@@ -1841,10 +1885,12 @@ export class Game {
         tundra: isInTundra(player.x, player.y),
         protection: this.coatOf(player) ? FUR_COAT_COLD_REDUCTION : 0,
       };
+      player.boating = inWater && this.heldItemOf(player) === RAFT_ID;
       player.update(dt, isDay, speedMultiplier, this.isNearFire(player), inWater, thirstMultiplier, maxTemperature, cold);
       this.refillWateringCan(player, inWater);
       const pushed = this.pushOutOfResources(player.x, player.y, PLAYER_RADIUS);
-      const structPushed = this.pushOutOfStructures(pushed.x, pushed.y, PLAYER_RADIUS);
+      const bossPushed = this.pushOutOfBosses(pushed.x, pushed.y, PLAYER_RADIUS);
+      const structPushed = this.pushOutOfStructures(bossPushed.x, bossPushed.y, PLAYER_RADIUS, player.id);
       player.x = structPushed.x;
       player.y = structPushed.y;
       this.hurtOnCacti(player, dt);
@@ -1855,10 +1901,12 @@ export class Game {
       this.checkDeath(player);
     }
     this.resolvePlayerCollisions();
+    this.updateDoors();
 
     this.updateSpiders(dt, isDay);
     this.updateFoxes(dt, isDay);
     this.updateBeetles(dt);
+    this.updateBosses(dt);
 
     // Broadcast state to each player
     this.broadcast(isDay);
@@ -1869,7 +1917,10 @@ export class Game {
 
   /** Berries/mushrooms/lake/sea water don't block movement, they just slow the player while standing in them. */
   private getSpeedMultiplier(player: ServerPlayer): number {
-    if (this.world.isInWater(player.x, player.y)) return LAKE_SLOW_MULTIPLIER;
+    if (this.world.isInWater(player.x, player.y)) {
+      // Paddling a raft beats wading (see RAFT_SPEED_MULTIPLIER).
+      return this.heldItemOf(player) === RAFT_ID ? RAFT_SPEED_MULTIPLIER : LAKE_SLOW_MULTIPLIER;
+    }
 
     for (const r of this.world.getNearby(player.x, player.y, SLOW_RADIUS)) {
       if (!SLOW_TYPES.has(r.type)) continue;
@@ -1949,8 +2000,10 @@ export class Game {
    * resource-side counterpart) so a wall stops all three exactly alike,
    * rather than just the player.
    */
-  private pushOutOfStructures(x: number, y: number, radius: number): { x: number; y: number } {
+  private pushOutOfStructures(x: number, y: number, radius: number, passerId: string | null = null): { x: number; y: number } {
     for (const s of this.structures) {
+      // A door lets its owner (and their pet) straight through.
+      if (s.type === 'door' && passerId !== null && s.ownerId === passerId) continue;
       const minDist = radius + STRUCTURE_COLLISION_RADIUS[s.type];
       const dx = x - s.x;
       const dy = y - s.y;
@@ -2043,6 +2096,7 @@ export class Game {
   private findFoxTargets(player: ServerPlayer): ServerFox[] {
     const targets: ServerFox[] = [];
     for (const fox of this.foxes.values()) {
+      if (fox.ownerId === player.id) continue; // never your own pet
       if (this.inSwingRange(player, fox.x, fox.y, FOX_RADIUS)) targets.push(fox);
     }
     return targets;
@@ -2141,10 +2195,12 @@ export class Game {
     const spiderTargets = this.findSpiderTargets(player);
     const foxTargets = this.findFoxTargets(player);
     const beetleTargets = this.findBeetleTargets(player);
+    const bossTargets = this.findBossTargets(player);
     const playerTargets = this.findPlayerTargets(player);
     const farmTargets = this.findFarmPlotsInRange(player, true);
     if (
       targets.length === 0 &&
+      bossTargets.length === 0 &&
       spiderTargets.length === 0 &&
       foxTargets.length === 0 &&
       beetleTargets.length === 0 &&
@@ -2186,10 +2242,25 @@ export class Game {
       }
     }
 
+    // Raw meat in hand feeds a wild fox instead of hitting it — enough of it
+    // and the fox is tamed (see tryTameFox). Pets are never fed this way.
+    const feeding = held === RAW_MEAT_ID && (inv.get(RAW_MEAT_ID) ?? 0) >= 1;
+    if (feeding) {
+      const wild = foxTargets.find((f) => !f.ownerId);
+      if (wild) this.tryTameFox(player, inv, wild);
+    }
+
     for (const fox of foxTargets) {
+      if (feeding && !fox.ownerId) continue;
       fox.hp = Math.max(0, fox.hp - combatDamage);
       if (fox.hp === 0) {
         this.foxes.delete(fox.id);
+        if (fox.ownerId) {
+          // Someone else's pet: no loot, but its owner should know.
+          const owner = this.players.get(fox.ownerId);
+          if (owner) this.sendSystem(owner, `🦊 ${player.name} killed your fox`);
+          continue;
+        }
         // Raw, same as any other harvest drop — has to be cooked at a
         // campfire (see the cooked_meat recipe, requiresCampfire, and
         // handleCraft) before FOOD_ITEMS/handleEat will let it be eaten.
@@ -2213,6 +2284,8 @@ export class Game {
         player.score += BEETLE_KILL_SCORE;
       }
     }
+
+    for (const boss of bossTargets) this.hurtBoss(boss, combatDamage, player);
 
     for (const victim of playerTargets) {
       const victimInv = this.inventories.get(victim.id);
@@ -2510,6 +2583,8 @@ export class Game {
 
     player.respawn();
     this.inventories.set(player.id, new Map());
+    // A pet runs back to the wild when its owner dies.
+    this.releasePet(player.id, true);
     this.openChests.delete(player.id);
     // Dying costs you what you built, not just what you carried — otherwise a
     // player could seed the map with fires and benches and keep the benefit
@@ -2770,7 +2845,8 @@ export class Game {
     }
 
     for (const fox of this.foxes.values()) {
-      this.updateFox(fox, dt);
+      if (fox.ownerId) this.updatePet(fox, dt);
+      else this.updateFox(fox, dt);
     }
   }
 
@@ -2781,7 +2857,9 @@ export class Game {
    * candidate x rather than being one flat line.
    */
   private trySpawnFox(): void {
-    if (this.foxes.size >= FOX_MAX_COUNT) return;
+    let wild = 0;
+    for (const f of this.foxes.values()) if (!f.ownerId) wild++;
+    if (wild >= FOX_MAX_COUNT) return; // pets don't use up the forest's spawn slots
 
     const margin = TREE_SPAN;
     const players = Array.from(this.players.values());
@@ -2891,10 +2969,11 @@ export class Game {
     }
 
     // Close enough to bite: stop closing and just work the cooldown.
+    if (fox.calm > 0) fox.calm -= dt;
     if (nearestDist <= FOX_ATTACK_RANGE) {
       fox.angle = Math.atan2(nearest.y - fox.y, nearest.x - fox.x);
       fox.path = [];
-      if (fox.attackCooldown <= 0) {
+      if (fox.attackCooldown <= 0 && fox.calm <= 0) {
         const victimInv = this.inventories.get(nearest.id);
         const reduction = victimInv ? this.armorReduction(nearest, victimInv) : 0;
         nearest.hurt(FOX_DAMAGE * (1 - reduction), 'a fox');
@@ -3018,7 +3097,7 @@ export class Game {
    * around whatever is. Returns null only when the fox is genuinely boxed in
    * and no route exists.
    */
-  private foxSteerTarget(fox: ServerFox, prey: ServerPlayer): { x: number; y: number } | null {
+  private foxSteerTarget(fox: ServerFox, prey: { x: number; y: number }): { x: number; y: number } | null {
     if (this.world.hasClearPath(fox.x, fox.y, prey.x, prey.y)) {
       fox.path = [];
       return { x: prey.x, y: prey.y };
@@ -3040,6 +3119,516 @@ export class Game {
     }
 
     return fox.path.length > 0 ? fox.path[0] : null;
+  }
+
+  // ── Pets ───────────────────────────────────────────────────────────────────
+
+  /** The fox this player has tamed, if any. */
+  private petOf(ownerId: string): ServerFox | null {
+    for (const f of this.foxes.values()) if (f.ownerId === ownerId) return f;
+    return null;
+  }
+
+  /** Lets a player's pet go — it simply leaves (owner died or left). */
+  private releasePet(ownerId: string, notify = false): void {
+    const pet = this.petOf(ownerId);
+    if (!pet) return;
+    this.foxes.delete(pet.id);
+    const owner = this.players.get(ownerId);
+    if (notify && owner) this.sendSystem(owner, '🦊 Your fox ran back to the wild');
+  }
+
+  /**
+   * One swing with raw meat in hand at a wild fox: it eats the meat and
+   * calms down for a moment. After TAME_MEAT_NEEDED feeds it's tamed — it
+   * follows its owner and fights for them (see updatePet). One pet each.
+   */
+  private tryTameFox(player: ServerPlayer, inv: Map<string, number>, fox: ServerFox): void {
+    if (this.petOf(player.id)) {
+      this.sendInventory(player, 'You already have a pet fox');
+      return;
+    }
+    const left = (inv.get(RAW_MEAT_ID) ?? 0) - 1;
+    if (left > 0) inv.set(RAW_MEAT_ID, left);
+    else inv.delete(RAW_MEAT_ID);
+    fox.tameFeeds++;
+    fox.calm = TAME_CALM_SECONDS;
+    if (fox.tameFeeds < TAME_MEAT_NEEDED) {
+      this.sendInventory(player, `Fed the fox (${fox.tameFeeds}/${TAME_MEAT_NEEDED})`);
+      return;
+    }
+    fox.ownerId = player.id;
+    fox.ownerName = player.name;
+    fox.hp = fox.maxHp;
+    fox.targetId = null;
+    fox.path = [];
+    this.sendInventory(player, '🦊 Tamed! Your fox follows you and fights for you');
+  }
+
+  /**
+   * A tamed fox: heals over time, stays at its owner's side (catching up
+   * outright if left far behind), and bites any hostile that comes within
+   * PET_GUARD_RANGE of its owner — spiders, wild foxes, beetles and bosses.
+   * Walks through its owner's doors.
+   */
+  private updatePet(fox: ServerFox, dt: number): void {
+    const owner = fox.ownerId ? this.players.get(fox.ownerId) : undefined;
+    if (!owner) {
+      this.foxes.delete(fox.id);
+      return;
+    }
+    if (fox.attackCooldown > 0) fox.attackCooldown -= dt;
+    if (fox.repathTimer > 0) fox.repathTimer -= dt;
+    fox.hp = Math.min(fox.maxHp, fox.hp + PET_REGEN_RATE * dt);
+
+    const ownerDist = Math.hypot(owner.x - fox.x, owner.y - fox.y);
+    if (ownerDist > PET_LEASH_DIST) {
+      const a = Math.random() * Math.PI * 2;
+      fox.x = clamp(owner.x + Math.cos(a) * 40, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+      fox.y = clamp(owner.y + Math.sin(a) * 40, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+      fox.path = [];
+      return;
+    }
+
+    const prey = this.petPrey(fox, owner);
+    if (prey) {
+      const d = Math.hypot(prey.x - fox.x, prey.y - fox.y);
+      fox.angle = Math.atan2(prey.y - fox.y, prey.x - fox.x);
+      if (d <= FOX_ATTACK_RANGE + prey.radius * 0.6) {
+        fox.path = [];
+        if (fox.attackCooldown <= 0) {
+          prey.bite(owner);
+          fox.attackCooldown = PET_ATTACK_COOLDOWN;
+          fox.attackSeq++;
+        }
+        return;
+      }
+      this.movePet(fox, prey, PET_SPEED, dt);
+      return;
+    }
+
+    if (ownerDist > PET_FOLLOW_DIST) {
+      this.movePet(fox, owner, ownerDist > 250 ? PET_SPEED * 1.3 : PET_SPEED, dt);
+    } else {
+      fox.path = [];
+      fox.angle = Math.atan2(owner.y - fox.y, owner.x - fox.x);
+    }
+  }
+
+  private movePet(fox: ServerFox, goal: { x: number; y: number }, speed: number, dt: number): void {
+    const target = this.foxSteerTarget(fox, goal);
+    if (!target) return;
+    const dx = target.x - fox.x;
+    const dy = target.y - fox.y;
+    const dist = Math.hypot(dx, dy) || 0.001;
+    fox.angle = Math.atan2(dy, dx);
+    const step = Math.min(dist, speed * this.foxSpeedMultiplier(fox) * dt);
+    fox.x = clamp(fox.x + (dx / dist) * step, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+    fox.y = clamp(fox.y + (dy / dist) * step, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+    const pushed = this.pushOutOfResources(fox.x, fox.y, FOX_MOVE_RADIUS);
+    const structPushed = this.pushOutOfStructures(pushed.x, pushed.y, FOX_MOVE_RADIUS, fox.ownerId);
+    fox.x = structPushed.x;
+    fox.y = structPushed.y;
+  }
+
+  /** The nearest hostile threatening this pet's owner, wrapped so updatePet can bite it without caring what it is. */
+  private petPrey(
+    fox: ServerFox,
+    owner: ServerPlayer,
+  ): { x: number; y: number; radius: number; bite: (owner: ServerPlayer) => void } | null {
+    let best: { x: number; y: number; radius: number; bite: (owner: ServerPlayer) => void } | null = null;
+    let bestDist = Infinity;
+    const consider = (x: number, y: number, radius: number, bite: (owner: ServerPlayer) => void): void => {
+      if (Math.hypot(x - owner.x, y - owner.y) > PET_GUARD_RANGE) return;
+      const d = Math.hypot(x - fox.x, y - fox.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { x, y, radius, bite };
+      }
+    };
+    for (const s of this.spiders.values()) {
+      consider(s.x, s.y, SPIDER_RADIUS, (o) => {
+        s.hp = Math.max(0, s.hp - PET_DAMAGE);
+        if (s.hp > 0) return;
+        this.spiders.delete(s.id);
+        this.rewardPetKill(o, { string: SPIDER_STRING_DROP }, SPIDER_KILL_SCORE);
+      });
+    }
+    for (const f of this.foxes.values()) {
+      if (f.ownerId || f === fox) continue;
+      consider(f.x, f.y, FOX_RADIUS, (o) => {
+        f.hp = Math.max(0, f.hp - PET_DAMAGE);
+        if (f.hp > 0) return;
+        this.foxes.delete(f.id);
+        const drops: Record<string, number> = { [RAW_MEAT_ID]: FOX_FOOD_DROP, [LEATHER_ID]: FOX_LEATHER_DROP };
+        if (f.arctic) drops[FUR_ID] = ARCTIC_FOX_FUR_DROP;
+        this.rewardPetKill(o, drops, FOX_KILL_SCORE);
+      });
+    }
+    for (const b of this.beetles.values()) {
+      consider(b.x, b.y, BEETLE_RADIUS, (o) => {
+        b.hp = Math.max(0, b.hp - PET_DAMAGE);
+        if (b.hp > 0) return;
+        this.beetles.delete(b.id);
+        this.rewardPetKill(o, { [RAW_MEAT_ID]: BEETLE_FOOD_DROP }, BEETLE_KILL_SCORE);
+      });
+    }
+    for (const boss of this.bosses.values()) {
+      if (boss.burrowed) continue;
+      consider(boss.x, boss.y, boss.def.radius, (o) => this.hurtBoss(boss, PET_DAMAGE, o));
+    }
+    return best;
+  }
+
+  /** What a pet's kill earns its owner — same drops and score as killing it yourself. */
+  private rewardPetKill(owner: ServerPlayer, drops: Record<string, number>, score: number): void {
+    const inv = this.inventories.get(owner.id);
+    if (!inv) return;
+    owner.score += score;
+    const gained: { type: string; count: number }[] = [];
+    for (const [type, count] of Object.entries(drops)) {
+      if (this.gainItem(owner, inv, type, count) > 0) gained.push({ type, count });
+      else this.addDroppedItem(type, count, owner.x, owner.y, '');
+    }
+    if (gained.length === 0) return;
+    const payload: HarvestPayload = { drops: gained, inventory: Object.fromEntries(inv) };
+    this.io.sockets.sockets.get(owner.id)?.emit('harvest', payload);
+  }
+
+  // ── Doors ──────────────────────────────────────────────────────────────────
+
+  /** A door swings open (visually) while its owner is right beside it. */
+  private updateDoors(): void {
+    for (const s of this.structures) {
+      if (s.type !== 'door') continue;
+      const owner = this.players.get(s.ownerId);
+      s.open = !!owner && Math.hypot(owner.x - s.x, owner.y - s.y) <= DOOR_OPEN_RANGE;
+    }
+  }
+
+  // ── Bosses ─────────────────────────────────────────────────────────────────
+
+  private bossStates(): BossState[] {
+    return Array.from(this.bosses.values(), (b) => b.toState());
+  }
+
+  /** Bosses are solid — players bump off them rather than walking through. */
+  private pushOutOfBosses(x: number, y: number, radius: number): { x: number; y: number } {
+    for (const b of this.bosses.values()) {
+      if (b.burrowed) continue;
+      const minDist = radius + b.def.radius * 0.7;
+      const dx = x - b.x;
+      const dy = y - b.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= minDist) continue;
+      const [nx, ny] = dist > 0.001 ? [dx / dist, dy / dist] : [1, 0];
+      x = clamp(x + nx * (minDist - dist), radius, MAP_SIZE - radius);
+      y = clamp(y + ny * (minDist - dist), radius, MAP_SIZE - radius);
+    }
+    return { x, y };
+  }
+
+  private findBossTargets(player: ServerPlayer): ServerBoss[] {
+    const targets: ServerBoss[] = [];
+    for (const b of this.bosses.values()) {
+      if (!b.burrowed && this.inSwingRange(player, b.x, b.y, b.def.radius)) targets.push(b);
+    }
+    return targets;
+  }
+
+  /** Damage from a player (or their pet). The killer gets the trophy, the drops and the score. */
+  private hurtBoss(boss: ServerBoss, damage: number, by: ServerPlayer): void {
+    if (boss.hp <= 0 || boss.burrowed) return;
+    boss.hp = Math.max(0, boss.hp - damage);
+    if (!boss.targetId) boss.targetId = by.id; // hit it and it comes for you
+    if (boss.hp > 0) return;
+
+    this.bosses.delete(boss.kind);
+    this.bossTimers.set(boss.kind, BOSS_RESPAWN);
+    const def = boss.def;
+    by.score += def.score;
+    this.rewardPetKill(by, { [def.trophy]: 1, ...def.extraDrops }, 0);
+    this.io.emit('system', `🏆 ${by.name} defeated the ${def.name}!`);
+  }
+
+  /** True inside the biome this kind of boss lives in. */
+  private inBossBiome(kind: BossKind, x: number, y: number): boolean {
+    if (kind === 'frost_wolf') return isInTundra(x, y);
+    if (kind === 'giant_scarab') return isInDesert(x, y);
+    return y <= darkForestBandAt(x) && !isInDesert(x, y) && !isInTundra(x, y);
+  }
+
+  private updateBosses(dt: number): void {
+    for (const kind of BOSS_KINDS) {
+      const boss = this.bosses.get(kind);
+      if (boss) {
+        this.updateBoss(boss, dt);
+        continue;
+      }
+      const left = (this.bossTimers.get(kind) ?? BOSS_RESPAWN) - dt;
+      if (left > 0) {
+        this.bossTimers.set(kind, left);
+        continue;
+      }
+      // Nowhere suitable this time (players camping every spot) — try again shortly.
+      this.bossTimers.set(kind, this.trySpawnBoss(kind) ? BOSS_RESPAWN : 10);
+    }
+  }
+
+  /** Spawns a boss somewhere in its biome, away from players, and tells everyone. */
+  private trySpawnBoss(kind: BossKind): boolean {
+    const players = Array.from(this.players.values());
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const x = 150 + Math.random() * (MAP_SIZE - 300);
+      const y = 150 + Math.random() * (MAP_SIZE - 300);
+      if (!this.inBossBiome(kind, x, y)) continue;
+      // Not right at the biome's edge, so its home is properly inside it.
+      if (!this.inBossBiome(kind, x + 200, y) || !this.inBossBiome(kind, x - 200, y)) continue;
+      if (!this.inBossBiome(kind, x, y + 200) || !this.inBossBiome(kind, x, y - 200)) continue;
+      if (this.world.isBlockedByLake(x, y) || this.world.isNavBlocked(x, y)) continue;
+      if (players.some((p) => Math.hypot(p.x - x, p.y - y) < BOSS_MIN_PLAYER_SPAWN_DIST)) continue;
+      const boss = new ServerBoss(kind, x, y);
+      this.bosses.set(kind, boss);
+      this.io.emit('system', `⚠️ The ${boss.def.name} has appeared in ${boss.def.home}!`);
+      return true;
+    }
+    return false;
+  }
+
+  /** Hurts a player caught in a boss attack (armor helps), plus any pet in the blast. */
+  private bossHit(boss: ServerBoss, x: number, y: number, radius: number, damage: number, skip?: Set<string>): void {
+    for (const p of this.players.values()) {
+      if (p.health <= 0 || this.spectators.has(p.id)) continue;
+      if (skip?.has(p.id)) continue;
+      if (Math.hypot(p.x - x, p.y - y) > radius + PLAYER_RADIUS) continue;
+      const inv = this.inventories.get(p.id);
+      const reduction = inv ? this.armorReduction(p, inv) : 0;
+      p.hurt(damage * (1 - reduction), `the ${boss.def.name}`);
+      skip?.add(p.id);
+    }
+    for (const f of this.foxes.values()) {
+      if (!f.ownerId || Math.hypot(f.x - x, f.y - y) > radius + FOX_RADIUS) continue;
+      f.hp = Math.max(0, f.hp - damage);
+      if (f.hp > 0) continue;
+      this.foxes.delete(f.id);
+      const owner = this.players.get(f.ownerId);
+      if (owner) this.sendSystem(owner, `🦊 Your fox was killed by the ${boss.def.name}`);
+    }
+  }
+
+  /**
+   * The player this boss is after, or null. Sticky like a fox's aggro, but
+   * leashed to its home: wander too far from where it spawned and it gives
+   * up and heads back.
+   */
+  private bossTarget(boss: ServerBoss): ServerPlayer | null {
+    const leash = 700 + BOSS_LEASH_LEEWAY;
+    const awayFromHome = Math.hypot(boss.x - boss.homeX, boss.y - boss.homeY);
+    if (awayFromHome > leash) {
+      boss.targetId = null;
+      return null;
+    }
+    if (boss.targetId) {
+      const t = this.players.get(boss.targetId);
+      if (t && t.health > 0 && !this.spectators.has(t.id) && Math.hypot(t.x - boss.x, t.y - boss.y) <= boss.def.loseInterestRange) {
+        return t;
+      }
+      boss.targetId = null;
+    }
+    let best: ServerPlayer | null = null;
+    let bestDist = boss.def.aggroRange;
+    for (const p of this.players.values()) {
+      if (p.health <= 0 || this.spectators.has(p.id)) continue;
+      const d = Math.hypot(p.x - boss.x, p.y - boss.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    boss.targetId = best?.id ?? null;
+    return best;
+  }
+
+  private updateBoss(boss: ServerBoss, dt: number): void {
+    const def = boss.def;
+    boss.attackCooldown = Math.max(0, boss.attackCooldown - dt);
+    boss.specialCooldown = Math.max(0, boss.specialCooldown - dt);
+    if (boss.repathTimer > 0) boss.repathTimer -= dt;
+    for (const id of boss.brood) if (!this.spiders.has(id)) boss.brood.delete(id);
+
+    if (boss.charge) {
+      this.stepBossCharge(boss, dt);
+      return;
+    }
+
+    const target = this.bossTarget(boss);
+
+    if (boss.windup) {
+      const w = boss.windup;
+      // Aim keeps tracking for the first part of the wind-up, then locks —
+      // that lock is the moment to dodge.
+      const tracking = w.remaining > w.total * 0.4;
+      if (w.move === 'slam') {
+        w.x = boss.x;
+        w.y = boss.y;
+      } else if (w.move === 'charge' && target && tracking) {
+        w.angle = Math.atan2(target.y - boss.y, target.x - boss.x);
+        boss.angle = w.angle;
+        w.x = boss.x;
+        w.y = boss.y;
+      } else if (w.move === 'burrow' && target && tracking) {
+        w.x = target.x;
+        w.y = target.y;
+      }
+      w.remaining -= dt;
+      if (w.remaining <= 0) {
+        boss.windup = null;
+        this.landBossMove(boss, w.move, w.x, w.y, w.radius, w.angle ?? boss.angle);
+      }
+      return;
+    }
+
+    if (!target) {
+      boss.hp = Math.min(def.maxHp, boss.hp + def.maxHp * BOSS_IDLE_REGEN * dt);
+      this.wanderBoss(boss, dt);
+      return;
+    }
+
+    const d = Math.hypot(target.x - boss.x, target.y - boss.y);
+    boss.angle = Math.atan2(target.y - boss.y, target.x - boss.x);
+
+    if (boss.specialCooldown <= 0 && d < 420 && (def.special !== 'summon' || boss.brood.size < QUEEN_BROOD_MAX)) {
+      this.startBossSpecial(boss, target);
+      return;
+    }
+    if (d <= def.slamRadius * 0.8 + PLAYER_RADIUS && boss.attackCooldown <= 0) {
+      boss.windup = { move: 'slam', remaining: def.slamWindup, total: def.slamWindup, x: boss.x, y: boss.y, radius: def.slamRadius };
+      return;
+    }
+    if (d > def.radius * 0.7 + PLAYER_RADIUS + 4) this.moveBoss(boss, target, def.speed, dt);
+  }
+
+  private startBossSpecial(boss: ServerBoss, target: ServerPlayer): void {
+    const def = boss.def;
+    const base = { remaining: def.specialWindup, total: def.specialWindup, radius: def.specialRadius };
+    if (def.special === 'charge') {
+      boss.windup = {
+        ...base,
+        move: 'charge',
+        x: boss.x,
+        y: boss.y,
+        angle: Math.atan2(target.y - boss.y, target.x - boss.x),
+        length: BOSS_CHARGE_SPEED * BOSS_CHARGE_TIME,
+      };
+    } else if (def.special === 'burrow') {
+      boss.burrowed = true;
+      boss.windup = { ...base, move: 'burrow', x: target.x, y: target.y };
+    } else {
+      boss.windup = { ...base, move: 'summon', x: boss.x, y: boss.y };
+    }
+  }
+
+  private landBossMove(boss: ServerBoss, move: BossMove, x: number, y: number, radius: number, angle: number): void {
+    const def = boss.def;
+    if (move === 'slam') {
+      this.bossHit(boss, x, y, radius, def.slamDamage);
+      boss.attackCooldown = def.slamCooldown;
+      boss.attackSeq++;
+      return;
+    }
+    boss.specialCooldown = def.specialCooldown;
+    if (move === 'charge') {
+      boss.charge = { dx: Math.cos(angle), dy: Math.sin(angle), remaining: BOSS_CHARGE_TIME, hit: new Set() };
+      return;
+    }
+    if (move === 'burrow') {
+      const pushed = this.pushOutOfResources(x, y, FOX_MOVE_RADIUS);
+      const out = this.pushOutOfStructures(pushed.x, pushed.y, FOX_MOVE_RADIUS);
+      boss.x = clamp(out.x, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+      boss.y = clamp(out.y, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+      boss.burrowed = false;
+      boss.path = [];
+      this.bossHit(boss, x, y, radius, def.specialDamage);
+      boss.attackSeq++;
+      boss.attackCooldown = 1;
+      return;
+    }
+    // summon: a brood of spiders around the queen
+    for (let i = 0; i < QUEEN_BROOD_SIZE && boss.brood.size < QUEEN_BROOD_MAX; i++) {
+      const a = (i / QUEEN_BROOD_SIZE) * Math.PI * 2 + Math.random();
+      const sx = clamp(boss.x + Math.cos(a) * (def.radius + 30), 30, MAP_SIZE - 30);
+      const sy = clamp(boss.y + Math.sin(a) * (def.radius + 30), 30, MAP_SIZE - 30);
+      const spider = new ServerSpider(sx, sy);
+      this.spiders.set(spider.id, spider);
+      boss.brood.add(spider.id);
+    }
+    boss.attackSeq++;
+  }
+
+  /** Frost wolf's lunge: straight down the lane at speed, hitting everyone in it once. Stops early on anything solid. */
+  private stepBossCharge(boss: ServerBoss, dt: number): void {
+    const c = boss.charge!;
+    const step = BOSS_CHARGE_SPEED * dt;
+    const nx = clamp(boss.x + c.dx * step, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+    const ny = clamp(boss.y + c.dy * step, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+    const pushed = this.pushOutOfResources(nx, ny, FOX_MOVE_RADIUS);
+    const out = this.pushOutOfStructures(pushed.x, pushed.y, FOX_MOVE_RADIUS);
+    const moved = Math.hypot(out.x - boss.x, out.y - boss.y);
+    boss.x = out.x;
+    boss.y = out.y;
+    this.bossHit(boss, boss.x, boss.y, boss.def.specialRadius, boss.def.specialDamage, c.hit);
+    c.remaining -= dt;
+    if (c.remaining <= 0 || moved < step * 0.3) {
+      boss.charge = null;
+      boss.attackCooldown = 0.9;
+      boss.path = [];
+    }
+  }
+
+  /** Walks toward `goal`, routing around trees like a fox does. */
+  private moveBoss(boss: ServerBoss, goal: { x: number; y: number }, speed: number, dt: number): void {
+    let target: { x: number; y: number } | null = goal;
+    if (!this.world.hasClearPath(boss.x, boss.y, goal.x, goal.y)) {
+      while (boss.path.length > 0 && Math.hypot(boss.path[0].x - boss.x, boss.path[0].y - boss.y) <= FOX_WAYPOINT_REACHED_DIST) {
+        boss.path.shift();
+      }
+      if (boss.path.length === 0 || boss.repathTimer <= 0) {
+        const path = this.world.findPath(boss.x, boss.y, goal.x, goal.y);
+        boss.repathTimer = FOX_REPATH_INTERVAL;
+        if (path && path.length > 0) boss.path = path;
+      }
+      target = boss.path[0] ?? null;
+    } else {
+      boss.path = [];
+    }
+    if (!target) return;
+    const dx = target.x - boss.x;
+    const dy = target.y - boss.y;
+    const dist = Math.hypot(dx, dy) || 0.001;
+    boss.angle = Math.atan2(dy, dx);
+    const slow = this.world.isInWater(boss.x, boss.y) ? LAKE_SLOW_MULTIPLIER : 1;
+    const step = Math.min(dist, speed * slow * dt);
+    const pushed = this.pushOutOfResources(boss.x + (dx / dist) * step, boss.y + (dy / dist) * step, FOX_MOVE_RADIUS);
+    const out = this.pushOutOfStructures(pushed.x, pushed.y, FOX_MOVE_RADIUS);
+    boss.x = clamp(out.x, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+    boss.y = clamp(out.y, FOX_MOVE_RADIUS, MAP_SIZE - FOX_MOVE_RADIUS);
+  }
+
+  /** With nobody to fight: head home if it strayed, otherwise amble around near home. */
+  private wanderBoss(boss: ServerBoss, dt: number): void {
+    const homeDist = Math.hypot(boss.x - boss.homeX, boss.y - boss.homeY);
+    if (homeDist > 350) {
+      boss.wanderTarget = null;
+      this.moveBoss(boss, { x: boss.homeX, y: boss.homeY }, boss.def.speed * 0.8, dt);
+      return;
+    }
+    boss.wanderTimer -= dt;
+    const arrived = !!boss.wanderTarget && Math.hypot(boss.wanderTarget.x - boss.x, boss.wanderTarget.y - boss.y) <= WANDER_ARRIVED_DIST;
+    if (!boss.wanderTarget || arrived || boss.wanderTimer <= 0) {
+      boss.wanderTarget = this.pickWanderTarget(boss.x, boss.y, (x, y) => Math.hypot(x - boss.homeX, y - boss.homeY) <= 300);
+      boss.wanderTimer = WANDER_INTERVAL * 1.5;
+    }
+    if (boss.wanderTarget) this.moveBoss(boss, boss.wanderTarget, boss.def.speed * WANDER_SPEED_MULTIPLIER, dt);
   }
 
   // ── Beetles ────────────────────────────────────────────────────────────────
@@ -4078,6 +4667,7 @@ export class Game {
       }
     }
     for (const f of this.foxes.values()) {
+      if (f.ownerId) continue; // someone's pet, not a threat
       const d = Math.hypot(f.x - p.x, f.y - p.y);
       if (d < bestDist) {
         bestDist = d;
@@ -4731,6 +5321,7 @@ export class Game {
         beetles: Array.from(this.beetles.values())
           .filter(b => Math.hypot(b.x - anchor.x, b.y - anchor.y) <= viewDistance)
           .map(b => b.toState()),
+        bosses: this.bossStates(),
         farmPlots: Array.from(this.farmPlots.values())
           .filter(p => Math.hypot(p.x - anchor.x, p.y - anchor.y) <= viewDistance)
           .map(p => p.toState()),
@@ -4780,6 +5371,7 @@ export class Game {
       beetles: Array.from(this.beetles.values())
         .filter(b => Math.hypot(b.x - x, b.y - y) <= VIEW_DISTANCE)
         .map(b => b.toState()),
+      bosses: this.bossStates(),
       farmPlots: Array.from(this.farmPlots.values())
         .filter(p => Math.hypot(p.x - x, p.y - y) <= VIEW_DISTANCE)
         .map(p => p.toState()),

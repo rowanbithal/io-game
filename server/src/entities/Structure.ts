@@ -34,6 +34,12 @@ export class ServerStructure {
   /** Treasure chests only: seconds until it refills after being looted, 0 while full. */
   refillRemaining = 0;
 
+  /** Doors only: set each tick by Game while the owner is close enough for it to swing open. */
+  open = false;
+
+  /** Doors only: the builder's name, shown on hover. */
+  ownerName: string | undefined;
+
   /** Seconds since this was placed — sent for walls so the client can weather them (see StructureState.age). */
   private age = 0;
 
@@ -66,6 +72,10 @@ export class ServerStructure {
     if (this.type === 'treasure_chest') state.opened = this.looted;
     // Whole seconds — walls only, the one structure that visibly weathers.
     if (this.type === 'wall') state.age = Math.floor(this.age);
+    if (this.type === 'door') {
+      if (this.open) state.open = true;
+      if (this.ownerName) state.ownerName = this.ownerName;
+    }
     // Flagged for its first second so clients can pop it into place.
     if (this.age < 1) state.fresh = true;
     return state;

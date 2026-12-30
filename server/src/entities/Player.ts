@@ -114,6 +114,10 @@ export class ServerPlayer {
 
   harvestCooldown = 0;
 
+  // Afloat on a raft this tick — set by Game before update() (in water with
+  // a raft held). Keeps the air meter full: a raft is how to cross the sea.
+  boating = false;
+
   // Active craft, if any. Ingredients are consumed up front (in Game), so
   // cancelling/dying mid-craft forfeits them rather than duplicating them.
   crafting: { recipe: Recipe; remaining: number } | null = null;
@@ -224,7 +228,8 @@ export class ServerPlayer {
     // overrides the temperature swing below.
     if (inWater) {
       this.thirst = Math.min(MAX_THIRST, this.thirst + THIRST_REGEN_RATE_IN_WATER * dt);
-      this.air = Math.max(0, this.air - AIR_DECAY_RATE * dt);
+      if (this.boating) this.air = Math.min(MAX_AIR, this.air + AIR_REGEN_RATE * dt);
+      else this.air = Math.max(0, this.air - AIR_DECAY_RATE * dt);
     } else {
       this.thirst = Math.max(0, this.thirst - THIRST_DECAY_RATE * thirstMultiplier * dt);
       this.air = Math.min(MAX_AIR, this.air + AIR_REGEN_RATE * dt);
@@ -336,6 +341,7 @@ export class ServerPlayer {
       ...(this.cooling > 0 ? { cooling: Math.ceil(this.cooling) } : {}),
       chat: this.chat,
       look: this.look,
+      ...(this.boating ? { boat: true as const } : {}),
       isMe,
     };
   }

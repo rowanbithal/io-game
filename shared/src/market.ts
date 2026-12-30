@@ -29,6 +29,10 @@ export const BASE_PRICES: Record<string, number> = {
   // Desert cactus — prickly to collect, so it sells for a lot.
   cactus: 30,
   ice_pack: 10,
+  // Boss trophies — one per kill, so they're worth a lot.
+  frost_fang: 400,
+  scarab_shell: 400,
+  queen_silk: 400,
   ...Object.fromEntries(FISH_SPECIES.map((f) => [f.id, FISH_PRICE[f.rarity]])),
 };
 

@@ -1,4 +1,4 @@
-import { FoxState, FOX_MAX_HP } from '@io-game/shared';
+import { FoxState, FOX_MAX_HP, TAME_MEAT_NEEDED } from '@io-game/shared';
 
 let nextId = 0;
 
@@ -54,6 +54,16 @@ export class ServerFox {
   /** The frozen tundra's white-coated variant — same AI, leashed to the tundra instead, and drops fur (see ARCTIC_FOX_FUR_DROP). */
   readonly arctic: boolean;
 
+  /** The player who tamed this fox, or null while it's wild (see Game.updatePet). */
+  ownerId: string | null = null;
+  ownerName = '';
+
+  /** Raw meat fed so far toward taming it (see TAME_MEAT_NEEDED). */
+  tameFeeds = 0;
+
+  /** Seconds left of calm after a feed — it won't bite until this runs out. */
+  calm = 0;
+
   constructor(x: number, y: number, arctic = false) {
     this.id = `fx${nextId++}`;
     this.x = x;
@@ -72,6 +82,8 @@ export class ServerFox {
       aggro: this.targetId !== null,
       attackSeq: this.attackSeq,
       ...(this.arctic ? { arctic: true as const } : {}),
+      ...(this.ownerId ? { ownerId: this.ownerId, ownerName: this.ownerName } : {}),
+      ...(!this.ownerId && this.tameFeeds > 0 ? { tame: this.tameFeeds / TAME_MEAT_NEEDED } : {}),
     };
   }
 }
