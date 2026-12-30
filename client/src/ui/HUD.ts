@@ -1462,7 +1462,8 @@ export class HUD {
     const { ctx } = this;
     ctx.font = 'bold 14px "Courier New"';
     const w = ctx.measureText(text).width + 28;
-    const y = state.spectating ? 44 : 12;
+    // On a narrow screen the buttons along the top reach the middle, so sit below them.
+    const y = W < 1000 ? 100 : state.spectating ? 44 : 12;
     ctx.fillStyle = 'rgba(0,0,0,0.65)';
     this.pill((W - w) / 2, y, w, 30, 8);
     ctx.fill();
