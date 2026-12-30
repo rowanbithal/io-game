@@ -1,12 +1,11 @@
 /**
- * What the full map means (see Renderer.renderCameraOverview): a plate for
+ * What the full map means (see Renderer.renderCameraOverview): a note for
  * each region in the space around the map, with an arrow to the place it's
  * about, so nothing covers the map itself. The words come from regions.ts;
  * this only places and draws them.
  */
 import { IslandState, MAP_SIZE } from '@io-game/shared';
 import { REGIONS, Region } from './regions';
-import { pixelRoundRect } from './wood';
 
 export interface Box {
   x: number;
@@ -25,11 +24,13 @@ export interface MapSurroundings {
   bottom: Box;
 }
 
+/** The marker's orange: strong enough for an arrow to read on snow, sand and grass without an outline. */
+const INK = '#ff7310';
 const PAD = 8;
 const GAP = 8;
-const NAME_FONT = 'bold 13px "Courier New"';
-const SMALL_NAME_FONT = 'bold 10px "Courier New"';
-const DETAIL_FONT = '11px "Courier New"';
+const NAME_FONT = 'bold 15px "Courier New"';
+const SMALL_NAME_FONT = 'bold 11px "Courier New"';
+const DETAIL_FONT = 'bold 12px "Courier New"';
 
 interface Line {
   text: string;
@@ -53,9 +54,9 @@ export function drawMapLabels(ctx: CanvasRenderingContext2D, around: MapSurround
   ctx.save();
   // The most detail that fits; a small window gets names alone.
   const labels = layout(ctx, around, islands, true) ?? layout(ctx, around, islands, false) ?? [];
-  // Arrows first, so none crosses a plate.
+  // Arrows first, so none crosses a note.
   labels.forEach((l, i) => drawArrow(ctx, l, startOf(l), i + 1));
-  for (const l of labels) drawPlate(ctx, l);
+  for (const l of labels) drawNote(ctx, l);
   ctx.restore();
 }
 
@@ -73,10 +74,10 @@ function layout(ctx: CanvasRenderingContext2D, around: MapSurroundings, islands:
     const target = at ? toMap(at) : null;
     if (!target) return null;
 
-    const lines: Line[] = [{ text: region.name.toUpperCase(), font: detailed ? NAME_FONT : SMALL_NAME_FONT, color: '#ffe9b0', h: detailed ? 18 : 14 }];
+    const lines: Line[] = [{ text: region.name.toUpperCase(), font: detailed ? NAME_FONT : SMALL_NAME_FONT, color: '#ff9433', h: detailed ? 18 : 14 }];
     if (detailed) {
-      lines.push({ text: region.finds, font: DETAIL_FONT, color: '#ffffff', h: 15 });
-      lines.push({ text: `⚠ ${region.dangers}`, font: DETAIL_FONT, color: '#ffb09a', h: 15 });
+      lines.push({ text: region.finds, font: DETAIL_FONT, color: '#ffc27a', h: 15 });
+      lines.push({ text: `⚠ ${region.dangers}`, font: DETAIL_FONT, color: '#ff7a4d', h: 15 });
     }
     let w = 0;
     for (const l of lines) {
@@ -160,7 +161,7 @@ function startOf({ box, side, target }: Label): { x: number; y: number } {
 
 /**
  * A loose, marker-pen arrow: a bowed line with a slight wobble and an open,
- * uneven head. Cream over a dark edge, so it reads on snow and forest alike.
+ * uneven head.
  * `seed` varies the hand between arrows but keeps each one still from frame
  * to frame.
  */
@@ -197,17 +198,12 @@ function drawArrow(ctx: CanvasRenderingContext2D, { side, under, target: to }: L
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(20,14,8,0.85)';
-  ctx.lineWidth = 6;
-  ctx.stroke(line);
-  ctx.strokeStyle = '#ffe9b0';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4;
   ctx.stroke(line);
 }
 
-function drawPlate(ctx: CanvasRenderingContext2D, { box, lines }: Label): void {
-  ctx.fillStyle = 'rgba(20,14,8,0.88)';
-  ctx.fill(pixelRoundRect(box.x, box.y, box.w, box.h, 4));
+function drawNote(ctx: CanvasRenderingContext2D, { box, lines }: Label): void {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   let y = box.y + 4;

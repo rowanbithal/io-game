@@ -6038,7 +6038,9 @@ export class Renderer {
     ctx.beginPath();
     ctx.rect(0, 0, canvas.width, canvas.height);
     ctx.rect(x, y, size, size);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    // Dark enough that the notes around the map (see ui/mapLabels.ts), which
+    // have no backing of their own, still read when the player's in snow or sand.
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
     ctx.fill('evenodd');
     ctx.restore();
 
