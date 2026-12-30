@@ -4935,13 +4935,13 @@ const BOBBER_CELLS: Cell[] = (() => {
 /** A blocky "!" centred on (x, y) — hangs over a bobber while something is biting. */
 function drawBiteMark(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   const bar = (inset: number): void => {
-    ctx.fillRect(x - 6 + inset, y - 24 + inset, 12 - inset * 2, 25 - inset * 2);
-    ctx.fillRect(x - 6 + inset, y + 3 + inset, 12 - inset * 2, 12 - inset * 2);
+    ctx.fillRect(x - 3 + inset, y - 5 + inset, 6 - inset * 2, 12 - inset * 2);
+    ctx.fillRect(x - 3 + inset, y + 8 + inset, 6 - inset * 2, 6 - inset * 2);
   };
   ctx.fillStyle = '#3a1410';
   bar(0);
-  ctx.fillStyle = '#ffd84a';
-  bar(2);
+  ctx.fillStyle = '#ffffff';
+  bar(1);
 }
 
 const BOBBER_PALETTE: Palette3 = { light: P.bobberRed, base: P.bobberRed, dark: P.bobberWhite };
