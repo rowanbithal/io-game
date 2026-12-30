@@ -255,6 +255,12 @@ import {
   MARKET_PRICES,
   MarketSellRequest,
   MarketPricesPayload,
+  RESOURCE_SCORE,
+  SPIDER_KILL_SCORE,
+  FOX_KILL_SCORE,
+  BEETLE_KILL_SCORE,
+  FISH_SCORE,
+  TREASURE_SCORE,
 } from '@io-game/shared';
 
 import { Market } from './Market';
@@ -334,35 +340,6 @@ const WEAPON_DAMAGE: Record<string, number> = {
   [GOLD_SWORD_ID]: GOLD_SWORD_DAMAGE_MULTIPLIER,
   [DIAMOND_SWORD_ID]: DIAMOND_SWORD_DAMAGE_MULTIPLIER,
 };
-
-// Score per unit of a resource actually collected — read both by the wild-
-// resource loop and the farm-plot loop in processHarvest, so a wheat/berry
-// harvest scores the same per unit whether it was foraged wild or grown on
-// a tilled plot (see ServerFarmPlot.harvest's FARMED_WHEAT_YIELD/
-// FARMED_BERRY_YIELD, which just change the count handed to this, not
-// whether it counts at all). Otherwise ramps up with how hard the resource
-// is to reach, gold and diamond needing progressively better pickaxes (see
-// GOLD_CAPABLE_TOOLS/DIAMOND_CAPABLE_TOOLS).
-const RESOURCE_SCORE: Record<string, number> = {
-  wood: 1,
-  stone: 2,
-  wheat: 1,
-  berry: 1,
-  gold: 10,
-  diamond: 50,
-  ice: 2,
-  cactus: 3,
-};
-
-// Score for killing a mob outright (see the spider/fox/beetle loops in
-// processHarvest) — roughly scaled to each mob's HP (BEETLE_MAX_HP <
-// SPIDER_MAX_HP < FOX_MAX_HP), so the tougher kill is worth more.
-const SPIDER_KILL_SCORE = 30;
-const FOX_KILL_SCORE = 40;
-const BEETLE_KILL_SCORE = 15;
-
-// Flat score for landing a fish, regardless of species/rarity (see tickFishing).
-const FISH_SCORE = 200;
 
 // Worn armor that blocks a fraction of incoming damage — foxes, spiders, and
 // other players alike (see armorReduction). A set of valid ids too, so
@@ -455,8 +432,6 @@ const TREASURE_LOOT: { type: string; chance: number; min: number; max: number }[
   { type: 'berry_seed', chance: 0.3, min: 3, max: 6 },
   { type: 'wheat_seed', chance: 0.3, min: 3, max: 6 },
 ];
-/** Score for looting an island treasure chest. */
-const TREASURE_SCORE = 150;
 const BOT_TOOL_TIERS = [BOT_AXE_TIERS, BOT_PICKAXE_TIERS, BOT_SWORD_TIERS, BOT_ARMOR_TIERS];
 
 /**
@@ -1360,7 +1335,7 @@ export class Game {
       const enabled = !this.cameraViewers.delete(player.id);
       if (enabled) this.cameraViewers.add(player.id);
       else this.cameraResourceCache.delete(player.id); // stale once broadcast stops refreshing it
-      this.sendSystem(player, enabled ? 'Full map view — Esc or /camera to return' : 'Camera restored');
+      this.sendSystem(player, enabled ? 'Full map — M or Esc to close' : 'Camera restored');
       return;
     }
 

@@ -6,6 +6,7 @@
 export interface Settings {
   screenShake: boolean;
   damageNumbers: boolean;
+  hints: boolean;
   minimap: boolean;
   chatLog: boolean;
   fps: boolean;
@@ -16,6 +17,7 @@ const STORAGE_KEY = 'io-game.settings';
 const DEFAULTS: Readonly<Settings> = {
   screenShake: true,
   damageNumbers: true,
+  hints: true,
   minimap: true,
   chatLog: true,
   fps: false,

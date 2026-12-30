@@ -8,6 +8,8 @@ import { HUD } from './ui/HUD';
 import { ChatBox } from './ui/ChatBox';
 import { LookPicker } from './ui/LookPicker';
 import { WeeklyLeaderboard } from './ui/WeeklyLeaderboard';
+import { deathTip } from './ui/deathTips';
+import { HintAction } from './ui/hints';
 import { DeathCinematic, DEATH_CINEMATIC_MS } from './fx/DeathCinematic';
 import { autoTune, toggleQuality } from './fx/quality';
 import { sound } from './fx/Sound';
@@ -20,6 +22,14 @@ const MAP_PREDICTION_TIMEOUT_MS = 2000;
 // time, and how often its resource list is refreshed while it's closed.
 const MAP_PREFETCH_DELAY_MS = 1500;
 const MAP_PREFETCH_INTERVAL_MS = 20000;
+
+/** What the server's confirmation of an action teaches (see ui/hints.ts), by how its message reads. */
+const HINT_FOR_MESSAGE: [RegExp, HintAction][] = [
+  [/ placed$/, 'place'],
+  [/^Tilled /, 'till'],
+  [/^Planted /, 'plant'],
+  [/^Watered /, 'water'],
+];
 
 class ClientGame {
   private readonly canvas: HTMLCanvasElement;
@@ -169,6 +179,7 @@ class ClientGame {
     this.network.onHarvest(({ drops, inventory }) => {
       this.hud.updateInventory(inventory);
       this.flyPickups(drops);
+      if (drops.length > 0) this.hud.hints.did(performance.now() < this.expectTreasureUntil ? 'loot' : 'gather');
       if (drops.length > 0) sound.play(performance.now() < this.expectTreasureUntil ? 'treasure' : 'pickup');
       if (drops.length > 0) this.hud.notifyPickups(drops);
     });
@@ -177,6 +188,9 @@ class ClientGame {
       this.hud.updateInventory(inventory);
       if (message?.startsWith('+1 ')) sound.play('craft');
       else if (message?.endsWith(' placed')) sound.play('place');
+      for (const [pattern, action] of HINT_FOR_MESSAGE) {
+        if (message && pattern.test(message)) this.hud.hints.did(action);
+      }
       if (message) this.hud.notify(message, '#f1c40f');
     });
 
@@ -256,8 +270,14 @@ class ClientGame {
    * this only relays what comes back out of it.
    */
   private setupChat(): void {
-    this.chat.onSubmit((text) => this.network.chat(text));
-    this.chat.onClose(() => this.input.setTyping(false));
+    this.chat.onSubmit((text) => {
+      this.network.chat(text);
+      this.hud.hints.did('chat');
+    });
+    this.chat.onClose(() => {
+      this.input.setTyping(false);
+      this.hud.setTyping(false);
+    });
 
     window.addEventListener('keydown', (e) => {
       if (!this.running || this.dead || this.chat.isOpen()) return;
@@ -267,6 +287,7 @@ class ClientGame {
       // Otherwise the keypress that opened the box lands inside it as text.
       e.preventDefault();
       this.input.setTyping(true);
+      this.hud.setTyping(true);
       this.chat.show();
     });
   }
@@ -302,6 +323,11 @@ class ClientGame {
       // fire on the same press.
       if (e.code === 'KeyV') {
         this.hud.toggleTrade();
+        return;
+      }
+      // H opens/closes the guide — same toggle-both-ways pattern again.
+      if (e.code === 'KeyH') {
+        this.hud.toggleGuide();
         return;
       }
       // M opens/closes the full-map view — same toggle either way (see
@@ -364,6 +390,7 @@ class ClientGame {
         this.hud.closeRecipeBook();
         this.hud.closeBestiary();
         this.hud.closeTrade();
+        this.hud.closeGuide();
         return;
       }
 
@@ -377,8 +404,8 @@ class ClientGame {
       const match = e.code.match(/^Digit([1-9])$/);
       if (!match) return;
       const result = this.hud.selectSlot(Number(match[1]) - 1);
-      if (result?.action === 'eat') this.network.eat(result.itemId);
-      else if (result?.action === 'equip') this.network.equip(result.itemId);
+      if (result?.action === 'eat') this.eat(result.itemId);
+      else if (result?.action === 'equip') this.equip(result.itemId);
     });
 
     this.canvas.addEventListener('wheel', (e) => {
@@ -403,6 +430,9 @@ class ClientGame {
       // The settings tile, and the whole screen while its menu is open —
       // first of all, since it draws over everything else.
       if (this.hud.handleSettingsClick(x, y)) return true;
+
+      // The guide's tile and (while open) its book — a full-screen modal too.
+      if (this.hud.handleGuideClick(x, y)) return true;
 
       // The animal compendium's button and (while open) its whole panel —
       // checked first since it's a full-screen modal with nothing clickable
@@ -482,8 +512,8 @@ class ClientGame {
       const x = this.input.mouseX;
       const y = this.input.mouseY;
       const result = this.hud.endHotbarDrag(x, y);
-      if (result?.action === 'eat') this.network.eat(result.itemId);
-      else if (result?.action === 'equip') this.network.equip(result.itemId);
+      if (result?.action === 'eat') this.eat(result.itemId);
+      else if (result?.action === 'equip') this.equip(result.itemId);
       else if (result?.action === 'price') {
         // Let go over the Market tab: show that item's price there.
         this.hud.pickMarketItem(result.itemId);
@@ -585,7 +615,9 @@ class ClientGame {
       const aim = me ? this.camera.toScreen(me.x, me.y) : null;
       const aimX = aim ? aim.sx * this.camera.zoom : this.canvas.width / 2;
       const aimY = aim ? aim.sy * this.camera.zoom : this.canvas.height / 2;
-      this.network.sendInput(this.input.getInput(this.hud.getSelectedItem(), aimX, aimY));
+      const input = this.input.getInput(this.hud.getSelectedItem(), aimX, aimY);
+      if (input.up || input.down || input.left || input.right) this.hud.hints.did('move');
+      this.network.sendInput(input);
       this.lastInputSend = timestamp;
     }
 
@@ -691,11 +723,22 @@ class ClientGame {
     return this.mapPredicted;
   }
 
+  private eat(itemId: string): void {
+    this.network.eat(itemId);
+    this.hud.hints.did('eat');
+  }
+
+  private equip(itemId: string): void {
+    this.network.equip(itemId);
+    this.hud.hints.did('wear');
+  }
+
   /** Opens or closes the full-map view at once, telling the server (see Game's "/camera"). */
   private toggleMap(): void {
     this.mapPredicted = !this.isMapOpen(this.state.interpolated());
     this.mapPredictedAt = performance.now();
     this.network.chat('/camera');
+    this.hud.hints.did('map');
   }
 
   /**
@@ -828,6 +871,7 @@ class ClientGame {
   private showDeathScreen(info: DiedPayload): void {
     const overlay = document.getElementById('death-overlay')!;
     document.getElementById('death-cause')!.textContent = `Killed by ${info.cause}`;
+    document.getElementById('death-tip')!.textContent = deathTip(info.cause);
     document.getElementById('death-score')!.textContent = info.score.toLocaleString();
     const m = Math.floor(info.survived / 60);
     const s = info.survived % 60;
@@ -845,7 +889,7 @@ class ClientGame {
       overlay.removeEventListener('pointerdown', hide);
       this.showTitleCard(this.daysLived);
     };
-    const timer = setTimeout(hide, 8000);
+    const timer = setTimeout(hide, 12000);
     // Armed a beat late, so a key held at the moment of death doesn't skip it.
     setTimeout(() => {
       window.addEventListener('keydown', hide);

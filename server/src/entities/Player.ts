@@ -34,6 +34,7 @@ import {
   WATERING_CAN_MAX_CHARGES,
   PlayerLook,
   sanitizeLook,
+  SURVIVAL_SCORE_PER_SECOND,
 } from '@io-game/shared';
 
 /** What the environment adds to the cold this tick — see ServerPlayer.update. */
@@ -292,7 +293,7 @@ export class ServerPlayer {
     }
 
     // Score for surviving
-    this.score += dt * 2.5;
+    this.score += dt * SURVIVAL_SCORE_PER_SECOND;
   }
 
   /**

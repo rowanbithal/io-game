@@ -118,6 +118,8 @@ The server sends 20 snapshots/second. The client renders at ~60fps. `StateManage
 | Move | WASD or Arrow Keys |
 | Harvest | E or left-click |
 | Open / close a storage chest, loot island treasure | C |
+| Place, fish, till, plant or water with the held item | F or right-click |
+| Guide (how everything works) | H |
 | Settings (volume, graphics, what's on screen) | O |
 | Mute / unmute sound | N |
 | Graphics quality (high/low) | G |
