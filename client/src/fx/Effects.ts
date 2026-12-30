@@ -27,10 +27,10 @@ import { settings } from '../settings';
 // gameplay — two clients can (and will) see slightly different chips fly.
 
 /** Kinds of hittable thing, for picking particle colors/amounts. */
-type Target = ResourceType | 'spider' | 'fox' | 'beetle' | PreyKind | 'player' | 'wall';
+type Target = ResourceType | 'spider' | 'fox' | 'beetle' | PreyKind | 'boss' | 'player' | 'wall';
 
 /** Animals, as opposed to resources and players. */
-const ANIMALS = new Set<Target>(['spider', 'fox', 'beetle', 'rabbit', 'deer']);
+const ANIMALS = new Set<Target>(['spider', 'fox', 'beetle', 'rabbit', 'deer', 'boss']);
 
 interface Particle {
   x: number;
@@ -132,6 +132,7 @@ const HIT_COLORS: Record<Target, string[]> = {
   rabbit: ['#c9ad88', '#a88a66', '#efe3cd'],
   deer: ['#a06c3a', '#c08a54', '#efe3cd'],
   beetle: ['#a3a83a', '#5a6b1f', '#2d2a1f'],
+  boss: ['#8e1f1f', '#5a0028', '#c94a4a'],
   wall: ['#8b5a2b', '#a8723c', '#6e4520'],
   player: ['#a82424', '#7a1414', '#c94a4a'],
 };
@@ -203,6 +204,7 @@ export class Effects {
     for (const f of state.foxes) next.set(f.id, { x: f.x, y: f.y, hp: f.hp, maxHp: f.maxHp, type: 'fox' });
     for (const b of state.beetles) next.set(b.id, { x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, type: 'beetle' });
     for (const a of state.prey) next.set(a.id, { x: a.x, y: a.y, hp: a.hp, maxHp: a.maxHp, type: a.kind });
+    for (const b of state.bosses ?? []) next.set(b.id, { x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, type: 'boss' });
     for (const p of state.players) {
       if (!p.isMe) next.set(p.id, { x: p.x, y: p.y, hp: p.health, maxHp: p.maxHealth, type: 'player' });
     }
@@ -286,8 +288,9 @@ export class Effects {
       dirY = (t.y - striker.y) / d;
     }
     // The impact point: the near side of the target, toward the striker.
-    const ix = t.x - dirX * 14;
-    const iy = t.y - dirY * 14;
+    const reach = t.type === 'boss' ? 40 : 14;
+    const ix = t.x - dirX * reach;
+    const iy = t.y - dirY * reach;
 
     const vol = mine ? 1 : this.earshot(t.x, t.y) * 0.7;
     if (t.type === 'tree' || t.type === 'wall') sound.play('chop', vol);

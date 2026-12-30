@@ -6915,7 +6915,7 @@ export class Renderer {
 
     for (const b of bosses) {
       if (this.simplifyOverview) this.drawBossMarker(b);
-      else this.withFlash(b.id, () => this.drawBoss(b, now));
+      else this.withFlash(b.id, () => this.drawBoss(this.fx.held(b), now));
     }
 
     this.drawMobCorpses();
@@ -6976,6 +6976,8 @@ export class Renderer {
       this.drawCampfireSmoke(state.structures, now);
 
       if (!hideChrome) {
+        for (const f of state.foxes) if (f.ownerId) this.drawPetChrome(this.fx.held(f), f.ownerId === me?.id);
+        for (const b of bosses) this.drawBossChrome(this.fx.held(b));
         for (const p of state.players) if (!p.isMe) this.drawPlayerChrome(this.fx.held(p));
         if (me) this.drawPlayerChrome(me);
       }
@@ -9737,17 +9739,7 @@ export class Renderer {
     ctx.restore();
     ctx.restore();
 
-    if (f.ownerId) {
-      ctx.save();
-      ctx.font = 'bold 11px "Courier New"';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillText(`${f.ownerName ?? ''}'s fox`, sx + 1, sy - FOX_RADIUS - 3);
-      ctx.fillStyle = '#ffe9a8';
-      ctx.fillText(`${f.ownerName ?? ''}'s fox`, sx, sy - FOX_RADIUS - 4);
-      ctx.restore();
-    } else if (f.tame) {
+    if (f.tame && !f.ownerId) {
       // Feeding progress toward taming, as little hearts.
       ctx.save();
       ctx.font = '12px sans-serif';
@@ -9758,8 +9750,9 @@ export class Renderer {
       ctx.restore();
     }
 
-    // HP bar, only once it's been hurt — same rule as the spider's.
-    if (f.hp < f.maxHp) {
+    // HP bar, only once it's been hurt — same rule as the spider's. A tamed
+    // fox's bar comes with its name tag instead (see drawPetChrome).
+    if (f.hp < f.maxHp && !f.ownerId) {
       const barW = 30;
       const barH = 4;
       const bx = sx - barW / 2;
@@ -9938,27 +9931,6 @@ export class Renderer {
       ctx.fillRect(-BLOCK * 0.4, -BLOCK * 2.8, BLOCK * 0.8, BLOCK * 1.3);
       ctx.fillRect(BLOCK * 0.7, -BLOCK * 2.5, BLOCK * 0.8, BLOCK);
     }
-    ctx.restore();
-
-    // Name and a wide health bar.
-    const def = BOSS_DEFS[b.kind];
-    const barW = 90;
-    const barH = 6;
-    const by = sy - def.radius - 22;
-    ctx.save();
-    ctx.font = 'bold 12px "Courier New"';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillText(def.name, sx + 1, by - 3);
-    ctx.fillStyle = '#ffd5d5';
-    ctx.fillText(def.name, sx, by - 4);
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(sx - barW / 2 - 1, by - 1, barW + 2, barH + 2);
-    ctx.fillStyle = '#4a1010';
-    ctx.fillRect(sx - barW / 2, by, barW, barH);
-    ctx.fillStyle = '#e0302a';
-    ctx.fillRect(sx - barW / 2, by, barW * Math.max(0, b.hp / b.maxHp), barH);
     ctx.restore();
   }
 
@@ -10430,48 +10402,55 @@ export class Renderer {
     const { ctx, camera } = this;
     const { sx, sy } = camera.toScreen(p.x, p.y);
     const R = PLAYER_RADIUS * PLAYER_VISUAL_SCALE; // layout radius only — gameplay hitbox is untouched
-    const isMe = !!p.isMe;
+    const top = sy - R - 32;
 
-    // ── Name tag ────────────────────────────────────────────────────────────
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.font = 'bold 11px "Courier New", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    const nameW = ctx.measureText(p.name).width + 10;
-    const tagY = -R - 24;
-
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(-nameW / 2, tagY - 8, nameW, 16);
-
-    ctx.fillStyle = isMe ? '#56c9ff' : '#ffdddd';
-    ctx.fillText(p.name, 0, tagY);
-
-    ctx.restore();
-
-    // ── HP bar ──────────────────────────────────────────────────────────────
-    const barW = 40;
-    const barH = 5;
-    const bx = sx - barW / 2;
-    const by = sy - R - 32;
-
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
-
-    ctx.fillStyle = '#c0392b';
-    ctx.fillRect(bx, by, barW, barH);
-
-    ctx.fillStyle = '#2ecc71';
     // Fraction of maxHealth, not a flat /100 — bots run a bigger pool (see
     // BOT_MAX_HEALTH_MULTIPLIER) but should still read as "full" at full.
-    ctx.fillRect(bx, by, barW * Math.max(0, p.health / p.maxHealth), barH);
+    this.drawNameTag(sx, top, p.name, !!p.isMe, p.health / p.maxHealth);
 
     // ── Chat bubble ─────────────────────────────────────────────────────────
     // Sits above the HP bar, so it never covers the name or the bar. The
     // server owns how long it stays up (see CHAT_BUBBLE_SECONDS) — here it's
     // simply drawn whenever the snapshot carries one.
-    if (p.chat) drawChatBubble(ctx, p.chat, sx, by - 10);
+    if (p.chat) drawChatBubble(ctx, p.chat, sx, top - 10);
+  }
+
+  /** A tamed fox's tag, matching the players': blue for your own, pink for anyone else's. */
+  private drawPetChrome(f: FoxState, mine: boolean): void {
+    const { sx, sy } = this.camera.toScreen(f.x, f.y);
+    this.drawNameTag(sx, sy - FOX_RADIUS - 28, `${f.ownerName ?? ''}'s fox`, mine, f.hp / f.maxHp);
+  }
+
+  /** A boss's tag: the players' style with a longer bar. Hidden while it's underground. */
+  private drawBossChrome(b: BossState): void {
+    if (b.burrowed) return;
+    const def = BOSS_DEFS[b.kind];
+    const { sx, sy } = this.camera.toScreen(b.x, b.y);
+    this.drawNameTag(sx, sy - def.radius - 34, def.name, false, b.hp / b.maxHp, 90);
+  }
+
+  /** Name on a dark plate with an HP bar along its top edge, shared by players, pets and bosses. `top` is the bar's top. */
+  private drawNameTag(sx: number, top: number, name: string, mine: boolean, hpFraction: number, barW = 40): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.font = 'bold 11px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const nameW = ctx.measureText(name).width + 10;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(sx - nameW / 2, top, nameW, 16);
+    ctx.fillStyle = mine ? '#56c9ff' : '#ffdddd';
+    ctx.fillText(name, sx, top + 8);
+    ctx.restore();
+
+    const barH = 5;
+    const bx = sx - barW / 2;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(bx - 1, top - 1, barW + 2, barH + 2);
+    ctx.fillStyle = '#c0392b';
+    ctx.fillRect(bx, top, barW, barH);
+    ctx.fillStyle = '#2ecc71';
+    ctx.fillRect(bx, top, barW * Math.min(1, Math.max(0, hpFraction)), barH);
   }
 
   // ── Lighting ───────────────────────────────────────────────────────────────
