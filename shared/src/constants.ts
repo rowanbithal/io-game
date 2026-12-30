@@ -791,7 +791,7 @@ export const WATERING_CAN_MAX_CHARGES = 8;
 // needs a fresh seed (see ServerFarmPlot.harvest). A farmed clump yields more
 // than a wild one (RESOURCE_DROPS.wheat's 2) to reward the water/wait loop.
 export const FARMED_WHEAT_YIELD = 4;
-// Carrots and pumpkins are one-shot crops like wheat.
+// Carrots are a one-shot crop like wheat; pumpkins regrow (see CROP_REGROW_TIME).
 export const FARMED_CARROT_YIELD = 3;
 export const FARMED_PUMPKIN_YIELD = 3;
 // A berry plant never needs replanting once it matures — only the single
@@ -803,6 +803,13 @@ export const FARMED_BERRY_YIELD = 1;
 // picked — also sped up by WET_GROWTH_MULTIPLIER while the plot is wet, same
 // as the initial growth to maturity.
 export const BERRY_PLANT_REGROW_TIME = 40;
+// Pumpkins stay planted too, but each new batch takes as long as the first.
+export const PUMPKIN_PLANT_REGROW_TIME = PUMPKIN_GROW_TIME;
+/** Crops that stay planted when picked, and how long each next batch takes. Any other crop is picked once and gone. */
+export const CROP_REGROW_TIME: Readonly<Record<string, number>> = {
+  berry: BERRY_PLANT_REGROW_TIME,
+  pumpkin: PUMPKIN_PLANT_REGROW_TIME,
+};
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
 /** Longest message accepted. Enforced server-side too — the client's input

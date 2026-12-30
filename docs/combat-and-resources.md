@@ -146,7 +146,7 @@ pick it with a swing. Every seed recipe turns 3 of the crop into 3 seeds.
 | Wheat | 50 s / 25 s | 4 | 3 wheat → 3 seeds |
 | Berries | 70 s / 35 s, then every 40 s / 20 s | 1, never needs replanting | 3 berries → 3 seeds |
 | Carrots | 45 s / 22.5 s | 3 | 5 berries → 3 seeds at the trading post, or a treasure chest |
-| Pumpkins | 110 s / 55 s | 3 | 20 wheat → 3 seeds at the trading post, or a treasure chest |
+| Pumpkins | 110 s / 55 s, then the same again | 3, never needs replanting | 20 wheat → 3 seeds at the trading post, or a treasure chest |
 
 Holding the hoe tills up to 180 away (110 for placing anything else) and picks
 ripe crops up to 120 away (65 for any other swing). It hits nothing else further off.

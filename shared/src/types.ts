@@ -45,12 +45,12 @@ export interface FarmPlotState {
   crop: CropType | null;
   /** 0..1 through the crop's growth to maturity — meaningless while crop is null. */
   growth: number;
-  /** True once growth reaches 1. Wheat waits to be harvested; a berry plant starts producing. */
+  /** True once growth reaches 1. A one-shot crop waits to be harvested; a regrowing one (see CROP_REGROW_TIME) starts producing. */
   mature: boolean;
-  /** Berry plants only: true while a berry is ripe and ready to pick. */
-  hasBerry: boolean;
-  /** Berry plants only: 0..1 progress toward hasBerry flipping back true after being picked. */
-  berryRegrowth: number;
+  /** Regrowing crops only: true while a batch is ripe and ready to pick. */
+  hasFruit: boolean;
+  /** Regrowing crops only: 0..1 progress toward hasFruit flipping back true after being picked. */
+  regrowth: number;
 }
 
 // ── Lakes ─────────────────────────────────────────────────────────────────────

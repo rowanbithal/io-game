@@ -248,7 +248,7 @@ const ITEM_DESCRIPTIONS: Record<string, string> = {
   [BERRY_SEED_ID]: 'Plant in a tilled plot. Grows into a bush that keeps fruiting.',
   [WHEAT_SEED_ID]: 'Plant in a tilled plot. Grows into wheat to harvest.',
   [CARROT_SEED_ID]: 'Plant in a tilled plot. The quickest crop to grow.',
-  [PUMPKIN_SEED_ID]: 'Plant in a tilled plot. Slow to grow, but worth the most.',
+  [PUMPKIN_SEED_ID]: 'Plant in a tilled plot. Slow to grow, but worth the most, and the plant keeps fruiting.',
   [CARROT_CAKE_ID]: `Makes you ${pct(SPEEDY_MULTIPLIER - 1)} faster for ${CONSUMABLE_SPEED_SECONDS[CARROT_CAKE_ID]}s.`,
   [PUMPKIN_SOUP_ID]: `Keeps the cold out for ${CONSUMABLE_WARM_SECONDS[PUMPKIN_SOUP_ID]}s, even at night or in the tundra. Restores ${CONSUMABLE_WARMTH_RESTORE[PUMPKIN_SOUP_ID]} warmth too.`,
   [COOKED_MEAT_ID]: 'A proper meal.',

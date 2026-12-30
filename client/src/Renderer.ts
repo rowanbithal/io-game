@@ -1,4 +1,4 @@
-import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, HOE_TILL_RANGE, HOE_HARVEST_RANGE, CropType, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
+import { GameState, DroppedItemState, PlayerState, ResourceState, StructureState, SpiderState, FoxState, BeetleState, LakeState, IslandState, FishingState, FarmPlotState, PLAYER_RADIUS, FOX_RADIUS, BEETLE_RADIUS, GRID_CELL, TREE_SPAN, ROCK_SPAN, WHEAT_SPAN, GOLD_SPAN, DIAMOND_SPAN, HARVEST_RANGE, HARVEST_ANGLE, HARVEST_COOLDOWN, STRUCTURE_SPAN, PLACE_RANGE, CAMPFIRE_LIGHT_RADIUS, CAMPFIRE_BURNOUT_FADE, SPIDER_RADIUS, CAST_RANGE, FOX_AGGRO_RANGE, FOX_LOSE_INTEREST_RANGE, RECIPES_BY_ID, WOODEN_AXE_ID, WOODEN_PICKAXE_ID, WOODEN_SWORD_ID, STONE_AXE_ID, STONE_PICKAXE_ID, STONE_SWORD_ID, GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID, DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID, WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, CHEST_ID, TORCH_LIGHT_RADIUS, CRAFTING_BENCH_ID, FISHING_ROD_ID, WOODEN_HOE_ID, WATERING_CAN_ID, FARM_PLOT_SPAN, FARM_PLOT_INTERACT_RADIUS, HOE_TILL_RANGE, HOE_HARVEST_RANGE, CROP_REGROW_TIME, MAP_SIZE, DARK_FOREST_BAND, DARK_FOREST_TRANSITION, GOLD_TOP_BAND, FOREST_TREE_SCALE, FOREST_ROCK_SCALE, darkForestBandAt, DARK_FOREST_EDGE_AMPLITUDE, SEA_BAND, SEA_SAND_WIDTH, seaCoastAt, seaSandStartAt, SEA_EDGE_AMPLITUDE, DESERT_BAND, DESERT_TRANSITION, DESERT_EDGE_AMPLITUDE, desertBandAt, isInDesert, OASIS_VERTICAL_STRETCH, ICE_SPAN, CACTUS_SPAN, TUNDRA_BAND, TUNDRA_TRANSITION, TUNDRA_EDGE_AMPLITUDE, tundraBandAt, isInTundra, isInCornerBiome, FUR_COAT_ID, dayPhase, hashCell, clamp01, smoothstep, forestFactor, isForestTree, isForestRock, resourceCell, RESOURCE_SEED_SALT, mulberry32, lakeHarmonics, lobeRadius, LakeHarmonic } from '@io-game/shared';
 // Player appearance (hair/skin/hat) — its own import line rather than more
 // names on the long one above, purely to keep it easy to spot.
 import { HAIR_COLORS, SKIN_COLORS, HATS, DEFAULT_LOOK, PlayerLook } from '@io-game/shared';
@@ -5090,6 +5090,11 @@ function inSwingRange(me: PlayerState, x: number, y: number, radius: number, ran
   return true;
 }
 
+/** True when a plot has something to pick right now — mirrors ServerFarmPlot.isReady. */
+function isPlotRipe(plot: FarmPlotState): boolean {
+  return !!plot.crop && plot.mature && (!CROP_REGROW_TIME[plot.crop] || plot.hasFruit);
+}
+
 // ── Terrain chunk cache ──────────────────────────────────────────────────────
 // The forest floor, the sea and the desert are pure functions of world
 // position, so their per-block work is done once per chunk of this many
@@ -8398,7 +8403,7 @@ export class Renderer {
       this.drawWheatCrop(plot.growth, plot.mature, this.windSway(plot.x, plot.y, WHEAT_SWAY));
     }
     else if (plot.crop === 'berry') this.drawBerryCrop(plot);
-    else if (plot.crop) this.drawRootCrop(plot.crop, plot.growth, plot.mature);
+    else if (plot.crop) this.drawRootCrop(plot);
     ctx.restore();
   }
 
@@ -8440,22 +8445,26 @@ export class Renderer {
   /**
    * Carrots and pumpkins: the shared sprout while young, then the plant
    * itself filling out. The crop only shows its orange once it's ripe, so
-   * ready plots stand out from across the farm.
+   * ready plots stand out from across the farm. A picked pumpkin plant stays
+   * put and swells up again from small and green (see CROP_REGROW_TIME).
    */
-  private drawRootCrop(crop: CropType, growth: number, mature: boolean): void {
+  private drawRootCrop(plot: FarmPlotState): void {
     const { ctx } = this;
+    const regrowing = plot.mature && !isPlotRipe(plot);
+    const growth = regrowing ? 0.4 + plot.regrowth * 0.6 : plot.growth;
+    const ripe = isPlotRipe(plot);
     if (growth < 0.4) {
       const [from, to] = Renderer.WHEAT_SPROUT_BLOCK;
       drawBlockShape(ctx, SPROUT_CELLS, SPROUT_PALETTE, from + (growth / 0.4) * (to - from));
       return;
     }
     const block = 2 + ((growth - 0.4) / 0.6) * 1.4;
-    if (crop === 'carrot') {
+    if (plot.crop === 'carrot') {
       drawBlockShape(ctx, CARROT_LEAF_CELLS, SPROUT_PALETTE, block);
-      if (mature) drawBlockShape(ctx, CARROT_ROOT_CELLS, CARROT_PALETTE, block);
+      if (ripe) drawBlockShape(ctx, CARROT_ROOT_CELLS, CARROT_PALETTE, block);
     } else {
       drawBlockShape(ctx, PUMPKIN_STALK_CELLS, SPROUT_PALETTE, block);
-      drawBlockShape(ctx, PUMPKIN_BODY_CELLS, mature ? PUMPKIN_PALETTE : SPROUT_PALETTE, block);
+      drawBlockShape(ctx, PUMPKIN_BODY_CELLS, ripe ? PUMPKIN_PALETTE : SPROUT_PALETTE, block);
     }
   }
 
@@ -8463,8 +8472,8 @@ export class Renderer {
    * Berry overlay: the same sprout language as drawWheatCrop while growing
    * toward its first batch (there's no separate "berry bundle" shape to
    * graduate into), then the wild bush's own sprite once mature — full size
-   * and ripe while hasBerry, shrunk down and regrowing otherwise (see
-   * berryRegrowth), the exact HP_SCALE size lerp drawImageResource uses for
+   * and ripe while hasFruit, shrunk down and regrowing otherwise (see
+   * regrowth), the exact HP_SCALE size lerp drawImageResource uses for
    * a damaged wild bush, just driven by ripeness instead of hp.
    */
   private drawBerryCrop(plot: FarmPlotState): void {
@@ -8482,7 +8491,7 @@ export class Renderer {
     const img = RESOURCE_IMAGES.berry;
     if (!img.complete) return;
     const def = SPRITES.berry;
-    const ripeness = plot.hasBerry ? 1 : plot.berryRegrowth;
+    const ripeness = plot.hasFruit ? 1 : plot.regrowth;
     const [base, range] = Renderer.HP_SCALE.berry;
     const s = base + ripeness * range;
     ctx.save();
@@ -8902,7 +8911,7 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(255,215,90,0.85)';
       ctx.lineWidth = 1.5;
       for (const plot of farmPlots) {
-        if (!plot.mature || (plot.crop === 'berry' && !plot.hasBerry)) continue;
+        if (!isPlotRipe(plot)) continue;
         if (!inSwingRange(me, plot.x, plot.y, FARM_PLOT_INTERACT_RADIUS, HOE_HARVEST_RANGE)) continue;
         const at = camera.toScreen(plot.x, plot.y);
         ctx.beginPath();
