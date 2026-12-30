@@ -172,7 +172,7 @@ export const HINTS: Hint[] = [
 ];
 
 /** Playing with thumbs (see TouchControls) rather than a mouse and keyboard. */
-const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+export const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 /** A hint's keys and clicks as the on-screen buttons that do the same. Longest first. */
 const TOUCH_WORDS: [string, string][] = [
   ['[WASD] or arrow keys to move', 'Drag your left thumb to move'],

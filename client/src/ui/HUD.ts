@@ -204,7 +204,7 @@ import {
 import { ANIMALS } from './animals';
 import { recommendRecipes } from './recommend';
 import { GUIDE_PAGES, GuideSection } from './guide';
-import { Hints } from './hints';
+import { Hints, TOUCH } from './hints';
 import { drawMapLabels } from './mapLabels';
 import { SettingsMenu } from './SettingsMenu';
 import { settings } from '../settings';
@@ -1465,9 +1465,11 @@ export class HUD {
   private drawInteractPrompt(W: number, H: number): void {
     const c = this.nearUsable;
     if (!c || this.chest) return;
-    const text = c.type === 'treasure_chest'
+    const words = c.type === 'treasure_chest'
       ? c.opened ? 'Treasure chest — looted, refilling…' : 'Press C to loot the treasure chest'
       : c.type === 'campfire' ? this.firePrompt(c) : 'Press C to open chest';
+    // On a phone the Chest button is C.
+    const text = TOUCH ? words.replace('Press C', 'Tap Chest') : words;
     const { ctx } = this;
     ctx.font = 'bold 13px "Courier New"';
     const w = ctx.measureText(text).width + 24;
