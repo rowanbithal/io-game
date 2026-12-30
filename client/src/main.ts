@@ -30,6 +30,8 @@ const HINT_FOR_MESSAGE: [RegExp, HintAction][] = [
   [/^Tilled /, 'till'],
   [/^Planted /, 'plant'],
   [/^Watered /, 'water'],
+  [/^(Caught|Fished up) /, 'reel'],
+  [/Tamed!/, 'tame'],
 ];
 
 class ClientGame {

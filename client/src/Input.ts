@@ -106,7 +106,10 @@ export class Input {
       this.mouseY = y;
       const ui = !!this.clickInterceptor?.(x, y);
       this.canvasTouch = { id: t.identifier, ui };
-      if (!ui) this.mouseDown = true;
+      if (!ui) {
+        this.mouseDown = true;
+        this.clickPulse = true;
+      }
     }, { passive: false });
     canvas.addEventListener('touchmove', (e) => {
       e.preventDefault();
@@ -170,6 +173,7 @@ export class Input {
   setTouchAttack(down: boolean): void {
     this.touchMode = true;
     this.touchAttack = down;
+    if (down) this.clickPulse = true; // reels in a line, like a click
   }
 
   /** The on-screen Use button: the right-click action, aimed just ahead of the player. */

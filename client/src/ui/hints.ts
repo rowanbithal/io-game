@@ -12,11 +12,14 @@ import {
   PlayerState,
   GameState,
   MAX_AIR,
-  FISHING_ROD_ID,
+  isFishingRod,
   WOODEN_HOE_ID,
   WATERING_CAN_ID,
-  BERRY_SEED_ID,
-  WHEAT_SEED_ID,
+  SEED_CROPS,
+  RAFT_ID,
+  RAW_MEAT_ID,
+  TAME_MEAT_NEEDED,
+  TITAN_ARMOR_ID,
   TORCH_ID,
   BACKPACK_ID,
   FUR_COAT_ID,
@@ -39,7 +42,7 @@ import { itemDisplayName } from './recipeBook';
 /** Something a player can do that a hint teaches. */
 export type HintAction =
   | 'move' | 'gather' | 'drink' | 'warm' | 'eat' | 'wear' | 'craft'
-  | 'place' | 'cast' | 'till' | 'plant' | 'water' | 'loot'
+  | 'place' | 'cast' | 'reel' | 'tame' | 'till' | 'plant' | 'water' | 'loot'
   | 'guide' | 'trade' | 'map' | 'chat';
 
 export interface HintContext {
@@ -69,7 +72,10 @@ interface Hint {
 const has = (c: HintContext, item: string): boolean => (c.inventory[item] ?? 0) > 0;
 const inCornerBiome = (c: HintContext): boolean => isInDesert(c.me.x, c.me.y) || isInTundra(c.me.x, c.me.y);
 
-const ARMOR = [WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID];
+const ARMOR = [WOODEN_ARMOR_ID, STONE_ARMOR_ID, GOLD_ARMOR_ID, DIAMOND_ARMOR_ID, TITAN_ARMOR_ID];
+/** How close an animal's warning or a boss has to be to be worth explaining. */
+const DANGER_RANGE = 350;
+const near = (c: HintContext, o: { x: number; y: number }): boolean => Math.hypot(o.x - c.me.x, o.y - c.me.y) < DANGER_RANGE;
 /** Something carried that could be worn but isn't. */
 function unworn(c: HintContext): string | undefined {
   const { me } = c;
@@ -86,6 +92,13 @@ function unworn(c: HintContext): string | undefined {
 export const HINTS: Hint[] = [
   // ── Right now ──────────────────────────────────────────────────────────────
   { id: 'breath', always: true, seconds: Infinity, text: 'Get back to dry land before your breath runs out!', when: ({ me }) => me.air < 2.5 },
+  { id: 'reel', until: 'reel', seconds: Infinity, text: 'A bite! [Left-click] now to reel it in', when: ({ me }) => !!me.fishing?.bite },
+  { id: 'line', until: 'reel', seconds: 30, text: 'Wait for the bobber to dip, then [Left-click] to reel in', when: ({ me }) => !!me.fishing },
+  { id: 'boss', seconds: 12, text: 'A boss! It marks the ground before each attack. Get out of the mark', when: (c) => c.state.bosses.some((b) => near(c, b)) },
+  {
+    id: 'dodge', seconds: 10, text: 'Animals mark the ground before they strike. Step sideways to dodge',
+    when: (c) => [...c.state.foxes, ...c.state.spiders, ...c.state.beetles].some((a) => a.windup !== undefined && near(c, a)),
+  },
   { id: 'move', until: 'move', seconds: Infinity, text: '[WASD] or arrow keys to move', when: () => true },
   { id: 'drink', until: 'drink', seconds: 60, text: 'Thirsty? Wade into water to drink', when: ({ me }) => me.thirst < 55 },
   {
@@ -109,7 +122,7 @@ export const HINTS: Hint[] = [
   },
   {
     id: 'cast', until: 'cast', seconds: 40, text: 'Aim at water and [Right-click] to cast',
-    when: ({ held, me }) => held === FISHING_ROD_ID && !me.fishing,
+    when: ({ held, me }) => isFishingRod(held) && !me.fishing,
   },
   { id: 'till', until: 'till', seconds: 40, text: '[Right-click] open grass to till it for planting', when: ({ held }) => held === WOODEN_HOE_ID },
   {
@@ -117,9 +130,14 @@ export const HINTS: Hint[] = [
     text: (c) => c.state.farmPlots.length > 0
       ? '[Right-click] tilled soil to plant the seeds'
       : 'Seeds need tilled soil. Craft a wooden hoe to make some',
-    when: ({ held }) => held === BERRY_SEED_ID || held === WHEAT_SEED_ID,
+    when: ({ held }) => !!held && held in SEED_CROPS,
   },
   { id: 'water', until: 'water', seconds: 40, text: '[Right-click] near crops to water them. They grow faster wet', when: ({ held }) => held === WATERING_CAN_ID },
+  { id: 'raft', seconds: 12, text: 'Hold the raft and walk into water to paddle. You won’t run out of breath', when: ({ held }) => held === RAFT_ID },
+  {
+    id: 'tame', until: 'tame', seconds: 25, text: `Hold raw meat and swing at a wild fox to feed it. ${TAME_MEAT_NEEDED} feeds tames it`,
+    when: (c) => has(c, RAW_MEAT_ID) && c.state.foxes.some((f) => !f.ownerId && near(c, f)) && !c.state.foxes.some((f) => f.ownerId === c.me.id),
+  },
   {
     id: 'wear', until: 'wear', seconds: 40,
     text: (c) => `Click the ${itemDisplayName(unworn(c)!).toLowerCase()} in your hotbar to wear it`,
@@ -140,7 +158,7 @@ export const HINTS: Hint[] = [
     when: (c) => c.me.y < darkForestBandAt(c.me.x) && !inCornerBiome(c),
   },
   {
-    id: 'islands', until: 'loot', seconds: 12, text: 'The islands out here hold treasure chests. Wade across with a full breath',
+    id: 'islands', until: 'loot', seconds: 12, text: 'The islands out here hold treasure chests. A raft gets you there safely',
     when: ({ me }) => me.y > seaSandStartAt(me.x),
   },
 
@@ -152,6 +170,25 @@ export const HINTS: Hint[] = [
   { id: 'fishing', until: 'cast', tip: true, seconds: 10, text: `Fishing: each fish is worth ${FISH_SCORE} score. A rod needs wood and spider string`, when: () => true },
   { id: 'chat', until: 'chat', tip: true, seconds: 8, text: 'Press [T] to chat', when: ({ state }) => state.players.length > 1 },
 ];
+
+/** Playing with thumbs (see TouchControls) rather than a mouse and keyboard. */
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+/** A hint's keys and clicks as the on-screen buttons that do the same. Longest first. */
+const TOUCH_WORDS: [string, string][] = [
+  ['[WASD] or arrow keys to move', 'Drag your left thumb to move'],
+  ['[Right-click] or [F]', '[USE]'],
+  ['[Right-click]', '[USE]'],
+  ['Aim at a tree and hold [Left-click]', 'Face a tree and hold [⚔]'],
+  ['[Left-click]', '[⚔]'],
+  ['Press [H]', 'Tap the Guide button'],
+  ['Press [V]', 'Tap the Trade button'],
+  ['Press [M]', 'Tap [Map]'],
+  ['Press [T]', 'Tap [Chat]'],
+  ['Click', 'Tap'],
+];
+function forTouch(text: string): string {
+  return TOUCH_WORDS.reduce((t, [from, to]) => t.replace(from, to), text);
+}
 
 const STORAGE_KEY = 'io-game.hints';
 /** Quiet seconds before each general tip, so they arrive one at a time. */
@@ -231,7 +268,8 @@ export class Hints {
       this.learned.add(`seen:${next.id}`);
       this.save();
     }
-    this.currentText = typeof next.text === 'function' ? next.text(c) : next.text;
+    const words = typeof next.text === 'function' ? next.text(c) : next.text;
+    this.currentText = TOUCH ? forTouch(words) : words;
     return { text: this.currentText, done: false };
   }
 

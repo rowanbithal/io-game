@@ -418,6 +418,8 @@ const WEAPON_DAMAGE: Record<string, number> = {
   [DIAMOND_SWORD_ID]: DIAMOND_SWORD_DAMAGE_MULTIPLIER,
 };
 
+/** How far a pet looks for its owner's door when nothing else leads to them (see Game.movePet). */
+const PET_DOOR_RANGE = 400;
 /** Seconds left on a bite when a bot reels it in. */
 const BOT_REEL_AT = 0.5;
 
@@ -3936,8 +3938,20 @@ export class Game {
   }
 
   private movePet(fox: ServerFox, goal: { x: number; y: number }, speed: number, dt: number): void {
-    const target = this.foxSteerTarget(fox, goal);
-    if (!target) return;
+    // The route finder sees its owner's doors as solid. So when the only way
+    // is through one, it walks up to the door and then straight on.
+    let door: ServerStructure | null = null;
+    let doorDist = PET_DOOR_RANGE;
+    for (const s of this.structures) {
+      if (!fox.ownerId || !this.isOwnDoor(s, fox.ownerId)) continue;
+      const d = Math.hypot(s.x - fox.x, s.y - fox.y);
+      if (d < doorDist) {
+        door = s;
+        doorDist = d;
+      }
+    }
+    const inDoorway = door && doorDist < STRUCTURE_COLLISION_RADIUS.door + FOX_MOVE_RADIUS;
+    const target = inDoorway ? goal : this.foxSteerTarget(fox, goal) ?? door ?? goal;
     const dx = target.x - fox.x;
     const dy = target.y - fox.y;
     const dist = Math.hypot(dx, dy) || 0.001;

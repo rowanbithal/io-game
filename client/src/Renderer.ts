@@ -10626,7 +10626,7 @@ export class Renderer {
       cast(r.x, r.y, profile.width * scale, profile.length * scale);
     }
     for (const st of state.structures) {
-      const profile = st.type === 'wall' ? SHADOW_PROFILE.wall : SHADOW_PROFILE.campfire;
+      const profile = st.type === 'wall' || st.type === 'door' ? SHADOW_PROFILE.wall : SHADOW_PROFILE.campfire;
       cast(st.x, st.y, profile.width, profile.length);
     }
     for (const sp of state.spiders) {
