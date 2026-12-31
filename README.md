@@ -1,4 +1,4 @@
-# Wildfire.io — Multiplayer Browser Survival Game
+# Woodfall.io — Multiplayer Browser Survival Game
 
 A from-scratch multiplayer .io survival game.
 
