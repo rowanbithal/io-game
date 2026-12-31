@@ -18,6 +18,8 @@ export class LookPicker {
   private readonly preview: HTMLCanvasElement;
   private readonly hatCanvases: HTMLCanvasElement[] = [];
   private readonly rows: { el: HTMLElement; key: keyof PlayerLook }[] = [];
+  /** Called with the new look after every pick, so the loadout buttons can show it too. */
+  onChange: ((look: PlayerLook) => void) | null = null;
 
   constructor() {
     this.look = loadLook();
@@ -99,6 +101,7 @@ export class LookPicker {
       /* not remembered — still used for this join */
     }
     this.refresh();
+    this.onChange?.(this.current);
     // A little squash on the preview so a click visibly lands.
     this.preview.classList.remove('bump');
     void this.preview.offsetWidth; // restart the CSS animation

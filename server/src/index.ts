@@ -61,10 +61,10 @@ io.on('connection', (socket) => {
 
   socket.on('join', (req: JoinRequest) => {
     socket.leave(LOBBY_ROOM);
-    // Shaped like JoinRequest ({ name, look? }), but it's still untrusted —
-    // a non-string name falls back to '' (→ 'Anonymous'), and the look is
-    // sanitized inside ServerPlayer.
-    game.addPlayer(socket, typeof req?.name === 'string' ? req.name : '', req?.look);
+    // Shaped like JoinRequest ({ name, look?, loadout? }), but it's still untrusted —
+    // a non-string name falls back to '' (→ 'Anonymous'), the look is
+    // sanitized inside ServerPlayer, and addPlayer looks the loadout up.
+    game.addPlayer(socket, typeof req?.name === 'string' ? req.name : '', req?.look, req?.loadout);
   });
 
   socket.on('input', (input: PlayerInput) => {

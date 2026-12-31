@@ -20,6 +20,24 @@ stack they carried (`KILL_DROP_SHARE`, rounded up) onto the ground, where anyone
 can pick it up for 60 seconds. Tools, weapons, armor and other worn gear
 (`GEAR_IDS`) never drop, and deaths with any other cause drop nothing.
 
+## Loadouts
+
+Picked on the menu (`shared/src/loadouts.ts`). The items come back on every
+respawn; the bonus lasts for the whole connection. No loadout means an empty
+start and no bonus, which is also what bots get.
+
+| Loadout | Starts with | Bonus |
+|---------|-------------|-------|
+| Lumberjack | Wooden Axe, 15 wood, 3 berries | ×1.25 wood |
+| Miner | Wooden Pickaxe, 10 stone, Torch, 3 berries | ×1.15 stone, ice, gold and diamond |
+| Farmer | Wooden Hoe, Watering Can, 6 wheat seeds, 3 carrot seeds, 1 bread | +1 crop from each ripe plot picked |
+| Fisherman | Fishing Rod, 2 bread | ×2 rod luck, ×1.5 treasure chance |
+| Fighter | Wooden Sword, Wooden Armor (worn), 2 bandages, 2 cooked meat | ×1.15 damage to animals, bosses and players, whatever is held |
+
+The yield bonus multiplies what the held tool already pays (section 3). Leftover
+fractions carry over to the next resource, so it comes to the full bonus over time.
+It doesn't speed up breaking walls, and pets don't get the damage bonus.
+
 ## 1. Enemy health & hits to kill
 
 | Enemy  | Max HP | Fist / Axe / Pickaxe (30 dmg) | Wooden Sword (60 dmg) | Stone Sword (90 dmg) | Gold Sword (120 dmg) |

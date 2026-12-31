@@ -66,4 +66,6 @@ export function sanitizeLook(look: Partial<PlayerLook> | null | undefined): Play
 export interface JoinRequest {
   name: string;
   look?: PlayerLook;
+  /** Starting items and bonus (see shared/loadouts.ts). Left out or unknown: start with nothing. */
+  loadout?: import('./loadouts').LoadoutId;
 }

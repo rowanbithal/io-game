@@ -5,7 +5,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "shoot": "node scripts/screenshot.mjs"
+    "shoot": "node scripts/screenshot.mjs",
+    "record-loadouts": "node scripts/record-loadouts/record.mjs"
   },
   "dependencies": {
     "@io-game/shared": "*",

@@ -8,6 +8,7 @@ import { HUD } from './ui/HUD';
 import { ChatBox } from './ui/ChatBox';
 import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { LookPicker } from './ui/LookPicker';
+import { LoadoutPicker } from './ui/LoadoutPicker';
 import { WeeklyLeaderboard } from './ui/WeeklyLeaderboard';
 import { mountMenuIcons } from './ui/menuIcons';
 import { mountMenuTitle } from './ui/menuTitle';
@@ -46,6 +47,7 @@ class ClientGame {
   // different zoom/pan than the normal follow-camera it's drawn on top of.
   private readonly overviewCamera = new Camera();
   private leaderboard: WeeklyLeaderboard | null = null;
+  private loadouts: LoadoutPicker | null = null;
   private readonly renderer: Renderer;
   private readonly state: StateManager;
   // The menu-screen backdrop's own snapshot stream — kept separate from
@@ -246,6 +248,10 @@ class ClientGame {
     const nameInput = document.getElementById('name-input') as HTMLInputElement;
     // Hair / skin / hat rows and their preview — remembers the pick itself.
     const picker = new LookPicker();
+    // Starting loadouts and their preview clip, with the hotbar's own item icons.
+    const loadouts = new LoadoutPicker((ctx, item, cx, cy, size) => this.hud.drawItemIconOn(ctx, item, cx, cy, size), picker.current);
+    this.loadouts = loadouts;
+    picker.onChange = (look) => loadouts.setLook(look);
     if (!nameInput.value) nameInput.value = LookPicker.savedName();
     // The weekly score board beside the menu; your own row lights up as you type.
     mountMenuIcons();
@@ -260,7 +266,7 @@ class ClientGame {
       // Only a name actually typed is worth remembering, not the fallback.
       if (typed) LookPicker.saveName(typed);
       const name = typed || 'Anonymous';
-      this.network.join(name, picker.current);
+      this.network.join(name, picker.current, loadouts.current);
       playBtn.textContent = 'Joining…';
       playBtn.setAttribute('disabled', 'true');
     });
@@ -868,10 +874,14 @@ class ClientGame {
 
   private hideMenu(): void {
     this.leaderboard?.stop();
+    this.loadouts?.stop();
     const menu = document.getElementById('menu')!;
     menu.style.opacity = '0';
     menu.style.transition = 'opacity 0.5s';
-    setTimeout(() => { menu.style.display = 'none'; }, 500);
+    setTimeout(() => {
+      menu.style.display = 'none';
+      this.loadouts?.unload();
+    }, 500);
   }
 
   /**

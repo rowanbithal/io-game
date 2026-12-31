@@ -10,6 +10,7 @@ import {
   ChestPayload,
   DiedPayload,
   PlayerLook,
+  LoadoutId,
   JoinRequest,
   ResourceState,
   MarketHistoryPayload,
@@ -98,9 +99,9 @@ export class Network {
 
   // ── Emitters ───────────────────────────────────────────────────────────────
 
-  /** Joins with the name and look picked on the main menu (see JoinRequest). */
-  join(name: string, look: PlayerLook): void {
-    const req: JoinRequest = { name, look };
+  /** Joins with the name, look and loadout picked on the main menu (see JoinRequest). */
+  join(name: string, look: PlayerLook, loadout: LoadoutId): void {
+    const req: JoinRequest = { name, look, loadout };
     this.socket.emit('join', req);
   }
 
