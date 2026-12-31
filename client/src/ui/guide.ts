@@ -123,6 +123,7 @@ export const GUIDE_PAGES: GuidePage[] = [
         lines: [
           'You lose what you carry, most of what you built, and your score.',
           'Storage chests and your bedroll stay. You wake up beside the bedroll.',
+          'You start again with your loadout’s items.',
         ],
       },
     ],

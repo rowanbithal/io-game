@@ -35,6 +35,9 @@ import {
   WATERING_CAN_MAX_CHARGES,
   PlayerLook,
   sanitizeLook,
+  Loadout,
+  LoadoutBonus,
+  NO_LOADOUT_BONUS,
   SURVIVAL_SCORE_PER_SECOND,
 } from '@io-game/shared';
 
@@ -66,6 +69,14 @@ export class ServerPlayer {
   // clamped to valid indices by sanitizeLook in the constructor. Fixed for
   // the life of the connection — respawning keeps it.
   readonly look: PlayerLook;
+
+  // Starting kit and bonus picked on the main menu (see shared/loadouts.ts),
+  // or null for none — always null for bots. Fixed for the life of the
+  // connection like the look, so every respawn starts from the same kit.
+  readonly loadout: Loadout | null;
+  /** Fractions of an item still owed by the loadout's yield bonus, per drop type (see takeYieldBonus). */
+  private readonly yieldBonusCarry = new Map<string, number>();
+
   hunger = MAX_HUNGER;
   temperature = 100;
   thirst = MAX_THIRST;
@@ -151,10 +162,11 @@ export class ServerPlayer {
   lastDamageCause = 'unknown causes';
   spawnedAt = Date.now();
 
-  constructor(id: string, name: string, maxHealth: number = MAX_HEALTH, look?: Partial<PlayerLook> | null) {
+  constructor(id: string, name: string, maxHealth: number = MAX_HEALTH, look?: Partial<PlayerLook> | null, loadout: Loadout | null = null) {
     this.id = id;
     this.name = name;
     this.look = sanitizeLook(look);
+    this.loadout = loadout;
     this.maxHealth = maxHealth;
     this.health = maxHealth;
     // Spawn in the safe middle band of the map
@@ -167,6 +179,25 @@ export class ServerPlayer {
     if (amount <= 0) return;
     this.health = Math.max(0, this.health - amount);
     this.lastDamageCause = cause;
+  }
+
+  /** The loadout's bonuses — all neutral without one. */
+  get bonus(): LoadoutBonus {
+    return this.loadout?.bonus ?? NO_LOADOUT_BONUS;
+  }
+
+  /**
+   * Whole extra items the loadout adds to `count` just harvested. The
+   * remainder carries to the next strike, whatever that lands on: a tree pays
+   * so few wood that rounding tree by tree would turn "25% more" into 20%.
+   */
+  takeYieldBonus(dropType: string, count: number): number {
+    const multiplier = this.bonus.yield[dropType];
+    if (!multiplier) return 0;
+    const owed = (this.yieldBonusCarry.get(dropType) ?? 0) + count * (multiplier - 1);
+    const extra = Math.floor(owed);
+    this.yieldBonusCarry.set(dropType, owed - extra);
+    return extra;
   }
 
   get canHarvest(): boolean {

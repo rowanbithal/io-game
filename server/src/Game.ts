@@ -221,6 +221,7 @@ import {
   ROD_STATS,
   isFishingRod,
   pickCatch,
+  loadoutById,
   Catch,
   FISH_SPECIES_BY_ID,
   LEATHER_ID,
@@ -817,18 +818,34 @@ export class Game {
 
   // ── Socket API ─────────────────────────────────────────────────────────────
 
-  addPlayer(socket: Socket, name: string, look?: Partial<PlayerLook> | null): void {
+  addPlayer(socket: Socket, name: string, look?: Partial<PlayerLook> | null, loadout?: unknown): void {
+    // Joining again would hand out a fresh starter kit on demand, with the
+    // last one kept safe in a chest. The menu only ever joins once.
+    if (this.players.has(socket.id)) return;
     const sanitised = (name || '').trim().slice(0, 16) || 'Anonymous';
     // The look is untrusted client input — ServerPlayer runs it through
     // sanitizeLook, so out-of-range or missing fields fall back to defaults.
-    const player = new ServerPlayer(socket.id, sanitised, MAX_HEALTH, look);
+    // The loadout is just as untrusted: anything unknown means none.
+    const player = new ServerPlayer(socket.id, sanitised, MAX_HEALTH, look, loadoutById(loadout));
     this.players.set(socket.id, player);
-    this.inventories.set(socket.id, new Map());
+    this.giveStarterKit(player);
 
     const payload: JoinedPayload = { id: socket.id, mapSize: MAP_SIZE, lakes: this.world.lakes, islands: this.world.islands };
     socket.emit('joined', payload);
+    this.sendInventory(player);
     socket.emit('marketHistory', this.market.snapshot());
     console.log(`[Game] + ${sanitised} (${socket.id})`);
+  }
+
+  /**
+   * Starts a life: replaces whatever `player` had with their loadout's items
+   * (nothing, without one), in hotbar order. Sending it is the caller's job,
+   * since the client has to hear about the join or death first.
+   */
+  private giveStarterKit(player: ServerPlayer): void {
+    const { items, armor } = player.loadout ?? { items: [], armor: undefined };
+    this.inventories.set(player.id, new Map(items.map(({ id, count }) => [id, count])));
+    player.armor = armor ?? null;
   }
 
   removePlayer(id: string): void {
@@ -2403,13 +2420,15 @@ export class Game {
    * Damage a swing deals to a spider or another player (not resources — the
    * axe/pickaxe own that). Multiplied while a sword is both selected and
    * actually owned; the inventory is the authority, same as tool bonuses.
+   * The loadout's bonus counts whatever is held.
    */
   private combatDamage(player: ServerPlayer, inv: Map<string, number>): number {
+    const base = HARVEST_DAMAGE * player.bonus.damage;
     const held = player.input.held;
-    if (!held) return HARVEST_DAMAGE;
+    if (!held) return base;
     const multiplier = WEAPON_DAMAGE[held];
-    if (!multiplier || (inv.get(held) ?? 0) < 1) return HARVEST_DAMAGE;
-    return HARVEST_DAMAGE * multiplier;
+    if (!multiplier || (inv.get(held) ?? 0) < 1) return base;
+    return base * multiplier;
   }
 
   /**
@@ -2590,7 +2609,7 @@ export class Game {
       for (const drop of drops) {
         // Food items go to the inventory like anything else now — eating is
         // a deliberate action (see handleEat), not automatic on pickup.
-        const gained = gain(drop.type, drop.count);
+        const gained = gain(drop.type, drop.count + player.takeYieldBonus(drop.type, drop.count));
         const scorePerUnit = RESOURCE_SCORE[drop.type];
         if (scorePerUnit && gained > 0) player.score += scorePerUnit * gained;
       }
@@ -2599,7 +2618,7 @@ export class Game {
     for (const plot of farmTargets) {
       const drop = plot.harvest();
       if (!drop) continue;
-      const gained = gain(drop.type, drop.count);
+      const gained = gain(drop.type, drop.count + player.bonus.extraCrops);
       const scorePerUnit = RESOURCE_SCORE[drop.type];
       if (scorePerUnit && gained > 0) player.score += scorePerUnit * gained;
     }
@@ -2745,7 +2764,7 @@ export class Game {
     if (f.remaining > 0) return;
 
     if (!f.bite) {
-      f.hooked = pickCatch(f.rod, this.world.isOnFrozenLake(f.x, f.y), (id) => (inv.get(id) ?? 0) > 0);
+      f.hooked = pickCatch(f.rod, this.world.isOnFrozenLake(f.x, f.y), (id) => (inv.get(id) ?? 0) > 0, Math.random, player.bonus);
       f.bite = true;
       f.remaining = REEL_WINDOW[f.hooked.rarity] + ROD_STATS[f.rod].reelBonus;
       return;
@@ -2854,7 +2873,7 @@ export class Game {
     };
 
     player.respawn();
-    this.inventories.set(player.id, new Map());
+    this.giveStarterKit(player);
     // A pet runs back to the wild when its owner dies.
     this.releasePet(player.id, true);
     this.openChests.delete(player.id);
@@ -2891,6 +2910,8 @@ export class Game {
 
     const socket = this.io.sockets.sockets.get(player.id);
     if (socket) socket.emit('died', died);
+    // After 'died', which empties the client's hotbar.
+    this.sendInventory(player);
   }
 
   // ── Spiders ────────────────────────────────────────────────────────────────

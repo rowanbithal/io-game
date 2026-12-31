@@ -73,11 +73,30 @@
     #menu > :nth-child(7) { animation-delay: 0.48s; }
 
     /* Title, name/Play and hints sit centred in the space above the
-       character picker, which is pinned to the bottom of the screen: the two
-       auto margins split the free space, one above the title and one above
-       the picker. */
+       loadout and character pickers, which are pinned to the bottom of the
+       screen: the two auto margins split the free space, one above the title
+       and one above the pickers. */
     .menu-title-wrap { margin-top: auto; }
-    .menu-look { margin-top: auto; }
+    .menu-setup {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      max-width: 100%;
+      margin-top: 14px;
+    }
+    /* The two cards rise in themselves: animating their wrapper's opacity
+       would cut their backdrop blur off from the world behind. */
+    #menu > .menu-setup { animation: none; }
+    .menu-setup > * { animation: menu-rise 0.7s cubic-bezier(.2,.7,.3,1) 0.16s both; }
+    .menu-look { justify-content: center; }
+    /* The pickers follow Play in the page, which is where narrow screens show
+       them. Wide ones have the room to put them last, under the hints. */
+    @media (min-width: 901px) {
+      .menu-setup { order: 1; margin-top: auto; }
+      .menu-setup > * { animation-delay: 0.32s; }
+      #menu > .menu-hints { animation-delay: 0.16s; }
+    }
 
     /* The title drifts gently up and down, its glow breathing out of step. */
     @keyframes title-float {
@@ -119,7 +138,7 @@
       margin-bottom: 1.8em;
     }
 
-    /* A tidy dark panel — holds the name and Play, and (as .menu-look) the character picker at the bottom. */
+    /* A tidy dark panel — holds the name and Play, and the loadout and character pickers. */
     .menu-card {
       display: flex;
       flex-direction: column;
@@ -216,6 +235,77 @@
     .look-hat.selected { background: rgba(86, 201, 255, 0.16); }
     .look-swatch:focus-visible, .look-hat:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
+    /* ── Loadout picker (see ui/LoadoutPicker.ts) ── */
+    .menu-loadout { width: 520px; padding: 14px; gap: 12px; }
+    #loadout-options { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; }
+    .loadout-option {
+      appearance: none;
+      cursor: pointer;
+      min-width: 0;
+      padding: 4px 0 7px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.75);
+      background: rgba(255, 255, 255, 0.12);
+      border: none;
+      border-radius: 8px;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+      transition: background 0.15s, box-shadow 0.15s;
+      touch-action: manipulation;
+    }
+    .loadout-option:hover { background: rgba(255, 255, 255, 0.18); }
+    .loadout-option[aria-checked="true"] {
+      color: #fff;
+      background: rgba(86, 201, 255, 0.24);
+      box-shadow: 0 0 0 2px #56c9ff, 0 0 12px rgba(86, 201, 255, 0.45);
+    }
+    /* The wooden tools are drawn for bright grass, so lift them a little on the dark card. */
+    .menu-loadout canvas { filter: brightness(1.35); }
+    .loadout-option:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+    .loadout-detail { display: flex; gap: 14px; width: 100%; }
+    /* The posters and the clip are stacked in here, only one of them opaque. */
+    #loadout-preview {
+      position: relative;
+      flex: none;
+      /* As tall as the longest kit beside it, so the card keeps its height from one loadout to the next. */
+      width: 300px;
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      border-radius: 8px;
+      background: #22331f;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+    }
+    #loadout-preview > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+    #loadout-preview > .shown { opacity: 1; }
+    #loadout-preview > video { transition: opacity 0.15s; }
+
+    .loadout-info { flex: 1; min-width: 0; font-size: 0.75rem; line-height: 1.35; }
+    .loadout-info h2 {
+      font-size: 0.65rem;
+      font-weight: 400;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.55);
+    }
+    #loadout-items { list-style: none; margin: 2px 0 6px; }
+    #loadout-items li { display: flex; align-items: center; gap: 6px; height: 20px; }
+    #loadout-items canvas { flex: none; margin: -4px 0; }
+    #loadout-items b { margin-left: auto; color: #ffd34d; }
+    #loadout-bonus { color: #56c9ff; font-weight: 700; }
+    @media (max-width: 560px) {
+      .loadout-option { font-size: 0.625rem; }
+      .loadout-detail { flex-direction: column; gap: 10px; }
+      #loadout-preview { width: 100%; }
+    }
+    /* Too narrow for the names: the icons stand alone (each still has its label for screen readers). */
+    @media (max-width: 350px) { .loadout-option span { display: none; } }
+
     .menu-join { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 
     .menu-hints {
@@ -233,6 +323,14 @@
 
     .menu-hint { width: 140px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
     .menu-hint .icon { height: 32px; }
+    /* Two rows of four where they fit between the side cards, leaving the height to the pickers. */
+    @media (min-width: 1240px) { .menu-hints { max-width: 660px; } }
+    @media (min-width: 901px) and (max-height: 800px) {
+      .menu-tagline { margin-bottom: 1em; }
+      .menu-hints { margin: 1em 0; gap: 0.7em 2em; }
+    }
+    /* No room left for them at all: better the pickers without scrolling. */
+    @media (min-width: 901px) and (max-height: 690px) { .menu-hints { display: none; } }
     /* Hand-drawn pixel icons, filled in by ui/menuIcons.ts. */
     .px-icon { display: block; image-rendering: pixelated; }
     #play-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
@@ -469,6 +567,35 @@
       </div>
     </div>
 
+    <!-- Loadout and character, pinned to the bottom of the screen on wide ones (see .menu-setup) -->
+    <div class="menu-setup">
+      <!-- Starting loadout: buttons, items and preview clip filled in by ui/LoadoutPicker.ts -->
+      <div class="menu-card menu-loadout">
+        <div id="loadout-options" role="radiogroup" aria-label="Starting loadout"></div>
+        <div class="loadout-detail">
+          <div id="loadout-preview"></div>
+          <div class="loadout-info" aria-live="polite">
+            <h2>Starts with</h2>
+            <ul id="loadout-items"></ul>
+            <h2>Bonus</h2>
+            <p id="loadout-bonus"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Character picker, with its rows filled in by ui/LookPicker.ts -->
+      <div class="menu-card menu-look">
+        <div class="look">
+          <div class="look-preview-frame"><canvas id="look-preview"></canvas></div>
+          <div class="look-rows">
+            <div class="look-row"><span class="look-label">Hair</span><div class="look-options" id="look-hair"></div></div>
+            <div class="look-row"><span class="look-label">Skin</span><div class="look-options" id="look-skin"></div></div>
+            <div class="look-row"><span class="look-label">Hat</span><div class="look-options" id="look-hat"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="menu-hints">
       <div class="menu-hint"><span class="icon" data-icon="axe" data-scale="2"></span>Gather and craft</div>
       <div class="menu-hint"><span class="icon" data-icon="moon" data-scale="2"></span>Survive the night</div>
@@ -493,18 +620,6 @@
     <div class="menu-card" id="menu-about">
       <p>See more of my projects and how Wildfire.io was built:</p>
       <a href="https://rowan.bithal.net" target="_blank" rel="noopener">rowan.bithal.net<span data-icon="arrow"></span></a>
-    </div>
-
-    <!-- Character picker, pinned to the bottom of the screen — rows filled in by ui/LookPicker.ts -->
-    <div class="menu-card menu-look">
-      <div class="look">
-        <div class="look-preview-frame"><canvas id="look-preview"></canvas></div>
-        <div class="look-rows">
-          <div class="look-row"><span class="look-label">Hair</span><div class="look-options" id="look-hair"></div></div>
-          <div class="look-row"><span class="look-label">Skin</span><div class="look-options" id="look-skin"></div></div>
-          <div class="look-row"><span class="look-label">Hat</span><div class="look-options" id="look-hat"></div></div>
-        </div>
-      </div>
     </div>
   </div>
 

@@ -5,6 +5,7 @@ import {
   GOLD_AXE_ID, GOLD_PICKAXE_ID, GOLD_SWORD_ID,
   DIAMOND_AXE_ID, DIAMOND_PICKAXE_ID, DIAMOND_SWORD_ID,
 } from './crafting';
+import { LoadoutBonus, NO_LOADOUT_BONUS } from './loadouts';
 
 /**
  * Species caught while fishing. Each has its own body/tail color (drawn as
@@ -198,22 +199,24 @@ function toolIsOutclassed(toolId: string, owns: (itemId: string) => boolean): bo
 /**
  * Decides what has just taken the bait. A tool is only ever one that would be
  * an upgrade for this player; if the tier rolled has none, a handful of gold
- * comes up instead.
+ * comes up instead. `bonus` is the angler's loadout, on top of the rod's stats.
  */
 export function pickCatch(
   rodId: string,
   frozen: boolean,
   owns: (itemId: string) => boolean,
   rng: () => number = Math.random,
+  bonus: Pick<LoadoutBonus, 'fishingLuck' | 'fishingTreasure'> = NO_LOADOUT_BONUS,
 ): Catch {
   const rod = ROD_STATS[rodId] ?? ROD_STATS[FISHING_ROD_ID];
-  if (rng() >= rod.treasure) {
-    const fish = pickRandomFish(rng, frozen, rod.luck);
+  const luck = rod.luck * bonus.fishingLuck;
+  if (rng() >= rod.treasure * bonus.fishingTreasure) {
+    const fish = pickRandomFish(rng, frozen, luck);
     return { itemId: fish.id, count: 1, rarity: fish.rarity, kind: 'fish' };
   }
 
   const tool = { itemId: 'tool', weight: TOOL_WEIGHT, min: 1, max: 1, rarity: 'legendary' as FishRarity, lucky: true };
-  const picked = pickWeighted([...TREASURE_CATCHES, tool], (t) => t.weight * (t.lucky ? rod.luck : 1), rng);
+  const picked = pickWeighted([...TREASURE_CATCHES, tool], (t) => t.weight * (t.lucky ? luck : 1), rng);
   if (picked !== tool) {
     const count = picked.min + Math.floor(rng() * (picked.max - picked.min + 1));
     return { itemId: picked.itemId, count, rarity: picked.rarity, kind: 'treasure' };
