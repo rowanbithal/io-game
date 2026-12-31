@@ -1,4 +1,4 @@
-# Survive.io — Multiplayer Browser Survival Game
+# Wildfire.io — Multiplayer Browser Survival Game
 
 A from-scratch multiplayer .io survival game.
 
