@@ -32,7 +32,7 @@ start and no bonus, which is also what bots get.
 | Miner | Wooden Pickaxe, 10 stone, Torch, 3 berries | ×1.15 stone, ice, gold and diamond |
 | Farmer | Wooden Hoe, Watering Can, 6 wheat seeds, 3 carrot seeds, 1 bread | +1 crop from each ripe plot picked |
 | Fisherman | Fishing Rod, 2 bread | ×2 rod luck, ×1.5 treasure chance |
-| Fighter | Wooden Sword, Wooden Armor (worn), 2 bandages, 2 cooked meat | ×1.2 damage to animals, bosses and players, whatever is held |
+| Fighter | Wooden Sword, Wooden Armor (worn), 2 bandages, 2 cooked meat | ×1.15 damage to animals, bosses and players, whatever is held |
 
 The yield bonus multiplies what the held tool already pays (section 3). Leftover
 fractions carry over to the next resource, so it comes to the full bonus over time.

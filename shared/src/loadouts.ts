@@ -75,8 +75,8 @@ export const LOADOUTS: readonly Loadout[] = [
     name: 'Fighter',
     items: [{ id: WOODEN_SWORD_ID, count: 1 }, { id: WOODEN_ARMOR_ID, count: 1 }, { id: BANDAGE_ID, count: 2 }, { id: COOKED_MEAT_ID, count: 2 }],
     armor: WOODEN_ARMOR_ID,
-    bonus: { ...NO_LOADOUT_BONUS, damage: 1.2 },
-    bonusText: '20% more damage',
+    bonus: { ...NO_LOADOUT_BONUS, damage: 1.15 },
+    bonusText: '15% more damage',
   },
 ];
 

@@ -5,6 +5,7 @@
 
 import { Game } from '../../../server/src/Game';
 import { ServerResource } from '../../../server/src/entities/Resource';
+import { ServerStructure, WORLD_OWNER } from '../../../server/src/entities/Structure';
 import type { ServerPlayer } from '../../../server/src/entities/Player';
 import { GameState, MAP_SIZE, PlayerInput, PlayerLook, ResourceType, LoadoutId, TICK_RATE, CARROT_SEED_ID, WHEAT_SEED_ID } from '@io-game/shared';
 import { Camera } from '../../src/Camera';
@@ -29,7 +30,7 @@ export interface Scene {
   /** Everything carried; the first is held to begin with. */
   items: string[];
   armor?: string;
-  /** Screen pixels per world unit. Whole numbers and halves keep the 5-unit blocks crisp. */
+  /** Screen pixels per world unit. Multiples of 0.2 keep the 5-unit blocks on whole pixels. */
   zoom: number;
   /** World point at the centre of the shot. The camera never moves, so the loop's ends line up. */
   centre(game: any): { x: number; y: number };
@@ -72,7 +73,7 @@ export class Stage {
     this.game.addPlayer(socket, '', scene.look);
     this.player = this.game.players.get(ID);
     // Nothing may wander into shot: no wild spawns, and none of the generated
-    // resources. setup() puts back only what the scene is about.
+    // resources. setup() lays out the scene and its surroundings by hand.
     for (const kind of ['Spider', 'SpiderInForest', 'Fox', 'Beetle', 'Prey', 'Boss']) this.game[`trySpawn${kind}`] = () => false;
     const { world } = this.game;
     const { x, y } = scene.centre(this.game);
@@ -105,6 +106,18 @@ export class Stage {
     world.resources.set(r.id, r);
     world.insertGrid(r);
     return r;
+  }
+
+  /** Puts a lit campfire at (x, y) from the centre. */
+  campfire(x: number, y: number): void {
+    this.game.structures.push(new ServerStructure('campfire', this.cx + x, this.cy + y, WORLD_OWNER));
+  }
+
+  /** Swaps the generated lakes for one at (x, y) from the centre: put it over a corner and only its edge shows. */
+  lake(x: number, y: number, radius: number): void {
+    const { world } = this.game;
+    world.lakes.length = 0;
+    world.pushLake({ id: 'staged', x: this.cx + x, y: this.cy + y, radius, shoreWidth: 26, seed: 7 });
   }
 
   step(): void {
