@@ -11,3 +11,4 @@ export * from './market';
 export * from './score';
 export * from './mobs';
 export * from './companions';
+export * from './loadouts';
