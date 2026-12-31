@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Survive.io</title>
+  <title>Wildfire.io</title>
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -85,21 +85,40 @@
       50% { transform: translateY(-6px); }
     }
     @keyframes title-glow {
-      0%, 100% { text-shadow: 0 2px 0 #0a1520, 0 0 30px rgba(86, 201, 255, 0.45), 0 0 70px rgba(86, 201, 255, 0.18); }
-      50% { text-shadow: 0 2px 0 #0a1520, 0 0 44px rgba(86, 201, 255, 0.7), 0 0 100px rgba(86, 201, 255, 0.3); }
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
     }
 
+    /* Drawn as pixel art by ui/menuTitle.ts. --px is the size of one art
+       pixel: whole numbers only, so the pixels stay square and even. */
     .menu-title {
+      --px: 7px;
+      position: relative;
+      display: flex;
+      justify-content: center;
       font-size: clamp(2.5rem, 8vw, 5rem);
       font-weight: 900;
-      letter-spacing: 0.06em;
-      color: #e8f4f8;
-      margin-bottom: 0.15em;
-      text-align: center;
-      animation: title-float 5s ease-in-out infinite, title-glow 3.2s ease-in-out infinite;
+      color: #fff1d6;
+      margin-bottom: 0.2em;
+      animation: title-float 5s ease-in-out infinite;
     }
+    @media (max-width: 600px) { .menu-title { --px: 4px; } }
+    @media (max-width: 340px) { .menu-title { --px: 3px; } }
 
-    .menu-title span { color: #56c9ff; }
+    .menu-title span { color: #e8833a; }
+    .menu-title canvas { position: relative; }
+    /* The name as text, for screen readers and search engines. */
+    .menu-title .menu-title-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+    /* Firelight behind the lettering. */
+    .menu-title::before {
+      content: '';
+      position: absolute;
+      inset: -45% -6%;
+      background: radial-gradient(ellipse closest-side, rgba(255, 140, 50, 0.38), rgba(255, 140, 50, 0));
+      animation: title-glow 3.2s ease-in-out infinite;
+      pointer-events: none;
+    }
 
     .menu-tagline {
       font-size: 0.85rem;
@@ -449,7 +468,7 @@
   <!-- Main Menu -->
   <div id="menu">
     <div class="menu-title-wrap">
-      <h1 class="menu-title">Sur<span>vive</span>.io</h1>
+      <h1 class="menu-title">Wild<span>fire</span>.io</h1>
       <p class="menu-tagline">Gather · Craft · Outlast</p>
     </div>
 
@@ -482,7 +501,7 @@
 
     <!-- Link to the author's portfolio -->
     <div class="menu-card" id="menu-about">
-      <p>See more of my projects and how Survive.io was built:</p>
+      <p>See more of my projects and how Wildfire.io was built:</p>
       <a href="https://rowan.bithal.net" target="_blank" rel="noopener">rowan.bithal.net<span data-icon="arrow"></span></a>
     </div>
 
