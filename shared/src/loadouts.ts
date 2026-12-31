@@ -53,8 +53,8 @@ export const LOADOUTS: readonly Loadout[] = [
     id: 'miner',
     name: 'Miner',
     items: [{ id: WOODEN_PICKAXE_ID, count: 1 }, { id: 'stone', count: 10 }, { id: TORCH_ID, count: 1 }, { id: 'berry', count: 3 }],
-    bonus: { ...NO_LOADOUT_BONUS, yield: { stone: 1.25, gold: 1.25, diamond: 1.25, ice: 1.25 } },
-    bonusText: '25% more stone, ice, gold and diamond',
+    bonus: { ...NO_LOADOUT_BONUS, yield: { stone: 1.15, gold: 1.15, diamond: 1.15, ice: 1.15 } },
+    bonusText: '15% more stone, ice, gold and diamond',
   },
   {
     id: 'farmer',
