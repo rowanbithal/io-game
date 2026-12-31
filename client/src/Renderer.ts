@@ -5432,6 +5432,42 @@ function mergePaths(paths: (Path2D | undefined)[]): Path2D | null {
   return merged ?? only;
 }
 
+/**
+ * A player standing still, facing right, centred on the origin: the same head,
+ * hat, helmet, hands and tools drawPlayer uses, for showing a character outside
+ * the world (the menu's loadout buttons). As in game, a helmet replaces the
+ * hair and hat. `scale` is screen pixels per world unit.
+ */
+export function drawCharacter(
+  ctx: CanvasRenderingContext2D,
+  playerLook: PlayerLook,
+  gear: { held?: string; armor?: string; torch?: boolean },
+  scale: number,
+): void {
+  const look = resolveLook(playerLook);
+  const armor = gear.armor ? ARMOR_PALETTES[gear.armor] : undefined;
+  const R = PLAYER_RADIUS * PLAYER_VISUAL_SCALE;
+  const armSize = BLOCK * 1.6;
+  const armSide = R * 1.3;
+  const armX = R * 0.05;
+  ctx.save();
+  ctx.scale(scale, scale);
+
+  ctx.save();
+  ctx.rotate(Math.PI / 2);
+  drawBlockShape(ctx, PLAYER_HEAD, armor ? look.skin : look.hair, BLOCK);
+  ctx.restore();
+  if (armor) drawArmorHelmet(ctx, armor, BLOCK);
+  else for (const part of look.hat) drawBlockShape(ctx, part.cells, part.palette, BLOCK);
+
+  ctx.fillStyle = look.skin.base;
+  for (const side of [-armSide, armSide]) ctx.fillRect(armX - armSize / 2, side - armSize / 2, armSize, armSize);
+  if (gear.torch) drawHeldTorch(ctx, armX, -armSide, BLOCK);
+  const tool = gear.held ? TOOL_VISUALS[gear.held] : undefined;
+  if (tool) drawHeldTool(ctx, tool, armX + armSize * 0.25, armSide - BLOCK * 0.5);
+  ctx.restore();
+}
+
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
 

@@ -242,11 +242,11 @@
       appearance: none;
       cursor: pointer;
       min-width: 0;
-      padding: 4px 0 7px;
+      padding: 6px 0 7px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 2px;
+      gap: 5px;
       font-family: inherit;
       font-size: 0.75rem;
       font-weight: 700;
@@ -258,6 +258,8 @@
       transition: background 0.15s, box-shadow 0.15s;
       touch-action: manipulation;
     }
+    /* Each character stands on a patch of grass, which the wooden tools are drawn to show up on. */
+    .loadout-option canvas { border-radius: 6px; background: radial-gradient(circle at 45% 45%, #6fae52, #4c8a40 80%); }
     .loadout-option:hover { background: rgba(255, 255, 255, 0.18); }
     .loadout-option[aria-checked="true"] {
       color: #fff;
@@ -265,7 +267,7 @@
       box-shadow: 0 0 0 2px #56c9ff, 0 0 12px rgba(86, 201, 255, 0.45);
     }
     /* The wooden tools are drawn for bright grass, so lift them a little on the dark card. */
-    .menu-loadout canvas { filter: brightness(1.35); }
+    .loadout-info canvas { filter: brightness(1.35); }
     .loadout-option:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 
     .loadout-detail { display: flex; gap: 14px; width: 100%; }
@@ -304,7 +306,10 @@
       #loadout-preview { width: 100%; }
     }
     /* Too narrow for the names: the icons stand alone (each still has its label for screen readers). */
-    @media (max-width: 350px) { .loadout-option span { display: none; } }
+    @media (max-width: 350px) {
+      .loadout-option span { display: none; }
+      .loadout-option canvas { width: 100% !important; height: auto !important; }
+    }
 
     .menu-join { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 

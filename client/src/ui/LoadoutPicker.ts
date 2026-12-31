@@ -1,4 +1,5 @@
-import { LOADOUTS, DEFAULT_LOADOUT, Loadout, LoadoutId, loadoutById } from '@io-game/shared';
+import { LOADOUTS, DEFAULT_LOADOUT, Loadout, LoadoutId, PlayerLook, TORCH_ID, loadoutById } from '@io-game/shared';
+import { drawCharacter } from '../Renderer';
 import { itemDisplayName } from './recipeBook';
 
 // ── Main-menu loadout picker ─────────────────────────────────────────────────
@@ -12,9 +13,12 @@ const LOADOUT_KEY = 'io-game.loadout';
 /** Draws an item's hotbar icon (HUD.drawItemIconOn), so the menu shows the items as the game does. */
 export type ItemIconDrawer = (ctx: CanvasRenderingContext2D, item: string, cx: number, cy: number, size: number) => void;
 
-/** Icon canvas sizes in CSS pixels, with room around the art for sprites that overshoot. */
-const BUTTON_ICON = { box: 40, art: 32 };
+/** The player's character on each button, in CSS pixels. `block` is one of its art pixels. */
+const CHARACTER = { width: 60, height: 50, block: 4, x: 22 };
+/** Item icon size in CSS pixels, with room around the art for sprites that overshoot. */
 const ITEM_ICON = { box: 28, art: 22 };
+/** World units per art pixel in the renderer's sprites (its BLOCK). */
+const WORLD_BLOCK = 5;
 
 export class LoadoutPicker {
   private selected: Loadout;
@@ -29,9 +33,10 @@ export class LoadoutPicker {
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   /** Every icon on screen, to redraw when the page moves to a sharper or coarser display. */
   private readonly icons = new Map<HTMLCanvasElement, { item: string; box: number; art: number }>();
+  private readonly characters = new Map<HTMLCanvasElement, Loadout>();
   private iconDpr = window.devicePixelRatio;
 
-  constructor(private readonly drawIcon: ItemIconDrawer) {
+  constructor(private readonly drawIcon: ItemIconDrawer, private look: PlayerLook) {
     this.selected = loadLoadout();
     this.frame = document.getElementById('loadout-preview')!;
     this.itemsEl = document.getElementById('loadout-items')!;
@@ -48,6 +53,12 @@ export class LoadoutPicker {
   /** The current pick, as sent with the join request. */
   get current(): LoadoutId {
     return this.selected.id;
+  }
+
+  /** Dresses the characters on the buttons in a newly picked look. */
+  setLook(look: PlayerLook): void {
+    this.look = look;
+    for (const c of this.characters.keys()) this.paintCharacter(c);
   }
 
   /** Freezes the clip as the menu starts to fade, and ignores any further picks. */
@@ -76,8 +87,7 @@ export class LoadoutPicker {
       b.setAttribute('aria-label', l.name);
       const name = document.createElement('span');
       name.textContent = l.name;
-      // The main tool comes first in every kit, so it stands for the loadout.
-      b.append(this.icon(l.items[0].id, BUTTON_ICON), name);
+      b.append(this.character(l), name);
       b.addEventListener('click', () => this.pick(i));
       b.addEventListener('keydown', (e) => this.onKey(e, i));
       el.appendChild(b);
@@ -103,6 +113,28 @@ export class LoadoutPicker {
     }
   }
 
+  private character(loadout: Loadout): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.setAttribute('aria-hidden', 'true');
+    c.style.width = `${CHARACTER.width}px`;
+    c.style.height = `${CHARACTER.height}px`;
+    this.characters.set(c, loadout);
+    this.paintCharacter(c);
+    return c;
+  }
+
+  /** The player's own look, holding the kit's main tool (always its first item) and wearing its gear. */
+  private paintCharacter(c: HTMLCanvasElement): void {
+    const { items, armor } = this.characters.get(c)!;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(CHARACTER.width * dpr);
+    c.height = Math.round(CHARACTER.height * dpr);
+    const ctx = c.getContext('2d')!;
+    ctx.translate(Math.round(CHARACTER.x * dpr), Math.round(c.height / 2));
+    // Whole screen pixels per art pixel, so the edges stay sharp.
+    drawCharacter(ctx, this.look, { held: items[0].id, armor, torch: items.some((i) => i.id === TORCH_ID) }, Math.round(CHARACTER.block * dpr) / WORLD_BLOCK);
+  }
+
   private icon(item: string, size: { box: number; art: number }): HTMLCanvasElement {
     const c = document.createElement('canvas');
     c.setAttribute('aria-hidden', 'true');
@@ -126,6 +158,7 @@ export class LoadoutPicker {
     if (window.devicePixelRatio === this.iconDpr) return;
     this.iconDpr = window.devicePixelRatio;
     for (const c of this.icons.keys()) this.paintIcon(c);
+    for (const c of this.characters.keys()) this.paintCharacter(c);
   };
 
   // ── Picking ────────────────────────────────────────────────────────────────

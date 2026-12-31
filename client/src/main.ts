@@ -249,8 +249,9 @@ class ClientGame {
     // Hair / skin / hat rows and their preview — remembers the pick itself.
     const picker = new LookPicker();
     // Starting loadouts and their preview clip, with the hotbar's own item icons.
-    const loadouts = new LoadoutPicker((ctx, item, cx, cy, size) => this.hud.drawItemIconOn(ctx, item, cx, cy, size));
+    const loadouts = new LoadoutPicker((ctx, item, cx, cy, size) => this.hud.drawItemIconOn(ctx, item, cx, cy, size), picker.current);
     this.loadouts = loadouts;
+    picker.onChange = (look) => loadouts.setLook(look);
     if (!nameInput.value) nameInput.value = LookPicker.savedName();
     // The weekly score board beside the menu; your own row lights up as you type.
     mountMenuIcons();
