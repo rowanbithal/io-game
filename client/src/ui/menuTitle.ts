@@ -31,12 +31,12 @@ const GLYPHS: Record<string, string[]> = {
   '.': ['##', '##'],
 };
 
-const OUTLINE = '#20140a';
-/** One colour per row, top to bottom. */
-const PLAIN = ['#ffffff', '#ffffff', '#fff8ea', '#fff8ea', '#fff1d6', '#fff1d6', '#fff1d6', '#f0dcb8', '#e2c99f', '#d3b586'];
-const FLAME = ['#ffe98a', '#ffe98a', '#ffd34d', '#ffc02e', '#fba92c', '#f5953a', '#e8833a', '#e56a3a', '#e0483e', '#c4372f'];
+const PLAIN = '#e8f4f8';
+const ACCENT = '#56c9ff';
+/** The dark edge under each letter. */
+const EDGE = '#0a1520';
 
-/** Swaps the title's text for pixel lettering; the <span> part gets flame colours. */
+/** Swaps the title's text for pixel lettering; the <span> part gets the accent colour. */
 export function mountMenuTitle(): void {
   const title = document.querySelector<HTMLElement>('.menu-title');
   if (!title) return;
@@ -44,16 +44,16 @@ export function mountMenuTitle(): void {
   const letters = [...title.childNodes].flatMap((node) =>
     [...(node.textContent ?? '')].map((ch) => ({
       rows: GLYPHS[ch],
-      colors: node instanceof HTMLElement ? FLAME : PLAIN,
+      color: node instanceof HTMLElement ? ACCENT : PLAIN,
     })),
   );
   // A letter with no drawing yet: leave the plain text rather than drop it.
   if (letters.some((l) => !l.rows)) return;
 
-  // Room for the outline all round, and one more row for the drop edge below.
+  // One extra row for the dark edge below.
   const canvas = document.createElement('canvas');
-  canvas.width = letters.reduce((w, l) => w + l.rows[0].length + LETTER_GAP, -LETTER_GAP) + 2;
-  canvas.height = HEIGHT + 3;
+  canvas.width = letters.reduce((w, l) => w + l.rows[0].length + LETTER_GAP, -LETTER_GAP);
+  canvas.height = HEIGHT + 1;
   canvas.style.width = `calc(${canvas.width} * var(--px))`;
   canvas.style.height = `calc(${canvas.height} * var(--px))`;
   canvas.className = 'px-icon';
@@ -61,19 +61,19 @@ export function mountMenuTitle(): void {
 
   const ctx = canvas.getContext('2d')!;
   const eachPixel = (draw: (x: number, y: number, color: string) => void) => {
-    let left = 1;
-    for (const { rows, colors } of letters) {
+    let left = 0;
+    for (const { rows, color } of letters) {
       const top = HEIGHT - rows.length;
       rows.forEach((row, y) => {
         [...row].forEach((ch, x) => {
-          if (ch === '#') draw(left + x, top + y + 1, colors[top + y]);
+          if (ch === '#') draw(left + x, top + y, color);
         });
       });
       left += rows[0].length + LETTER_GAP;
     }
   };
-  ctx.fillStyle = OUTLINE;
-  eachPixel((x, y) => ctx.fillRect(x - 1, y - 1, 3, 4));
+  ctx.fillStyle = EDGE;
+  eachPixel((x, y) => ctx.fillRect(x, y + 1, 1, 1));
   eachPixel((x, y, color) => {
     ctx.fillStyle = color;
     ctx.fillRect(x, y, 1, 1);

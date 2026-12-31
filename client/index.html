@@ -85,8 +85,8 @@
       50% { transform: translateY(-6px); }
     }
     @keyframes title-glow {
-      0%, 100% { opacity: 0.55; }
-      50% { opacity: 1; }
+      0%, 100% { filter: drop-shadow(0 0 15px rgba(86, 201, 255, 0.45)) drop-shadow(0 0 35px rgba(86, 201, 255, 0.18)); }
+      50% { filter: drop-shadow(0 0 22px rgba(86, 201, 255, 0.7)) drop-shadow(0 0 50px rgba(86, 201, 255, 0.3)); }
     }
 
     /* Drawn as pixel art by ui/menuTitle.ts. --px is the size of one art
@@ -98,27 +98,17 @@
       justify-content: center;
       font-size: clamp(2.5rem, 8vw, 5rem);
       font-weight: 900;
-      color: #fff1d6;
+      color: #e8f4f8;
       margin-bottom: 0.2em;
       animation: title-float 5s ease-in-out infinite;
     }
     @media (max-width: 600px) { .menu-title { --px: 4px; } }
     @media (max-width: 340px) { .menu-title { --px: 3px; } }
 
-    .menu-title span { color: #e8833a; }
-    .menu-title canvas { position: relative; }
+    .menu-title span { color: #56c9ff; }
+    .menu-title canvas { animation: title-glow 3.2s ease-in-out infinite; }
     /* The name as text, for screen readers and search engines. */
     .menu-title .menu-title-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-
-    /* Firelight behind the lettering. */
-    .menu-title::before {
-      content: '';
-      position: absolute;
-      inset: -45% -6%;
-      background: radial-gradient(ellipse closest-side, rgba(255, 140, 50, 0.38), rgba(255, 140, 50, 0));
-      animation: title-glow 3.2s ease-in-out infinite;
-      pointer-events: none;
-    }
 
     .menu-tagline {
       font-size: 0.85rem;
